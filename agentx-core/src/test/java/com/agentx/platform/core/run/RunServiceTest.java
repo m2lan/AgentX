@@ -1,0 +1,134 @@
+package com.agentx.platform.core.run;
+
+import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.runtime.RuntimeOutput;
+import com.agentx.platform.core.session.AgentSession;
+import com.agentx.platform.core.session.InMemorySessionRepository;
+import com.agentx.platform.core.session.SessionService;
+import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.protocol.RunEventTypes;
+import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class RunServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
+    private static final Principal ALICE = principal("alice");
+    private static final Principal BOB = principal("bob");
+
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final InMemorySessionRepository sessionRepository = new InMemorySessionRepository();
+    private final SessionService sessionService = new SessionService(sessionRepository, clock);
+    private final InMemoryRunRepository runRepository = new InMemoryRunRepository();
+    private final InMemoryRunEventStore eventStore = new InMemoryRunEventStore(clock);
+    private final AgentSession session = sessionService.create(ALICE, "test", null);
+
+    @Test
+    void successfulRunPersistsResultAndOrderedEvents() {
+        AgentRuntime runtime = request -> Flux.just(
+            new RuntimeOutput.TextDelta("hel"),
+            new RuntimeOutput.TextDelta("lo")
+        );
+        RunService service = service(runtime);
+
+        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        assertEquals("hello", run.reply());
+        assertNull(run.error());
+        assertNotNull(run.completedAt());
+        assertEquals(run.runId(), runRepository.findById(run.runId()).orElseThrow().runId());
+
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(List.of(
+            RunEventTypes.RUN_QUEUED,
+            RunEventTypes.RUN_STARTED,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.RUN_COMPLETED
+        ), events.stream().map(RunEvent::type).toList());
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L), events.stream().map(RunEvent::sequence).toList());
+        assertEquals("hello", events.get(events.size() - 1).text());
+    }
+
+    @Test
+    void failedRunKeepsPartialReplyAndEmitsFailure() {
+        AgentRuntime runtime = request -> Flux.concat(
+            Flux.just(new RuntimeOutput.TextDelta("partial")),
+            Flux.error(new IllegalStateException("provider down"))
+        );
+        RunService service = service(runtime);
+
+        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+
+        assertEquals(RunStatus.FAILED, run.status());
+        assertEquals("partial", run.reply());
+        assertEquals("Agent runtime failed", run.error());
+        assertEquals(RunEventTypes.RUN_FAILED,
+            service.events(ALICE, run.runId()).get(service.events(ALICE, run.runId()).size() - 1).type());
+    }
+
+    @Test
+    void runtimeThatProducesNoTextIsAFailure() {
+        RunService service = service(request -> Flux.empty());
+
+        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+
+        assertEquals(RunStatus.FAILED, run.status());
+        assertNull(run.reply());
+    }
+
+    @Test
+    void runAndItsEventsAreInvisibleToAnotherUser() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("secret")));
+        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+
+        PlatformException getError = assertThrows(PlatformException.class,
+            () -> service.requireOwned(BOB, run.runId()));
+        PlatformException eventError = assertThrows(PlatformException.class,
+            () -> service.events(BOB, run.runId()));
+
+        assertEquals(PlatformException.Code.NOT_FOUND, getError.code());
+        assertEquals(PlatformException.Code.NOT_FOUND, eventError.code());
+    }
+
+    @Test
+    void anotherUserCannotStartRunForForeignSession() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("no")));
+
+        assertThrows(PlatformException.class,
+            () -> service.execute(BOB, session.sessionId(), "hello"));
+    }
+
+    @Test
+    void blankMessageIsRejectedBeforeRuntimeIsInvoked() {
+        RunService service = service(request -> {
+            throw new AssertionError("must not execute");
+        });
+
+        assertThrows(PlatformException.class,
+            () -> service.execute(ALICE, session.sessionId(), "  "));
+    }
+
+    private RunService service(AgentRuntime runtime) {
+        return new RunService(sessionService, runRepository, eventStore, runtime, clock, Duration.ofSeconds(5));
+    }
+
+    private static Principal principal(String user) {
+        return new Principal("tenant-a", "workspace-1", user, "agent-1", "embed",
+            Instant.parse("2026-12-23T05:00:00Z"));
+    }
+}

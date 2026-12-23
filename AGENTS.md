@@ -1,0 +1,27 @@
+# AgentX Platform 开发约束
+
+本目录是从零构建的独立平台，不属于根目录的 ERP + Spring AI 项目。不要将 `wl95/`、`agent-standalone/` 的类、模型、装配或数据库表复制进来。
+
+## 模块规则
+
+- `agentx-protocol`：公共 wire contract，无 Spring、模型 SDK 或运行时依赖。
+- `agentx-core`：领域、应用服务、端口。不得依赖 HTTP、Spring、AgentScope 或模型客户端。
+- `agentx-server`：HTTP 适配器和开发用实现；业务规则不要写进 Controller。
+- 后续可增加 `agentx-connector-sdk`、运行时适配器、嵌入 SDK；它们依赖协议/核心，反向依赖禁止。
+
+## 不可违背的边界
+
+- 租户、工作区、用户、Agent 的归属以服务端解析出的主体为准，不信任请求体或模型参数。
+- 公共响应只使用平台自己的类型；不暴露框架内部事件、异常栈或模型原始对象。
+- 运行前授权，写操作须有确认与幂等；未知/不属于主体的资源返回 404。
+- 不要假装流式；没有真实增量事件时，不把最终文本切片推送。
+- 不在源码、测试、日志或默认配置中写入真实密钥。测试使用合成的非生产密钥。
+
+## 验证
+
+```powershell
+mvn test
+mvn -pl agentx-core -am test
+```
+
+当前测试通过直接启动 Spring 应用和 JDK HttpClient 做端到端验证；这是为了避开本机 JUnit 6 launcher 缓存缺失，不改变生产代码。新增测试应优先覆盖多租户越权、状态迁移和失败恢复，而不仅是正常回复。

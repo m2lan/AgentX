@@ -1,0 +1,51 @@
+package com.agentx.platform.server.web;
+
+import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.session.AgentSession;
+import com.agentx.platform.core.session.SessionService;
+import com.agentx.platform.protocol.CreateSessionRequest;
+import com.agentx.platform.protocol.SessionView;
+import com.agentx.platform.server.security.RequestAuthentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/v1/sessions")
+public class SessionController {
+
+    private final RequestAuthentication authentication;
+    private final SessionService sessions;
+
+    public SessionController(RequestAuthentication authentication, SessionService sessions) {
+        this.authentication = authentication;
+        this.sessions = sessions;
+    }
+
+    @PostMapping
+    public SessionView create(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestBody(required = false) CreateSessionRequest request
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        AgentSession session = sessions.create(
+            principal,
+            request == null ? null : request.title(),
+            request == null ? null : request.context()
+        );
+        return ApiViews.session(session);
+    }
+
+    @GetMapping("/{sessionId}")
+    public SessionView get(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String sessionId
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return ApiViews.session(sessions.requireOwned(principal, sessionId));
+    }
+}

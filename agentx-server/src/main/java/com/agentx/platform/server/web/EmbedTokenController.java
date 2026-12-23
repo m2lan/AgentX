@@ -1,0 +1,40 @@
+package com.agentx.platform.server.web;
+
+import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.protocol.CreateEmbedTokenRequest;
+import com.agentx.platform.protocol.EmbedTokenResponse;
+import com.agentx.platform.server.security.AdminKeyVerifier;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/v1/embed-tokens")
+public class EmbedTokenController {
+
+    private final AdminKeyVerifier adminKeys;
+    private final EmbedTokenService tokens;
+
+    public EmbedTokenController(AdminKeyVerifier adminKeys, EmbedTokenService tokens) {
+        this.adminKeys = adminKeys;
+        this.tokens = tokens;
+    }
+
+    @PostMapping
+    public EmbedTokenResponse issue(
+        @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey,
+        @RequestBody CreateEmbedTokenRequest request
+    ) {
+        adminKeys.requireValid(adminKey);
+        EmbedTokenService.IssuedToken issued = tokens.issue(
+            request.tenantId(),
+            request.workspaceId(),
+            request.externalUserId(),
+            request.agentId(),
+            request.ttlSeconds()
+        );
+        return new EmbedTokenResponse(issued.value(), "Bearer", issued.expiresAt());
+    }
+}

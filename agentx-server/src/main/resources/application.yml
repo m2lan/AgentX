@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: agentx-server
+server:
+  port: ${AGENTX_PORT:8080}
+  shutdown: graceful
+
+agentx:
+  runtime: ${AGENTX_RUNTIME:echo}
+  security:
+    signing-secret: ${AGENTX_SIGNING_SECRET:}
+    admin-key: ${AGENTX_ADMIN_KEY:}
