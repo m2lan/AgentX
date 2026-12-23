@@ -36,7 +36,11 @@ class PlatformApiTest {
         context = new SpringApplicationBuilder(AgentxPlatformApplication.class).run(
             "--server.port=0",
             "--agentx.security.signing-secret=" + SIGNING_SECRET,
-            "--agentx.security.admin-key=" + ADMIN_KEY
+            "--agentx.security.admin-key=" + ADMIN_KEY,
+            "--spring.datasource.url=jdbc:h2:mem:platform_api_test;MODE=PostgreSQL;"
+                + "DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+            "--spring.datasource.username=sa",
+            "--spring.datasource.password="
         );
         port = Integer.parseInt(context.getEnvironment().getProperty("local.server.port"));
     }

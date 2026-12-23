@@ -1,0 +1,179 @@
+package com.agentx.platform.persistence.jdbc;
+
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.run.RunStatus;
+import com.agentx.platform.core.session.AgentSession;
+import com.agentx.platform.protocol.RunEventTypes;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class JdbcPersistenceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
+
+    private JdbcSessionRepository sessions;
+    private JdbcRunStore runs;
+
+    @BeforeEach
+    void setUp() {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:persistence_" + UUID.randomUUID().toString().replace("-", "")
+            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        dataSource.setUser("sa");
+        dataSource.setPassword("");
+        new ResourceDatabasePopulator(new ClassPathResource("db/agentx-schema.sql")).execute(dataSource);
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        JsonMapper json = JsonMapper.builder().build();
+        sessions = new JdbcSessionRepository(jdbc, json);
+        runs = new JdbcRunStore(jdbc, new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+    }
+
+    @Test
+    void sessionContextRoundTripsThroughDatabase() {
+        AgentSession session = new AgentSession(
+            "sess_roundtrip", "tenant-a", "workspace-1", "alice", "agent-1",
+            "Follow-up", java.util.Map.of("page", "customer:42", "count", 3),
+            NOW, NOW.plusSeconds(1)
+        );
+
+        sessions.create(session);
+        AgentSession loaded = sessions.findById(session.sessionId()).orElseThrow();
+
+        assertEquals(session, loaded);
+    }
+
+    @Test
+    void runTransitionAndEventsAreDurable() {
+        AgentSession session = createSession("sess_durable");
+        AgentRun queued = newRun("run_durable", session, NOW);
+
+        runs.create(queued);
+        runs.markRunning(queued.runId(), NOW.plusSeconds(1));
+        runs.appendMessageDelta(queued.runId(), "hel", NOW.plusSeconds(2));
+        runs.appendMessageDelta(queued.runId(), "lo", NOW.plusSeconds(3));
+        AgentRun completed = runs.succeed(queued.runId(), "hello", NOW.plusSeconds(4));
+
+        assertEquals(RunStatus.SUCCEEDED, completed.status());
+        assertEquals("hello", completed.reply());
+        assertEquals("hello", runs.findById(queued.runId()).orElseThrow().reply());
+        assertEquals(
+            List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_STARTED,
+                RunEventTypes.MESSAGE_DELTA, RunEventTypes.MESSAGE_DELTA,
+                RunEventTypes.RUN_COMPLETED),
+            runs.events(queued.runId()).stream().map(event -> event.type()).toList()
+        );
+        assertEquals(
+            List.of(1L, 2L, 3L, 4L, 5L),
+            runs.events(queued.runId()).stream().map(event -> event.sequence()).toList()
+        );
+    }
+
+    @Test
+    void invalidStateTransitionDoesNotAppendAnEvent() {
+        AgentRun run = newRun("run_invalid", createSession("sess_invalid"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), NOW.plusSeconds(1));
+        runs.succeed(run.runId(), "done", NOW.plusSeconds(2));
+
+        PlatformException error = assertThrows(PlatformException.class,
+            () -> runs.fail(run.runId(), null, "late", NOW.plusSeconds(3)));
+
+        assertEquals(PlatformException.Code.CONFLICT, error.code());
+        assertEquals(3, runs.events(run.runId()).size());
+        assertEquals(RunStatus.SUCCEEDED, runs.findById(run.runId()).orElseThrow().status());
+    }
+
+    @Test
+    void onlyOneConcurrentTerminalTransitionWins() throws Exception {
+        AgentRun run = newRun("run_concurrent", createSession("sess_concurrent"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), NOW.plusSeconds(1));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Callable<String> attempt = () -> {
+            ready.countDown();
+            go.await(5, TimeUnit.SECONDS);
+            try {
+                runs.succeed(run.runId(), "winner", NOW.plusSeconds(2));
+                return "success";
+            } catch (PlatformException e) {
+                return e.code().name();
+            }
+        };
+        try {
+            Future<String> first = executor.submit(attempt);
+            Future<String> second = executor.submit(attempt);
+            assertEquals(true, ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            List<String> outcomes = new ArrayList<>();
+            outcomes.add(first.get(5, TimeUnit.SECONDS));
+            outcomes.add(second.get(5, TimeUnit.SECONDS));
+
+            assertEquals(1, outcomes.stream().filter("success"::equals).count());
+            assertEquals(1, outcomes.stream().filter("CONFLICT"::equals).count());
+            assertEquals(3, runs.events(run.runId()).size());
+            assertEquals(RunEventTypes.RUN_COMPLETED,
+                runs.events(run.runId()).get(runs.events(run.runId()).size() - 1).type());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void failedRunKeepsPartialReplyAndHasNoCompletedAtBeforeTermination() {
+        AgentRun run = newRun("run_failed", createSession("sess_failed"), NOW);
+        runs.create(run);
+        AgentRun running = runs.markRunning(run.runId(), NOW.plusSeconds(1));
+        assertNull(running.completedAt());
+
+        runs.appendMessageDelta(run.runId(), "partial", NOW.plusSeconds(2));
+        AgentRun failed = runs.fail(run.runId(), "partial", "provider unavailable", NOW.plusSeconds(3));
+
+        assertEquals(RunStatus.FAILED, failed.status());
+        assertEquals("partial", failed.reply());
+        assertEquals("provider unavailable", failed.error());
+        assertEquals(4, runs.events(run.runId()).size());
+        assertEquals(RunEventTypes.RUN_FAILED, runs.events(run.runId()).get(3).type());
+    }
+
+    private AgentSession createSession(String sessionId) {
+        AgentSession session = new AgentSession(
+            sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
+            "test", java.util.Map.of(), NOW, NOW
+        );
+        return sessions.create(session);
+    }
+
+    private static AgentRun newRun(String runId, AgentSession session, Instant createdAt) {
+        return new AgentRun(
+            runId, session.sessionId(), session.tenantId(), session.workspaceId(),
+            session.externalUserId(), session.agentId(), "hello", RunStatus.QUEUED,
+            null, null, createdAt, null
+        );
+    }
+}

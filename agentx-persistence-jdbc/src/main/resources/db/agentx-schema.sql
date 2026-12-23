@@ -1,0 +1,51 @@
+CREATE TABLE IF NOT EXISTS agentx_session (
+    session_id       VARCHAR(80)  PRIMARY KEY,
+    tenant_id        VARCHAR(128) NOT NULL,
+    workspace_id     VARCHAR(128) NOT NULL,
+    external_user_id VARCHAR(128) NOT NULL,
+    agent_id         VARCHAR(128) NOT NULL,
+    title            VARCHAR(200) NOT NULL,
+    context_json     TEXT         NOT NULL,
+    created_at       TIMESTAMP WITH TIME ZONE NOT NULL,
+    updated_at       TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_agentx_session_owner
+    ON agentx_session (tenant_id, workspace_id, agent_id, external_user_id);
+
+CREATE TABLE IF NOT EXISTS agentx_run (
+    run_id           VARCHAR(80)  PRIMARY KEY,
+    session_id       VARCHAR(80)  NOT NULL,
+    tenant_id        VARCHAR(128) NOT NULL,
+    workspace_id     VARCHAR(128) NOT NULL,
+    external_user_id VARCHAR(128) NOT NULL,
+    agent_id         VARCHAR(128) NOT NULL,
+    input_text       TEXT         NOT NULL,
+    status           VARCHAR(32)  NOT NULL,
+    reply            TEXT,
+    error            TEXT,
+    created_at       TIMESTAMP WITH TIME ZONE NOT NULL,
+    completed_at     TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT fk_agentx_run_session
+        FOREIGN KEY (session_id) REFERENCES agentx_session (session_id),
+    CONSTRAINT chk_agentx_run_status
+        CHECK (status IN ('QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_agentx_run_session
+    ON agentx_run (session_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_agentx_run_owner
+    ON agentx_run (tenant_id, workspace_id, agent_id, external_user_id);
+
+CREATE TABLE IF NOT EXISTS agentx_run_event (
+    run_id      VARCHAR(80) NOT NULL,
+    sequence    BIGINT      NOT NULL,
+    type        VARCHAR(64) NOT NULL,
+    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    text        TEXT,
+    error       TEXT,
+    PRIMARY KEY (run_id, sequence),
+    CONSTRAINT fk_agentx_run_event_run
+        FOREIGN KEY (run_id) REFERENCES agentx_run (run_id) ON DELETE CASCADE
+);

@@ -32,8 +32,7 @@ class RunServiceTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final InMemorySessionRepository sessionRepository = new InMemorySessionRepository();
     private final SessionService sessionService = new SessionService(sessionRepository, clock);
-    private final InMemoryRunRepository runRepository = new InMemoryRunRepository();
-    private final InMemoryRunEventStore eventStore = new InMemoryRunEventStore(clock);
+    private final InMemoryRunStore runStore = new InMemoryRunStore();
     private final AgentSession session = sessionService.create(ALICE, "test", null);
 
     @Test
@@ -50,7 +49,7 @@ class RunServiceTest {
         assertEquals("hello", run.reply());
         assertNull(run.error());
         assertNotNull(run.completedAt());
-        assertEquals(run.runId(), runRepository.findById(run.runId()).orElseThrow().runId());
+        assertEquals(run.runId(), runStore.findById(run.runId()).orElseThrow().runId());
 
         List<RunEvent> events = service.events(ALICE, run.runId());
         assertEquals(List.of(
@@ -123,8 +122,32 @@ class RunServiceTest {
             () -> service.execute(ALICE, session.sessionId(), "  "));
     }
 
+    @Test
+    void storeRejectsInvalidTerminalTransitionsAndDuplicateEvents() {
+        AgentRun run = runStore.create(newRun("invalid"));
+        runStore.markRunning(run.runId(), NOW.plusSeconds(1));
+
+        PlatformException secondStart = assertThrows(PlatformException.class,
+            () -> runStore.markRunning(run.runId(), NOW.plusSeconds(2)));
+        assertEquals(PlatformException.Code.CONFLICT, secondStart.code());
+
+        runStore.succeed(run.runId(), "done", NOW.plusSeconds(3));
+        PlatformException secondFinish = assertThrows(PlatformException.class,
+            () -> runStore.fail(run.runId(), null, "late failure", NOW.plusSeconds(4)));
+        assertEquals(PlatformException.Code.CONFLICT, secondFinish.code());
+        assertEquals(3, runStore.events(run.runId()).size());
+    }
+
+    private AgentRun newRun(String input) {
+        return new AgentRun(
+            "run_manual", session.sessionId(), ALICE.tenantId(), ALICE.workspaceId(),
+            ALICE.externalUserId(), ALICE.agentId(), input, RunStatus.QUEUED,
+            null, null, NOW, null
+        );
+    }
+
     private RunService service(AgentRuntime runtime) {
-        return new RunService(sessionService, runRepository, eventStore, runtime, clock, Duration.ofSeconds(5));
+        return new RunService(sessionService, runStore, runtime, clock, Duration.ofSeconds(5));
     }
 
     private static Principal principal(String user) {

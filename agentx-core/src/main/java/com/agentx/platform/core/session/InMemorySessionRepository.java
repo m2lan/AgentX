@@ -9,8 +9,10 @@ public final class InMemorySessionRepository implements SessionRepository {
     private final ConcurrentMap<String, AgentSession> sessions = new ConcurrentHashMap<>();
 
     @Override
-    public AgentSession save(AgentSession session) {
-        sessions.put(session.sessionId(), session);
+    public AgentSession create(AgentSession session) {
+        if (sessions.putIfAbsent(session.sessionId(), session) != null) {
+            throw new IllegalStateException("Session already exists: " + session.sessionId());
+        }
         return session;
     }
 

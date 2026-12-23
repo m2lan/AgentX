@@ -4,7 +4,7 @@ import java.util.Optional;
 
 public interface SessionRepository {
 
-    AgentSession save(AgentSession session);
+    AgentSession create(AgentSession session);
 
     Optional<AgentSession> findById(String sessionId);
 }

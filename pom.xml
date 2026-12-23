@@ -13,7 +13,7 @@
 
     <groupId>com.agentx</groupId>
     <artifactId>agentx-platform-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>AgentX Platform</name>
     <description>Embeddable, connector-oriented agent platform. Service-first; one kernel for self-hosted and managed deployments.</description>
@@ -21,6 +21,7 @@
     <modules>
         <module>agentx-protocol</module>
         <module>agentx-core</module>
+        <module>agentx-persistence-jdbc</module>
         <module>agentx-server</module>
     </modules>
 
@@ -32,5 +33,6 @@
         <maven-surefire-plugin.version>3.5.3</maven-surefire-plugin.version>
         <maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
         <junit-jupiter.version>5.11.4</junit-jupiter.version>
+        <h2.version>2.1.214</h2.version>
     </properties>
 </project>

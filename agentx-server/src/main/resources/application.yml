@@ -1,6 +1,16 @@
 spring:
   application:
     name: agentx-server
+  datasource:
+    url: ${AGENTX_DB_URL:jdbc:h2:file:./data/agentx;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${AGENTX_DB_USER:sa}
+    password: ${AGENTX_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${AGENTX_DB_POOL_SIZE:10}
+  sql:
+    init:
+      mode: ${AGENTX_SCHEMA_INIT:always}
+      schema-locations: classpath:db/agentx-schema.sql
 server:
   port: ${AGENTX_PORT:8080}
   shutdown: graceful

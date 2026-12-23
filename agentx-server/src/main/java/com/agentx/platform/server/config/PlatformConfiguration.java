@@ -1,18 +1,20 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
-import com.agentx.platform.core.run.InMemoryRunEventStore;
-import com.agentx.platform.core.run.InMemoryRunRepository;
-import com.agentx.platform.core.run.RunEventStore;
-import com.agentx.platform.core.run.RunRepository;
 import com.agentx.platform.core.run.RunService;
+import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.runtime.AgentRuntime;
-import com.agentx.platform.core.session.InMemorySessionRepository;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
+import com.agentx.platform.persistence.jdbc.JdbcRunStore;
+import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 
@@ -33,8 +35,8 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    SessionRepository sessionRepository() {
-        return new InMemorySessionRepository();
+    SessionRepository sessionRepository(JdbcTemplate jdbc, ObjectMapper json) {
+        return new JdbcSessionRepository(jdbc, json);
     }
 
     @Bean
@@ -43,23 +45,17 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    RunRepository runRepository() {
-        return new InMemoryRunRepository();
-    }
-
-    @Bean
-    RunEventStore runEventStore(Clock clock) {
-        return new InMemoryRunEventStore(clock);
+    RunStore runStore(JdbcTemplate jdbc, PlatformTransactionManager transactions) {
+        return new JdbcRunStore(jdbc, new TransactionTemplate(transactions));
     }
 
     @Bean
     RunService runService(
         SessionService sessions,
-        RunRepository runs,
-        RunEventStore events,
+        RunStore runs,
         AgentRuntime runtime,
         Clock clock
     ) {
-        return new RunService(sessions, runs, events, runtime, clock);
+        return new RunService(sessions, runs, runtime, clock);
     }
 }

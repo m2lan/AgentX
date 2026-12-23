@@ -8,11 +8,11 @@ import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.RunEvent;
-import com.agentx.platform.protocol.RunEventTypes;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,33 +29,29 @@ public final class RunService {
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofSeconds(120);
 
     private final SessionService sessions;
-    private final RunRepository runs;
-    private final RunEventStore events;
+    private final RunStore runs;
     private final AgentRuntime runtime;
     private final Clock clock;
     private final Duration runtimeTimeout;
 
     public RunService(
         SessionService sessions,
-        RunRepository runs,
-        RunEventStore events,
+        RunStore runs,
         AgentRuntime runtime,
         Clock clock
     ) {
-        this(sessions, runs, events, runtime, clock, DEFAULT_RUNTIME_TIMEOUT);
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT);
     }
 
     public RunService(
         SessionService sessions,
-        RunRepository runs,
-        RunEventStore events,
+        RunStore runs,
         AgentRuntime runtime,
         Clock clock,
         Duration runtimeTimeout
     ) {
         this.sessions = sessions;
         this.runs = runs;
-        this.events = events;
         this.runtime = runtime;
         this.clock = clock;
         this.runtimeTimeout = runtimeTimeout;
@@ -70,7 +66,7 @@ public final class RunService {
         }
         AgentSession session = sessions.requireOwned(principal, sessionId);
         Instant startedAt = clock.instant();
-        AgentRun run = new AgentRun(
+        AgentRun queued = new AgentRun(
             "run_" + UUID.randomUUID().toString().replace("-", ""),
             session.sessionId(),
             session.tenantId(),
@@ -84,12 +80,8 @@ public final class RunService {
             startedAt,
             null
         );
-        runs.save(run);
-        events.append(run.runId(), RunEventTypes.RUN_QUEUED, null, null);
-
-        AgentRun running = run.withStatus(RunStatus.RUNNING, null, null, null);
-        runs.save(running);
-        events.append(running.runId(), RunEventTypes.RUN_STARTED, null, null);
+        AgentRun run = runs.create(queued);
+        AgentRun running = runs.markRunning(run.runId(), clock.instant());
 
         RuntimeRequest request = new RuntimeRequest(
             running.runId(),
@@ -101,43 +93,49 @@ public final class RunService {
             message,
             session.context()
         );
-        StringBuilder reply = new StringBuilder();
+        List<RuntimeOutput> outputs = new ArrayList<>();
+        List<Instant> outputTimes = new ArrayList<>();
         try {
             runtime.stream(request)
                 .timeout(runtimeTimeout)
                 .doOnNext(output -> {
-                    if (output instanceof RuntimeOutput.TextDelta delta
-                        && delta.text() != null
-                        && !delta.text().isEmpty()) {
-                        reply.append(delta.text());
-                        events.append(running.runId(), RunEventTypes.MESSAGE_DELTA, delta.text(), null);
-                    }
+                    outputs.add(output);
+                    outputTimes.add(clock.instant());
                 })
                 .blockLast();
-
-            if (reply.isEmpty()) {
-                throw new IllegalStateException("Agent runtime completed without producing a reply");
-            }
-            AgentRun completed = running.withStatus(
-                RunStatus.SUCCEEDED,
-                reply.toString(),
-                null,
-                clock.instant()
-            );
-            runs.save(completed);
-            events.append(completed.runId(), RunEventTypes.RUN_COMPLETED, completed.reply(), null);
-            return completed;
         } catch (RuntimeException failure) {
-            AgentRun failed = running.withStatus(
-                RunStatus.FAILED,
-                reply.isEmpty() ? null : reply.toString(),
+            String partialReply = appendTextDeltas(run.runId(), outputs, outputTimes);
+            return runs.fail(
+                run.runId(),
+                partialReply.isEmpty() ? null : partialReply,
                 "Agent runtime failed",
                 clock.instant()
             );
-            runs.save(failed);
-            events.append(failed.runId(), RunEventTypes.RUN_FAILED, null, failed.error());
-            return failed;
         }
+
+        String reply = appendTextDeltas(run.runId(), outputs, outputTimes);
+        if (reply.isEmpty()) {
+            return runs.fail(
+                run.runId(),
+                null,
+                "Agent runtime produced no reply",
+                clock.instant()
+            );
+        }
+        return runs.succeed(run.runId(), reply, clock.instant());
+    }
+
+    private String appendTextDeltas(String runId, List<RuntimeOutput> outputs, List<Instant> outputTimes) {
+        StringBuilder reply = new StringBuilder();
+        for (int i = 0; i < outputs.size(); i++) {
+            if (outputs.get(i) instanceof RuntimeOutput.TextDelta delta
+                && delta.text() != null
+                && !delta.text().isEmpty()) {
+                reply.append(delta.text());
+                runs.appendMessageDelta(runId, delta.text(), outputTimes.get(i));
+            }
+        }
+        return reply.toString();
     }
 
     public AgentRun requireOwned(Principal principal, String runId) {
@@ -158,6 +156,6 @@ public final class RunService {
 
     public List<RunEvent> events(Principal principal, String runId) {
         requireOwned(principal, runId);
-        return events.list(runId);
+        return runs.events(runId);
     }
 }

@@ -42,7 +42,7 @@ public final class SessionService {
             now,
             now
         );
-        return sessions.save(session);
+        return sessions.create(session);
     }
 
     /**
