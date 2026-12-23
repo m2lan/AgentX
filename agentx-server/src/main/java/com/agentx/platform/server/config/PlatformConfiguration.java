@@ -61,14 +61,16 @@ public class PlatformConfiguration {
         AgentRuntime runtime,
         Clock clock,
         @Value("${agentx.history.max-runs:10}") int maxHistoryRuns,
-        @Value("${agentx.history.max-chars:32000}") int maxHistoryChars
+        @Value("${agentx.history.max-chars:32000}") int maxHistoryChars,
+        @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens
     ) {
         return new RunService(
             sessions,
             runs,
             runtime,
             clock,
-            new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars)
+            new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars),
+            maxTotalTokens
         );
     }
 }

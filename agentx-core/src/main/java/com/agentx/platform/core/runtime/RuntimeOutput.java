@@ -8,7 +8,8 @@ public sealed interface RuntimeOutput permits
     RuntimeOutput.TextDelta,
     RuntimeOutput.ToolCallStarted,
     RuntimeOutput.ToolCallCompleted,
-    RuntimeOutput.ToolCallFailed {
+    RuntimeOutput.ToolCallFailed,
+    ModelUsage {
 
     record TextDelta(String text) implements RuntimeOutput {
     }

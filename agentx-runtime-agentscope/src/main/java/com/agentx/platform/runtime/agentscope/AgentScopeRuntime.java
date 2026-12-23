@@ -3,6 +3,7 @@ package com.agentx.platform.runtime.agentscope;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
+import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.tool.ReadOnlyTool;
@@ -15,6 +16,7 @@ import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ExceedMaxItersEvent;
+import io.agentscope.core.event.ModelCallEndEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
@@ -26,6 +28,7 @@ import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
@@ -146,6 +149,22 @@ public final class AgentScopeRuntime implements AgentRuntime {
                         }
                     } else if (event instanceof ExceedMaxItersEvent) {
                         sink.error(new IllegalStateException("AgentScope exceeded max iterations"));
+                    } else if (event instanceof ModelCallEndEvent usageEvent) {
+                        ChatUsage usage = usageEvent.getUsage();
+                        if (usage != null) {
+                            sink.next(new ModelUsage(
+                                usageEvent.getReplyId() == null ? "" : usageEvent.getReplyId(),
+                                model.getModelName() == null ? "" : model.getModelName(),
+                                Math.max(0, usage.getInputTokens()),
+                                Math.max(0, usage.getOutputTokens()),
+                                Math.max(0, usage.getCachedTokens()),
+                                Math.max(0, usage.getCacheCreationTokens()),
+                                Math.max(0, usage.getReasoningTokens()),
+                                Math.max(0, usage.getToolUsePromptTokens()),
+                                Math.max(0, usage.getTotalTokens()),
+                                Double.isFinite(usage.getTime()) ? Math.max(0, usage.getTime()) : 0
+                            ));
+                        }
                     } else if (event instanceof ToolCallStartEvent tool
                         && setup.toolNames().contains(tool.getToolCallName())) {
                         sink.next(new RuntimeOutput.ToolCallStarted(

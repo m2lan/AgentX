@@ -99,14 +99,19 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
   {"runId":"run_...","sequence":2,"type":"run.started","occurredAt":"...","text":null,"error":null},
   {"runId":"run_...","sequence":3,"type":"tool.call.started","occurredAt":"...","text":null,"error":null,"data":{"toolCallId":"call_1","toolName":"lookup_customer"}},
   {"runId":"run_...","sequence":4,"type":"tool.call.completed","occurredAt":"...","text":null,"error":null,"data":{"toolCallId":"call_1","toolName":"lookup_customer"}},
-  {"runId":"run_...","sequence":5,"type":"message.delta","occurredAt":"...","text":"hello","error":null},
-  {"runId":"run_...","sequence":6,"type":"run.completed","occurredAt":"...","text":"hello","error":null}
+  {"runId":"run_...","sequence":5,"type":"model.usage","occurredAt":"...","text":null,"error":null,"data":{"modelCallId":"...","modelName":"qwen-test","inputTokens":10,"outputTokens":5,"cachedTokens":0,"cacheCreationTokens":0,"reasoningTokens":0,"toolUsePromptTokens":0,"totalTokens":15,"timeSeconds":0.1}},
+  {"runId":"run_...","sequence":6,"type":"message.delta","occurredAt":"...","text":"hello","error":null},
+  {"runId":"run_...","sequence":7,"type":"run.completed","occurredAt":"...","text":"hello","error":null}
 ]
 ```
 
 `run.failed` 的 `error` 是给调用方的摘要；失败原因的内部细节不应直接暴露到公共事件。
 
 `tool.call.started` 表示模型发起了工具调用；之后会有一个 `tool.call.completed` 或 `tool.call.failed`。`tool.call.failed` 的公共 `error` 固定为 `"Tool call failed"`，工具失败不必然终止 run，模型仍可解释失败并完成回复。`data` 只包含 `toolCallId` 与 `toolName`；工具参数、原始工具结果、模型思考块都不会进入公共事件。工具事件同样受 worker 租约和取消 fencing 约束。
+
+`model.usage` 是每次模型调用结束后的平台用量事件，`data` 字段全部是数值计量或非敏感的调用标识：`modelCallId`、`modelName`、`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`totalTokens`、`timeSeconds`。数值由模型供应商报告，缓存/推理等可能是子集；`timeSeconds` 是 provider 自报耗时，不是平台延迟指标。prompt、回复文本、工具参数与原始响应不进入该事件。
+
+服务端可选配置 `agentx.run.max-total-tokens`（默认 `0`，不限制）。把同一次 run 的 `totalTokens` 累加，超过上限时 run 的事件中已经留下触发的 `model.usage`，之后追加 `run.failed`，`error="Run token budget exceeded"`，已产生的回复保留为部分回复。检查发生在模型调用完成之后，不能阻止这一笔已经产生的模型用量。
 
 ### GET /v1/runs/{runId}/events/stream
 

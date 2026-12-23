@@ -1,6 +1,7 @@
 package com.agentx.platform.core.run;
 
 import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.core.runtime.ModelUsage;
 
 import java.time.Instant;
 import java.util.List;
@@ -51,6 +52,18 @@ public interface RunStore {
         String toolCallId,
         String toolName,
         String error,
+        Instant occurredAt
+    );
+
+    /**
+     * Appends the token usage reported for one model call under the worker's
+     * live lease. Only numeric accounting metadata is public; prompts and model
+     * content are not included.
+     */
+    void appendModelUsage(
+        String runId,
+        String workerId,
+        ModelUsage usage,
         Instant occurredAt
     );
 

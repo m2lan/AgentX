@@ -4,6 +4,7 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
+import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
@@ -290,6 +291,30 @@ class JdbcPersistenceTest {
             session.sessionId(), second.runId(), NOW.plusSeconds(100), 0).size());
         assertEquals(0, runs.recentSucceededRuns(
             session.sessionId(), "run_not_present", NOW.plusSeconds(42), 10).size());
+    }
+
+    @Test
+    void modelUsageEventsPersistJsonNumbersUnderLeaseFencing() {
+        AgentRun run = newRun("run_usage_event", createSession("sess_usage_event"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        ModelUsage usage = new ModelUsage(
+            "call_model_jdbc", "qwen-test", 10, 5, 2, 1, 3, 4, 15, 0.25);
+
+        runs.appendModelUsage(run.runId(), WORKER, usage, NOW.plusSeconds(2));
+        assertThrows(PlatformException.class, () ->
+            runs.appendModelUsage(run.runId(), "other-worker", usage, NOW.plusSeconds(3)));
+
+        var events = runs.events(run.runId());
+        assertEquals(RunEventTypes.MODEL_USAGE, events.get(2).type());
+        var data = events.get(2).data();
+        assertEquals("call_model_jdbc", data.get("modelCallId"));
+        assertEquals("qwen-test", data.get("modelName"));
+        assertEquals(10L, ((Number) data.get("inputTokens")).longValue());
+        assertEquals(5L, ((Number) data.get("outputTokens")).longValue());
+        assertEquals(15L, ((Number) data.get("totalTokens")).longValue());
+        assertEquals(0.25, data.get("timeSeconds"));
+        assertNull(events.get(2).text());
     }
 
     @Test

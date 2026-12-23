@@ -3,6 +3,7 @@ package com.agentx.platform.core.run;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.InMemorySessionRepository;
@@ -295,6 +296,57 @@ class RunServiceTest {
     }
 
     @Test
+    void modelUsageIsStoredAsAnEventAndExactBudgetStillSucceeds() {
+        ModelUsage usage = new ModelUsage(
+            "call_model_1", "qwen-test", 10, 5, 2, 1, 3, 4, 15, 0.25);
+        RunService service = service(
+            request -> Flux.just(usage, new RuntimeOutput.TextDelta("done")), 15);
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "usage");
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        assertEquals("done", run.reply());
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(List.of(
+            RunEventTypes.RUN_QUEUED,
+            RunEventTypes.RUN_STARTED,
+            RunEventTypes.MODEL_USAGE,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.RUN_COMPLETED
+        ), events.stream().map(RunEvent::type).toList());
+        RunEvent usageEvent = events.get(2);
+        assertEquals("call_model_1", usageEvent.data().get("modelCallId"));
+        assertEquals("qwen-test", usageEvent.data().get("modelName"));
+        assertEquals(10L, usageEvent.data().get("inputTokens"));
+        assertEquals(5L, usageEvent.data().get("outputTokens"));
+        assertEquals(15L, usageEvent.data().get("totalTokens"));
+        assertEquals(0.25, usageEvent.data().get("timeSeconds"));
+        assertNull(usageEvent.text());
+        assertNull(usageEvent.error());
+    }
+
+    @Test
+    void cumulativeUsageOverBudgetFailsTheRunAndKeepsRecordedUsage() {
+        RunService service = service(request -> Flux.just(
+            new ModelUsage("call_1", "qwen-test", 12, 8, 0, 0, 0, 0, 20, 0.1),
+            new RuntimeOutput.TextDelta("partial "),
+            new ModelUsage("call_2", "qwen-test", 10, 5, 0, 0, 0, 0, 15, 0.1),
+            new RuntimeOutput.TextDelta("should-not-arrive")
+        ), 30);
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "budget");
+
+        assertEquals(RunStatus.FAILED, run.status());
+        assertEquals("Run token budget exceeded", run.error());
+        assertEquals("partial ", run.reply());
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(2, events.stream()
+            .filter(event -> RunEventTypes.MODEL_USAGE.equals(event.type())).count());
+        assertEquals(RunEventTypes.RUN_FAILED, events.get(events.size() - 1).type());
+        assertNotNull(run.completedAt());
+    }
+
+    @Test
     void expiredLeaseBlocksWritesAndReaperFailsRunWithoutRetrying() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("never")));
         AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
@@ -330,6 +382,18 @@ class RunServiceTest {
 
     private RunService service(AgentRuntime runtime) {
         return new RunService(sessionService, runStore, runtime, clock, Duration.ofSeconds(5));
+    }
+
+    private RunService service(AgentRuntime runtime, long maxTotalTokens) {
+        return new RunService(
+            sessionService,
+            runStore,
+            runtime,
+            clock,
+            Duration.ofSeconds(5),
+            ConversationHistoryPolicy.defaults(),
+            maxTotalTokens
+        );
     }
 
     private static Principal principal(String user) {

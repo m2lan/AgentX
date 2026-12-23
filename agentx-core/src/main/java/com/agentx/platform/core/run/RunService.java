@@ -5,6 +5,7 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
+import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.session.AgentSession;
@@ -20,6 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 /**
@@ -33,6 +35,7 @@ public final class RunService {
 
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofSeconds(120);
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
+    private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
     private final SessionService sessions;
@@ -41,6 +44,7 @@ public final class RunService {
     private final Clock clock;
     private final Duration runtimeTimeout;
     private final ConversationHistoryPolicy historyPolicy;
+    private final long maxTotalTokens;
 
     public RunService(
         SessionService sessions,
@@ -48,7 +52,8 @@ public final class RunService {
         AgentRuntime runtime,
         Clock clock
     ) {
-        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, ConversationHistoryPolicy.defaults());
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT,
+            ConversationHistoryPolicy.defaults(), 0);
     }
 
     public RunService(
@@ -58,7 +63,7 @@ public final class RunService {
         Clock clock,
         ConversationHistoryPolicy historyPolicy
     ) {
-        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, historyPolicy);
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, historyPolicy, 0);
     }
 
     public RunService(
@@ -68,7 +73,8 @@ public final class RunService {
         Clock clock,
         Duration runtimeTimeout
     ) {
-        this(sessions, runs, runtime, clock, runtimeTimeout, ConversationHistoryPolicy.defaults());
+        this(sessions, runs, runtime, clock, runtimeTimeout,
+            ConversationHistoryPolicy.defaults(), 0);
     }
 
     public RunService(
@@ -79,12 +85,39 @@ public final class RunService {
         Duration runtimeTimeout,
         ConversationHistoryPolicy historyPolicy
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, historyPolicy, 0);
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens
+    ) {
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, historyPolicy, maxTotalTokens);
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
         this.clock = clock;
         this.runtimeTimeout = runtimeTimeout;
         this.historyPolicy = Objects.requireNonNull(historyPolicy, "historyPolicy");
+        if (maxTotalTokens < 0) {
+            throw new IllegalArgumentException("maxTotalTokens must not be negative");
+        }
+        this.maxTotalTokens = maxTotalTokens;
     }
 
     public RunStartResult start(
@@ -162,6 +195,7 @@ public final class RunService {
             conversationHistory(running)
         );
         StringBuilder reply = new StringBuilder();
+        AtomicLong usedTokens = new AtomicLong();
         try {
             runtime.stream(request)
                 .timeout(runtimeTimeout)
@@ -181,11 +215,21 @@ public final class RunService {
                     } else if (output instanceof RuntimeOutput.ToolCallFailed failed) {
                         appendToolEvent(running, workerId, RunEventTypes.TOOL_CALL_FAILED,
                             failed.toolCallId(), failed.toolName(), TOOL_CALL_FAILED_ERROR);
+                    } else if (output instanceof ModelUsage usage) {
+                        appendWithLease(running, workerId, () -> runs.appendModelUsage(
+                            running.runId(), workerId, usage, clock.instant()));
+                        if (maxTotalTokens > 0
+                            && usedTokens.addAndGet(usage.totalTokens()) > maxTotalTokens) {
+                            throw new TokenBudgetExceededSignal();
+                        }
                     }
                 })
                 .blockLast();
         } catch (RunCancelledSignal ignored) {
             return current(running);
+        } catch (TokenBudgetExceededSignal ignored) {
+            return failIfStillRunning(
+                running, workerId, reply.toString(), TOKEN_BUDGET_EXCEEDED_ERROR);
         } catch (PersistenceFailure failure) {
             throw failure.cause;
         } catch (RuntimeException runtimeFailure) {
@@ -363,6 +407,9 @@ public final class RunService {
     }
 
     private static final class RunCancelledSignal extends RuntimeException {
+    }
+
+    private static final class TokenBudgetExceededSignal extends RuntimeException {
     }
 
     private static final class PersistenceFailure extends RuntimeException {

@@ -20,6 +20,8 @@ agentx:
   history:
     max-runs: ${AGENTX_HISTORY_MAX_RUNS:10}
     max-chars: ${AGENTX_HISTORY_MAX_CHARS:32000}
+  run:
+    max-total-tokens: ${AGENTX_RUN_MAX_TOTAL_TOKENS:0}
   agentscope:
     api-key: ${DASHSCOPE_API_KEY:}
     model: ${AGENTX_AGENTSCOPE_MODEL:qwen-plus}

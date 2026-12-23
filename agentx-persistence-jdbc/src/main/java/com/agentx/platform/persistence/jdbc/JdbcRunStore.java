@@ -5,6 +5,7 @@ import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunCreation;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
+import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -218,6 +219,28 @@ public final class JdbcRunStore implements RunStore {
             data.put("toolCallId", toolCallId);
             data.put("toolName", toolName);
             appendEvent(runId, eventType, occurredAt, null, error, data);
+        });
+    }
+
+    @Override
+    public void appendModelUsage(
+        String runId,
+        String workerId,
+        ModelUsage usage,
+        Instant occurredAt
+    ) {
+        transactions.executeWithoutResult(status -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_run SET version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                    """,
+                runId, RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(occurredAt)
+            );
+            if (updated != 1) {
+                throw transitionLost(runId, "Model usage requires the live lease of the running worker");
+            }
+            appendEvent(runId, RunEventTypes.MODEL_USAGE, occurredAt, null, null, usage.toEventData());
         });
     }
 

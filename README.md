@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.8（受控的会话历史上下文）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.9（模型用量事件 + 每 run token 预算）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -26,7 +26,8 @@
 - 工具调用的 `started` / `completed` / `failed` 成为持久化事件，经 JSON 和 SSE 输出；公共事件只含 call id 和工具名，不含参数或结果。
 - 内置可选的 HTTP GET 只读连接器：固定 base URL 和路径模板、声明式 query 映射、输入参数校验、配置中的鉴权头、连接/请求超时、响应大小限制、禁止重定向，并按显式 tenant/workspace/agent/user 作用域暴露工具。
 - 同一会话的后续 run 会拿到之前成功 run 的用户输入和助手最终回复；历史按完成时间和字符预算截取，默认最多 10 轮 / 32,000 字符，失败、取消、并发中创建的更晚 run 不进入历史。
-- 75 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器和会话历史。
+- AgentScope 每次模型调用后的 provider 报告 token 用量会成为 `model.usage` 事件（输入、输出、缓存、推理、总 token 和耗时字段）。可选的每 run 总 token 预算超限时，run 以固定错误失败并停止后续输出。
+- 79 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器、会话历史和 token 预算。
 
 ## 当前边界
 
@@ -34,6 +35,7 @@
 
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
+- **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。没有价格表、账单、按用户/租户的配额或成本告警；run 预算只在该次调用的用量事件写入后才检查，不能阻止已经发生的模型费用。
 - **只有只读工具，且默认没有任何工具**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` 缺失时工具集为空。不能做 POST/PUT/PATCH/DELETE，也没有写工具、审批/确认、副作用幂等策略。
 - **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
@@ -82,7 +84,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.8.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.9.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -110,9 +112,12 @@ $env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
 $env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
 $env:AGENTX_HISTORY_MAX_RUNS = "10"
 $env:AGENTX_HISTORY_MAX_CHARS = "32000"
+$env:AGENTX_RUN_MAX_TOTAL_TOKENS = "0"
 ```
 
 `DASHSCOPE_API_KEY` 缺失时服务会启动失败，而不是退回 Echo。当前适配器尚未经过真实模型在线验收，启用会产生真实调用和费用；先阅读 [ADR 0005](architecture/0005-agentscope-runtime-adapter.md) 中的边界。
+
+`AGENTX_RUN_MAX_TOTAL_TOKENS=0` 表示不限制。设置正整数后，累计 `model.usage` 的 `totalTokens` 超过该值的 run 会以 `error="Run token budget exceeded"` 失败，保留已记录的用量事件和当前已生成的部分回复。预算只作用于当前 run，在每次模型调用结束、用量事件写入后检查；它不是调用前的 token 预估，也不是跨 run 的配额。
 
 ### 会话历史（默认开启，有界）
 
@@ -223,7 +228,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **75 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **79 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -241,7 +246,7 @@ mvn -pl agentx-core -am test
 1. **连接器扩展与真实系统验收**：OpenAPI 受控导入、MCP 客户端、业务系统定制连接器；先用真实只读接口验证 HTTP 连接器。
 2. **凭据与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；避免把共享连接器 token 当作用户权限。
 3. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
-4. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
+4. **运行观测与取消**：把用量接入时间序列指标、成本估算和告警；采集工具/错误/延迟；把取消信号接到 AgentScope `interrupt` 和工具执行。
 5. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
 6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 

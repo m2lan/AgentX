@@ -31,6 +31,7 @@
 - HTTP 连接器每个工具必须显式声明 `allowed-tenants`；不要恢复全局工具可见性、跟随重定向、把上游错误正文回传模型，或在日志/异常中输出 header、URL query、参数或响应。
 - 共享连接器 token 不是用户授权。provider 作用域只是第一层；对外工具必须依赖上游资源级权限，不能把共享 token 当成每用户身份。
 - 会话历史只从同一 session、当前 run 创建前已成功的 run 取用户输入和最终回复，必须经过 `ConversationHistoryPolicy` 的 run/字符预算；不要把 AgentScope Agent 实例或状态跨 run 复用，也不要把失败/取消/并发后续 run 或工具原始结果混进历史。
+- 模型用量只记录 provider 报告的数值和调用标识，不得把 prompt、回复、工具参数/结果或原始 SDK 对象写进 `model.usage`。预算在每次用量事件写入后累计；超限用固定 `"Run token budget exceeded"` 错误失败并保留已记录事件，但不要把它当调用前预估或用户授权。
 
 ## 验证
 

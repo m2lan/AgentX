@@ -11,6 +11,7 @@ public final class RunEventTypes {
     public static final String TOOL_CALL_STARTED = "tool.call.started";
     public static final String TOOL_CALL_COMPLETED = "tool.call.completed";
     public static final String TOOL_CALL_FAILED = "tool.call.failed";
+    public static final String MODEL_USAGE = "model.usage";
 
     private RunEventTypes() {
     }

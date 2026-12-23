@@ -4,6 +4,7 @@ import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
+import com.agentx.platform.core.runtime.ModelUsage;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -47,7 +48,19 @@ class AgentScopeRuntimeTest {
             .block(Duration.ofSeconds(10));
 
         assertEquals("Hello", text(outputs));
-        assertTrue(outputs.stream().allMatch(RuntimeOutput.TextDelta.class::isInstance));
+        assertTrue(outputs.stream().allMatch(output ->
+            output instanceof RuntimeOutput.TextDelta || output instanceof ModelUsage));
+        List<ModelUsage> usage = outputs.stream()
+            .filter(ModelUsage.class::isInstance)
+            .map(ModelUsage.class::cast)
+            .toList();
+        assertEquals(1, usage.size());
+        assertEquals("scripted-model", usage.get(0).modelName());
+        assertEquals(10, usage.get(0).inputTokens());
+        assertEquals(12, usage.get(0).outputTokens());
+        assertEquals(22, usage.get(0).totalTokens());
+        assertEquals(0.01, usage.get(0).timeSeconds(), 0.0001);
+        assertTrue(!usage.get(0).modelCallId().isBlank());
         assertEquals(1, model.calls.get());
         assertTrue(model.messages.get(0).stream().anyMatch(message ->
             message.getRole() == MsgRole.SYSTEM && "Be concise.".equals(message.getTextContent())));
