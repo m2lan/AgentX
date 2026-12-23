@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.6（只读工具契约 + AgentScope 工具调用桥）**。具体连接器、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.7（配置驱动的 HTTP GET 只读连接器）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -24,7 +24,8 @@
 - 可选的 AgentScope Java 2.0.5 适配器：用 `ReActAgent` + `DashScopeChatModel` 调用真实模型，并把 AgentScope 文本事件映射为平台 `RuntimeOutput`；默认仍是 Echo。
 - 平台自有只读工具契约：宿主按认证后的 run 提供 `ReadOnlyToolProvider`，AgentScope Toolkit 只拿到该次 run 授权的只读工具。
 - 工具调用的 `started` / `completed` / `failed` 成为持久化事件，经 JSON 和 SSE 输出；公共事件只含 call id 和工具名，不含参数或结果。
-- 56 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射和工具调用链。
+- 内置可选的 HTTP GET 只读连接器：固定 base URL 和路径模板、声明式 query 映射、输入参数校验、配置中的鉴权头、连接/请求超时、响应大小限制、禁止重定向，并按显式 tenant/workspace/agent/user 作用域暴露工具。
+- 68 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链和 HTTP 连接器。
 
 ## 当前边界
 
@@ -32,14 +33,15 @@
 
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
 - **AgentScope 适配器仍是单轮运行**：支持宿主提供的只读工具，但没有 RAG、长期记忆或会话历史；每轮 run 创建新的 `ReActAgent`，因此两次 run 不会自动共享对话上下文。
-- **只有只读工具，且默认没有任何工具**：`ReadOnlyToolProvider` 缺失时工具集为空；没有写工具、审批/确认、副作用幂等策略。当前没有内置 HTTP/OpenAPI/MCP 连接器，宿主必须自己提供 `ReadOnlyTool`。
+- **只有只读工具，且默认没有任何工具**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` 缺失时工具集为空。不能做 POST/PUT/PATCH/DELETE，也没有写工具、审批/确认、副作用幂等策略。
+- **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
 - **没有版本化迁移**：当前是可重复执行的 `schema.sql` 初始化，不等于完整的数据库升级/回滚体系。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
 - **取消仍不中断底层调用**：运行中的取消在租约/下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用或已经开始的只读工具请求。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
-- **没有内置连接器**：提供了只读工具端口和 AgentScope 桥接，但尚未提供 HTTP 连接器、OpenAPI、MCP 或业务连接器实现。
+- **连接器范围有限**：只有配置驱动的 HTTP GET；没有 OpenAPI、MCP、GraphQL、SAML/OAuth 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
 - **没有嵌入 UI/SDK**：目前只有 HTTP API。
 - **没有 OIDC/SSO、权限角色管理、配额、限流、CORS 配置、计费**。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
@@ -79,7 +81,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.6.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.7.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -124,6 +126,43 @@ ReadOnlyToolProvider readOnlyTools(MyCustomerReader reader) {
 ```
 
 `MyCustomerReader` 实现 `ReadOnlyTool`：提供符合 JSON Schema 的输入描述，在 `invoke` 中用 `ToolInvocation.context()` 再做资源归属校验，并返回 `ToolResult.success(...)` 或 `ToolResult.failure("安全的提示")`。工具名必须符合 `[a-zA-Z][a-zA-Z0-9_-]{0,63}`，公开事件是 `tool.call.started`、`tool.call.completed`、`tool.call.failed`，其 `data` 只含 `toolCallId` 和 `toolName`。详见 [ADR 0006](architecture/0006-read-only-tools.md)。
+
+### 配置 HTTP GET 只读连接器（可选）
+
+内置连接器默认关闭。设置 `AGENTX_HTTP_CONNECTOR_ENABLED=true`，并在配置中显式声明工具；不需要写 Java 代码。
+
+```yaml
+agentx:
+  connectors:
+    http:
+      enabled: ${AGENTX_HTTP_CONNECTOR_ENABLED:false}
+      tools:
+        - name: lookup_customer
+          description: "Read-only customer lookup. Returns JSON."
+          base-url: https://erp.internal.example.com
+          path: /api/customers/{customerId}
+          input-schema:
+            type: object
+            properties:
+              customerId: {type: string}
+              status: {type: string}
+            required: [customerId]
+          query:
+            status: status
+          headers:
+            Authorization: "Bearer ${ORDERS_API_TOKEN}"
+          allowed-tenants: [tenant-a]
+          allowed-workspaces: [workspace-1]
+          allowed-agents: [agent-1]
+          allowed-users: [alice]
+          connect-timeout-ms: 3000
+          request-timeout-ms: 5000
+          max-response-bytes: 65536
+```
+
+`path` 中的 `{name}` 只能引用 `input-schema` 的必填标量参数；`query` 的键是上游 query 参数名，值是输入参数名。`allowed-tenants` 必须显式声明；其他 scope 列表为空表示不额外限制。模型只能提供 schema 参数，不能改变 scheme、host、方法、路径模板、query 映射或请求头。连接器只发 GET、不跟随重定向；非 2xx、超时和超限响应只返回安全错误，响应正文不进入事件。
+
+不要把 token 写进 YAML；使用环境变量占位符。上面的共享 `Authorization` 是连接器身份，不是用户级委派：远端接口仍必须执行自己的资源权限校验。详见 [ADR 0007](architecture/0007-http-read-only-connector.md)。
 
 ### 获取嵌入凭据
 
@@ -175,7 +214,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **56 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **68 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -190,11 +229,12 @@ mvn -pl agentx-core -am test
 
 按价值与风险排序，而不是按技术热度：
 
-1. **第一个真实只读连接器**：HTTP/OpenAPI 或业务定制连接器，补连接器 SDK、凭据管理和连接器级权限；不要先把任意 URL 暴露给模型。
-2. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
-3. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
-4. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
-5. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
-6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
+1. **连接器扩展与真实系统验收**：OpenAPI 受控导入、MCP 客户端、业务系统定制连接器；先用真实只读接口验证 HTTP 连接器。
+2. **凭据与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；避免把共享连接器 token 当作用户权限。
+3. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
+4. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
+5. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
+6. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
+7. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

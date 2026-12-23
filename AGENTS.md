@@ -9,6 +9,7 @@
 - `agentx-server`：HTTP 适配器和开发用实现；业务规则不要写进 Controller。
 - `agentx-persistence-jdbc`：数据库适配器；状态迁移与事件的原子性在这个模块内完成，不要拆回服务层各自写库。
 - `agentx-runtime-agentscope`：只把 AgentScope 事件适配成 `AgentRuntime`/`RuntimeOutput`。AgentScope、Spring 类型不得进入核心或协议；每轮运行创建新 `ReActAgent`，不要跨租户或跨 run 共享携带会话状态的 Agent 实例。
+- `agentx-connector-http`：只做配置驱动的 HTTP GET，不依赖 Spring/AgentScope。不要给模型可控制 host、method、任意 header、重定向或响应正文大小的入口；写操作必须走独立审批设计。
 - 后续可增加 `agentx-connector-sdk`、运行时适配器、嵌入 SDK；它们依赖协议/核心，反向依赖禁止。
 
 ## 不可违背的边界
@@ -27,6 +28,8 @@
 - 工具只能经 `ReadOnlyToolProvider` 在认证后的 run 范围内授权；provider 按主体过滤，工具自身还必须校验资源归属。不要提供“所有工具对所有请求可见”的默认路径。
 - `ReadOnlyTool` 不得修改业务状态。不要绕过工具端口直接挂 AgentScope 工具；工具参数、原始结果和异常不得写入公共事件、日志或错误文案，公开工具事件只含 `toolCallId`/`toolName` 和稳定状态。
 - 新增工具事件必须经过 `RunService` 与 `RunStore` 的租约 fencing 和事务写入，不得从 AgentScope 回调线程直接写数据库。
+- HTTP 连接器每个工具必须显式声明 `allowed-tenants`；不要恢复全局工具可见性、跟随重定向、把上游错误正文回传模型，或在日志/异常中输出 header、URL query、参数或响应。
+- 共享连接器 token 不是用户授权。provider 作用域只是第一层；对外工具必须依赖上游资源级权限，不能把共享 token 当成每用户身份。
 
 ## 验证
 

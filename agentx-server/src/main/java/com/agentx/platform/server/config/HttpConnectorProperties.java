@@ -1,0 +1,166 @@
+package com.agentx.platform.server.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Explicit allowlisted HTTP connector configuration. Header values may refer
+ * to environment placeholders (for example {@code ${ORDERS_API_TOKEN}});
+ * resolved values are part of the configuration and are never logged.
+ */
+@ConfigurationProperties(prefix = "agentx.connectors.http")
+public class HttpConnectorProperties {
+
+    private boolean enabled;
+    private List<Tool> tools = new ArrayList<>();
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public List<Tool> getTools() {
+        return tools;
+    }
+
+    public void setTools(List<Tool> tools) {
+        this.tools = tools == null ? new ArrayList<>() : tools;
+    }
+
+    public static class Tool {
+
+        private String name;
+        private String description;
+        private String baseUrl;
+        private String path;
+        private Map<String, Object> inputSchema = new LinkedHashMap<>();
+        private Map<String, String> query = new LinkedHashMap<>();
+        private Map<String, String> headers = new LinkedHashMap<>();
+        private List<String> allowedTenants = new ArrayList<>();
+        private List<String> allowedWorkspaces = new ArrayList<>();
+        private List<String> allowedAgents = new ArrayList<>();
+        private List<String> allowedUsers = new ArrayList<>();
+        private long connectTimeoutMs = 3_000;
+        private long requestTimeoutMs = 5_000;
+        private int maxResponseBytes = 65_536;
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        public Map<String, Object> getInputSchema() {
+            return inputSchema;
+        }
+
+        public void setInputSchema(Map<String, Object> inputSchema) {
+            this.inputSchema = inputSchema == null ? new LinkedHashMap<>() : inputSchema;
+        }
+
+        public Map<String, String> getQuery() {
+            return query;
+        }
+
+        public void setQuery(Map<String, String> query) {
+            this.query = query == null ? new LinkedHashMap<>() : query;
+        }
+
+        public Map<String, String> getHeaders() {
+            return headers;
+        }
+
+        public void setHeaders(Map<String, String> headers) {
+            this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public List<String> getAllowedTenants() {
+            return allowedTenants;
+        }
+
+        public void setAllowedTenants(List<String> allowedTenants) {
+            this.allowedTenants = allowedTenants == null ? new ArrayList<>() : allowedTenants;
+        }
+
+        public List<String> getAllowedWorkspaces() {
+            return allowedWorkspaces;
+        }
+
+        public void setAllowedWorkspaces(List<String> allowedWorkspaces) {
+            this.allowedWorkspaces = allowedWorkspaces == null ? new ArrayList<>() : allowedWorkspaces;
+        }
+
+        public List<String> getAllowedAgents() {
+            return allowedAgents;
+        }
+
+        public void setAllowedAgents(List<String> allowedAgents) {
+            this.allowedAgents = allowedAgents == null ? new ArrayList<>() : allowedAgents;
+        }
+
+        public List<String> getAllowedUsers() {
+            return allowedUsers;
+        }
+
+        public void setAllowedUsers(List<String> allowedUsers) {
+            this.allowedUsers = allowedUsers == null ? new ArrayList<>() : allowedUsers;
+        }
+
+        public long getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(long connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public long getRequestTimeoutMs() {
+            return requestTimeoutMs;
+        }
+
+        public void setRequestTimeoutMs(long requestTimeoutMs) {
+            this.requestTimeoutMs = requestTimeoutMs;
+        }
+
+        public int getMaxResponseBytes() {
+            return maxResponseBytes;
+        }
+
+        public void setMaxResponseBytes(int maxResponseBytes) {
+            this.maxResponseBytes = maxResponseBytes;
+        }
+    }
+}

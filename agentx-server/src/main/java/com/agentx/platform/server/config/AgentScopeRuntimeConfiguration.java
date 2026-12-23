@@ -5,11 +5,12 @@ import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import io.agentscope.core.model.Model;
 import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
 
 /**
  * Provider configuration is an outer-layer concern. AgentScope itself never
@@ -21,7 +22,7 @@ public class AgentScopeRuntimeConfiguration {
 
     @Bean
     AgentRuntime agentScopeAgentRuntime(
-        ObjectProvider<ReadOnlyToolProvider> toolProviders,
+        List<ReadOnlyToolProvider> toolProviders,
         @Value("${agentx.agentscope.api-key:}") String apiKey,
         @Value("${agentx.agentscope.model:qwen-plus}") String modelName,
         @Value("${agentx.agentscope.base-url:}") String baseUrl,
@@ -30,8 +31,20 @@ public class AgentScopeRuntimeConfiguration {
         @Value("${agentx.agentscope.max-retries:1}") int maxRetries
     ) {
         return createRuntime(
-            toolProviders.getIfAvailable(ReadOnlyToolProvider::none),
+            combineTools(toolProviders),
             apiKey, modelName, baseUrl, systemPrompt, maxIters, maxRetries);
+    }
+
+    static ReadOnlyToolProvider combineTools(List<ReadOnlyToolProvider> providers) {
+        if (providers == null || providers.isEmpty()) {
+            return ReadOnlyToolProvider.none();
+        }
+        if (providers.size() == 1) {
+            return providers.get(0);
+        }
+        return request -> providers.stream()
+            .flatMap(provider -> provider.toolsFor(request).stream())
+            .toList();
     }
 
     AgentRuntime createRuntime(

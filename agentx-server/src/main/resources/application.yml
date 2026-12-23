@@ -24,6 +24,9 @@ agentx:
     system-prompt: ${AGENTX_AGENTSCOPE_SYSTEM_PROMPT:You are a helpful enterprise assistant. Be concise and accurate.}
     max-iters: ${AGENTX_AGENTSCOPE_MAX_ITERS:4}
     max-retries: ${AGENTX_AGENTSCOPE_MAX_RETRIES:1}
+  connectors:
+    http:
+      enabled: ${AGENTX_HTTP_CONNECTOR_ENABLED:false}
   worker:
     enabled: ${AGENTX_WORKER_ENABLED:true}
     concurrency: ${AGENTX_WORKER_CONCURRENCY:4}
