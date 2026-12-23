@@ -11,14 +11,13 @@ import com.agentx.platform.protocol.RunEventTypes;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,14 +51,15 @@ class JdbcPersistenceTest {
             + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         dataSource.setUser("sa");
         dataSource.setPassword("");
-        new ResourceDatabasePopulator(new ClassPathResource("db/agentx-schema.sql")).execute(dataSource);
-
         jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transactions =
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        new JdbcSchemaMigrator(dataSource, jdbc, transactions, Clock.systemUTC()).migrate();
         JsonMapper json = JsonMapper.builder().build();
         sessions = new JdbcSessionRepository(jdbc, json);
         runs = new JdbcRunStore(
             jdbc,
-            new TransactionTemplate(new DataSourceTransactionManager(dataSource)),
+            transactions,
             json
         );
     }

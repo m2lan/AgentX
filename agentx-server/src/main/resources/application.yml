@@ -7,10 +7,6 @@ spring:
     password: ${AGENTX_DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${AGENTX_DB_POOL_SIZE:10}
-  sql:
-    init:
-      mode: ${AGENTX_SCHEMA_INIT:always}
-      schema-locations: classpath:db/agentx-schema.sql
 server:
   port: ${AGENTX_PORT:8080}
   shutdown: graceful

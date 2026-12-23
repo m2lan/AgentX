@@ -1,0 +1,301 @@
+package com.agentx.platform.persistence.jdbc;
+
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Small, dependency-free schema migration runner for the JDBC adapter.
+ *
+ * <p>Versions are additive SQL migrations under {@code db/migration}. A
+ * database created before the version table existed is adopted by inspecting
+ * its columns: the v0.3, v0.4/v0.5 and v0.6+ schemas become versions 1, 2 and
+ * 3. Pre-v0.3 timestamp schemas are not converted automatically.</p>
+ */
+public final class JdbcSchemaMigrator {
+
+    private static final List<Migration> MIGRATIONS = List.of(
+        new Migration(1, "db/migration/V1__durable_async_runs.sql"),
+        new Migration(2, "db/migration/V2__run_leases.sql"),
+        new Migration(3, "db/migration/V3__structured_event_data.sql")
+    );
+    public static final int CURRENT_VERSION = 3;
+
+    private static final Duration LOCK_TTL = Duration.ofSeconds(30);
+    private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
+    private static final Set<String> CORE_TABLES = Set.of(
+        "agentx_session", "agentx_run", "agentx_run_event", "agentx_run_idempotency");
+
+    private final DataSource dataSource;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+    private final Clock clock;
+
+    public JdbcSchemaMigrator(
+        DataSource dataSource,
+        JdbcTemplate jdbc,
+        TransactionTemplate transactions,
+        Clock clock
+    ) {
+        this.dataSource = dataSource;
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+        this.clock = clock;
+    }
+
+    /**
+     * Ensures the database is at {@link #CURRENT_VERSION}. Safe to call on
+     * every startup and from several replicas: the version row is a short
+     * cross-dialect lease acquired with a conditional UPDATE.
+     *
+     * @return the schema version after migration
+     */
+    public int migrate() {
+        ensureVersionTable();
+        ensureVersionRow();
+        int version = readVersion();
+        requireSupported(version);
+        if (version == CURRENT_VERSION) {
+            return version;
+        }
+
+        String owner = "schema-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        acquireLock(owner);
+        try {
+            int current = readVersion();
+            requireSupported(current);
+            if (current == CURRENT_VERSION) {
+                return current;
+            }
+            for (Migration migration : MIGRATIONS) {
+                if (migration.version() <= current) {
+                    continue;
+                }
+                apply(owner, migration);
+                current = migration.version();
+            }
+            return readVersion();
+        } finally {
+            releaseLock(owner);
+        }
+    }
+
+    private void ensureVersionTable() {
+        jdbc.execute(
+            """
+                CREATE TABLE IF NOT EXISTS agentx_schema_version (
+                    id           INT          NOT NULL PRIMARY KEY,
+                    version      INT          NOT NULL,
+                    updated_at   BIGINT       NOT NULL,
+                    locked_by    VARCHAR(128),
+                    locked_until BIGINT
+                )
+                """);
+    }
+
+    private void ensureVersionRow() {
+        List<Integer> versions = jdbc.query(
+            "SELECT version FROM agentx_schema_version WHERE id = 1",
+            (resultSet, rowNumber) -> resultSet.getInt(1));
+        if (!versions.isEmpty()) {
+            return;
+        }
+        int detected = detectExistingSchemaVersion();
+        try {
+            jdbc.update(
+                "INSERT INTO agentx_schema_version (id, version, updated_at) VALUES (1, ?, ?)",
+                detected, clock.millis()
+            );
+        } catch (DataIntegrityViolationException concurrentInsert) {
+            // Another replica created the row first; read its value next.
+        }
+    }
+
+    private int readVersion() {
+        Integer version = jdbc.queryForObject(
+            "SELECT version FROM agentx_schema_version WHERE id = 1", Integer.class);
+        if (version == null) {
+            throw new IllegalStateException("agentx_schema_version row is missing");
+        }
+        return version;
+    }
+
+    private static void requireSupported(int version) {
+        if (version < 0) {
+            throw new IllegalStateException("Negative AgentX schema version: " + version);
+        }
+        if (version > CURRENT_VERSION) {
+            throw new IllegalStateException(
+                "Database schema version " + version + " is newer than this application supports ("
+                    + CURRENT_VERSION + ")");
+        }
+    }
+
+    private int detectExistingSchemaVersion() {
+        Map<String, Set<String>> tables = databaseColumns();
+        boolean anyCore = tables.keySet().stream().anyMatch(CORE_TABLES::contains);
+        if (!anyCore) {
+            return 0;
+        }
+        Set<String> presentCore = new HashSet<>(tables.keySet());
+        presentCore.retainAll(CORE_TABLES);
+        if (!tables.keySet().containsAll(CORE_TABLES)) {
+            if (!tables.containsKey("agentx_run_idempotency")
+                && presentCore.containsAll(Set.of("agentx_session", "agentx_run", "agentx_run_event"))) {
+                throw unsupportedLegacySchema();
+            }
+            throw new IllegalStateException(
+                "Unrecognized partial AgentX schema; refusing to apply automatic migrations");
+        }
+        Set<String> runColumns = tables.get("agentx_run");
+        if (!runColumns.contains("version")) {
+            throw unsupportedLegacySchema();
+        }
+        boolean hasLeaseOwner = runColumns.contains("lease_owner");
+        boolean hasLeaseExpiry = runColumns.contains("lease_expires_at");
+        boolean hasAttempts = runColumns.contains("attempts");
+        if (hasLeaseOwner != hasLeaseExpiry || hasLeaseOwner != hasAttempts) {
+            throw new IllegalStateException("Unrecognized partial lease columns in agentx_run");
+        }
+        boolean hasEventData = tables.get("agentx_run_event").contains("data_json");
+        if (!hasLeaseOwner) {
+            if (hasEventData) {
+                throw new IllegalStateException("Unrecognized schema: event data exists without leases");
+            }
+            return 1;
+        }
+        return hasEventData ? CURRENT_VERSION : 2;
+    }
+
+    private static IllegalStateException unsupportedLegacySchema() {
+        return new IllegalStateException(
+            "Unsupported AgentX schema older than v0.3 (timestamp-based storage). "
+                + "Export required data and initialize a new database; automatic conversion is not provided");
+    }
+
+    private Map<String, Set<String>> databaseColumns() {
+        Map<String, Set<String>> columns = new HashMap<>();
+        try (Connection connection = dataSource.getConnection()) {
+            DatabaseMetaData metadata = connection.getMetaData();
+            try (ResultSet resultSet = metadata.getColumns(
+                connection.getCatalog(), null, "%", "%")) {
+                while (resultSet.next()) {
+                    String table = lower(resultSet.getString("TABLE_NAME"));
+                    String column = lower(resultSet.getString("COLUMN_NAME"));
+                    if (CORE_TABLES.contains(table)) {
+                        columns.computeIfAbsent(table, ignored -> new HashSet<>()).add(column);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not inspect AgentX database schema", e);
+        }
+        return columns;
+    }
+
+    private static String lower(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT);
+    }
+
+    private void acquireLock(String owner) {
+        long deadline = System.nanoTime() + LOCK_WAIT.toNanos();
+        while (true) {
+            long now = clock.millis();
+            int acquired = jdbc.update(
+                """
+                    UPDATE agentx_schema_version
+                    SET locked_by = ?, locked_until = ?
+                    WHERE id = 1 AND (locked_by IS NULL OR locked_until <= ?)
+                    """,
+                owner, now + LOCK_TTL.toMillis(), now
+            );
+            if (acquired == 1) {
+                return;
+            }
+            int version = readVersion();
+            requireSupported(version);
+            if (version == CURRENT_VERSION) {
+                return;
+            }
+            if (System.nanoTime() >= deadline) {
+                throw new IllegalStateException(
+                    "Timed out waiting for the AgentX schema migration lock");
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for schema migration lock", e);
+            }
+        }
+    }
+
+    private void apply(String owner, Migration migration) {
+        transactions.executeWithoutResult(status -> {
+            long now = clock.millis();
+            int extended = jdbc.update(
+                """
+                    UPDATE agentx_schema_version
+                    SET locked_until = ?
+                    WHERE id = 1 AND locked_by = ?
+                    """,
+                now + LOCK_TTL.toMillis(), owner
+            );
+            if (extended != 1) {
+                throw new IllegalStateException(
+                    "Lost AgentX schema migration lock before V" + migration.version());
+            }
+            Connection connection = DataSourceUtils.getConnection(dataSource);
+            try {
+                ScriptUtils.executeSqlScript(
+                    connection, new ClassPathResource(migration.resource()));
+            } finally {
+                DataSourceUtils.releaseConnection(connection, dataSource);
+            }
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_schema_version
+                    SET version = ?, updated_at = ?, locked_until = ?
+                    WHERE id = 1 AND locked_by = ?
+                    """,
+                migration.version(), now, now + LOCK_TTL.toMillis(), owner
+            );
+            if (updated != 1) {
+                throw new IllegalStateException(
+                    "Lost AgentX schema migration lock while applying V" + migration.version());
+            }
+        });
+    }
+
+    private void releaseLock(String owner) {
+        jdbc.update(
+            """
+                UPDATE agentx_schema_version
+                SET locked_by = NULL, locked_until = NULL
+                WHERE id = 1 AND locked_by = ?
+                """,
+            owner
+        );
+    }
+
+    private record Migration(int version, String resource) {
+    }
+}

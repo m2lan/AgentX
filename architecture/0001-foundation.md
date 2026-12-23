@@ -58,7 +58,7 @@ v0.2 的 `POST /v1/sessions/{id}/runs` 在请求线程内同步等待结果。v0
 
 `SessionRepository`、`RunStore` 是可替换端口。`agentx-persistence-jdbc` 提供 JDBC 实现：本地默认用 SQLite 文件数据库（H2 只用于内存测试），PostgreSQL 驱动与配置入口已接入。内存实现只用于核心单元测试。
 
-run 状态迁移与对应事件在同一事务中提交，带 version 的条件更新保护并发迁移，事件序号由该 run 的写锁保护，详见 [ADR 0002](0002-persistence-and-run-state.md)。仍需在真实 PostgreSQL 实例上验收，并补版本化迁移、RUNNING 租约、审批存储。Redis 可作为缓存、锁或分发，不作为唯一真相；进程内 `ThreadLocal` 不作为请求上下文的唯一来源。
+run 状态迁移与对应事件在同一事务中提交，带 version 的条件更新保护并发迁移，事件序号由该 run 的写锁保护，详见 [ADR 0002](0002-persistence-and-run-state.md)。启动 schema 由 [ADR 0010](0010-versioned-schema-migrations.md) 的版本化迁移管理。仍需在真实 PostgreSQL 实例上验收，并补备份/恢复演练与审批存储。Redis 可作为缓存、锁或分发，不作为唯一真相；进程内 `ThreadLocal` 不作为请求上下文的唯一来源。
 
 ### 7. 连接器是平台的一等功能，但不在第一刀里假装完成
 
@@ -71,7 +71,7 @@ run 状态迁移与对应事件在同一事务中提交，带 version 的条件�
 | 约束 | 当前选择 | 生产前处理 |
 |---|---|---|
 | 运行时 | Echo 默认；AgentScope 2.0.5 适配器可选（假模型已验证，未在线验收） | 真实模型评测、工具、预算与可观测性 |
-| 状态存储 | JDBC；SQLite 已验证，PostgreSQL 配置已接入但未实测 | 真实 PostgreSQL 验收 + 版本化迁移 |
+| 状态存储 | JDBC；SQLite 已验证，启动时版本化迁移到 schema v3；PostgreSQL 配置已接入但未实测 | 真实 PostgreSQL 验收、备份恢复与迁移回滚演练 |
 | 事件交付 | SSE 回放/轮询订阅、取消；租约/心跳与过期回收 | 分发优化、吞吐、显式重试 |
 | 凭证 | 静态签发密钥/管理员密钥 | 密钥管理、轮换、OIDC、备份 |
 | 工具 | 平台只读工具契约 + 每 run 授权 provider + AgentScope 桥接 + 配置化 HTTP GET 连接器（默认关闭） | OpenAPI/MCP、真实系统验收、委托凭据、写工具审批、幂等、取消 |
@@ -91,5 +91,5 @@ run 状态迁移与对应事件在同一事务中提交，带 version 的条件�
 
 1. 连接器扩展（OpenAPI/MCP）、凭据委托与权限、写工具审批与幂等。
 2. 事件写入吞吐、工具取消与运行时中断、成本/配额/监控、上下文 token 预算。
-3. 生产 PostgreSQL、版本化迁移与可观测性。
+3. 生产 PostgreSQL 验收、备份/回滚与可观测性。
 4. 嵌入协议与宿主 SDK。

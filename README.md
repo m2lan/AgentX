@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.9（模型用量事件 + 每 run token 预算）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.10（版本化数据库迁移）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -27,7 +27,8 @@
 - 内置可选的 HTTP GET 只读连接器：固定 base URL 和路径模板、声明式 query 映射、输入参数校验、配置中的鉴权头、连接/请求超时、响应大小限制、禁止重定向，并按显式 tenant/workspace/agent/user 作用域暴露工具。
 - 同一会话的后续 run 会拿到之前成功 run 的用户输入和助手最终回复；历史按完成时间和字符预算截取，默认最多 10 轮 / 32,000 字符，失败、取消、并发中创建的更晚 run 不进入历史。
 - AgentScope 每次模型调用后的 provider 报告 token 用量会成为 `model.usage` 事件（输入、输出、缓存、推理、总 token 和耗时字段）。可选的每 run 总 token 预算超限时，run 以固定错误失败并停止后续输出。
-- 79 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器、会话历史和 token 预算。
+- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V3，已有 v0.3–v0.9 的 SQLite/H2/JDBC 数据库按列特征接管版本并原地补齐 lease、attempts、data_json 等变更，重复启动不会重复执行。
+- 87 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器、会话历史和 token 预算。
 
 ## 当前边界
 
@@ -40,7 +41,7 @@
 - **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
-- **没有版本化迁移**：当前是可重复执行的 `schema.sql` 初始化，不等于完整的数据库升级/回滚体系。
+- **迁移没有回滚或校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；没有 down migration、脚本 checksum、备份/恢复演练或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
 - **取消仍不中断底层调用**：运行中的取消在租约/下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用或已经开始的只读工具请求。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
@@ -84,12 +85,12 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.9.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.10.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
 
-默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会自动执行 `db/agentx-schema.sql`，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
+默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V3` 建库，已有 v0.3–v0.9 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
 
 ```powershell
 $env:AGENTX_DB_URL = "jdbc:postgresql://<host>:5432/agentx"
@@ -98,6 +99,17 @@ $env:AGENTX_DB_PASSWORD = "<db-password>"
 ```
 
 同一镜像/同一代码只改变这些部署配置。当前 PostgreSQL 路径尚未在本次环境完成实测，因此上线前必须补真实实例验收。
+
+### 数据库迁移
+
+平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **3**：
+
+- 全新库：版本从 0 依次应用 V1 → V2 → V3。
+- v0.3 库：识别为 schema 1，追加 V2 leases/attempts 和 V3 event data_json。
+- v0.4/v0.5 库：识别为 schema 2，只追加 V3。
+- v0.6–v0.9 库：结构已是 schema 3，只补写版本记录。
+
+迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。迁移只向前，发布前仍应备份；不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md)。
 
 ### 启用真实模型（可选）
 
@@ -228,7 +240,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **79 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **87 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -247,7 +259,7 @@ mvn -pl agentx-core -am test
 2. **凭据与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；避免把共享连接器 token 当作用户权限。
 3. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
 4. **运行观测与取消**：把用量接入时间序列指标、成本估算和告警；采集工具/错误/延迟；把取消信号接到 AgentScope `interrupt` 和工具执行。
-5. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
+5. **生产基础设施**：真实 PostgreSQL 验收、备份/迁移演练与回滚方案、批量 delta 写入、限流与配额。
 6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

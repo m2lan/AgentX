@@ -1,0 +1,281 @@
+package com.agentx.platform.persistence.jdbc;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SchemaMigrationTest {
+
+    @Test
+    void upgradesV03SqliteDatabaseInPlace(@TempDir Path directory) {
+        String url = "jdbc:sqlite:" + directory.resolve("legacy.db").toAbsolutePath()
+            .toString().replace('\\', '/');
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transactions =
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        apply(dataSource, "db/migration/V1__durable_async_runs.sql");
+        jdbc.update(
+            """
+                INSERT INTO agentx_session
+                    (session_id, tenant_id, workspace_id, external_user_id, agent_id,
+                     title, context_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            "sess_sqlite", "tenant-a", "workspace-1", "alice", "agent-1",
+            "legacy", "{}", 1L, 1L
+        );
+        jdbc.update(
+            """
+                INSERT INTO agentx_run
+                    (run_id, session_id, tenant_id, workspace_id, external_user_id, agent_id,
+                     input_text, status, reply, error, version, created_at, completed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            "run_sqlite", "sess_sqlite", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", "SUCCEEDED", "sqlite reply", null, 0L, 1L, 2L
+        );
+        jdbc.update(
+            "INSERT INTO agentx_run_event (run_id, sequence, type, occurred_at, text, error) "
+                + "VALUES (?, ?, ?, ?, ?, ?)",
+            "run_sqlite", 1L, "run.completed", 2L, "sqlite reply", null
+        );
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION,
+            new JdbcSchemaMigrator(dataSource, jdbc, transactions, Clock.systemUTC()).migrate());
+
+        JdbcTemplate reopened = new JdbcTemplate(new DriverManagerDataSource(url));
+        assertEquals("sqlite reply", reopened.queryForObject(
+            "SELECT reply FROM agentx_run WHERE run_id = ?", String.class, "run_sqlite"));
+        assertTrue(columnExists(reopened, "agentx_run_event", "data_json"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(reopened));
+    }
+
+    @Test
+    void freshDatabaseRunsAllMigrationsAndIsIdempotent() {
+        Env env = env("fresh");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "lease_owner"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "lease_expires_at"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "attempts"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run_event", "data_json"));
+        assertTrue(tableExists(env.jdbc(), "agentx_run_idempotency"));
+    }
+
+    @Test
+    void upgradesV03SchemaWithoutLosingExistingData() {
+        Env env = env("v03");
+        apply(env.dataSource(), "db/migration/V1__durable_async_runs.sql");
+        env.jdbc().update(
+            """
+                INSERT INTO agentx_session
+                    (session_id, tenant_id, workspace_id, external_user_id, agent_id,
+                     title, context_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            "sess_legacy", "tenant-a", "workspace-1", "alice", "agent-1",
+            "legacy", "{}", 1L, 1L
+        );
+        env.jdbc().update(
+            """
+                INSERT INTO agentx_run
+                    (run_id, session_id, tenant_id, workspace_id, external_user_id, agent_id,
+                     input_text, status, reply, error, version, created_at, completed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            "run_legacy", "sess_legacy", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", "SUCCEEDED", "legacy reply", null, 0L, 1L, 2L
+        );
+        env.jdbc().update(
+            "INSERT INTO agentx_run_event (run_id, sequence, type, occurred_at, text, error) "
+                + "VALUES (?, ?, ?, ?, ?, ?)",
+            "run_legacy", 1L, "run.completed", 2L, "legacy reply", null
+        );
+        env.jdbc().update(
+            "INSERT INTO agentx_run_idempotency "
+                + "(session_id, idempotency_key, run_id, created_at) VALUES (?, ?, ?, ?)",
+            "sess_legacy", "legacy-key", "run_legacy", 1L
+        );
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertEquals("legacy reply",
+            env.jdbc().queryForObject("SELECT reply FROM agentx_run WHERE run_id = ?",
+                String.class, "run_legacy"));
+        assertEquals("legacy reply",
+            env.jdbc().queryForObject("SELECT text FROM agentx_run_event WHERE run_id = ?",
+                String.class, "run_legacy"));
+        assertNull(env.jdbc().queryForObject(
+            "SELECT lease_owner FROM agentx_run WHERE run_id = ?", String.class, "run_legacy"));
+        assertEquals(0, env.jdbc().queryForObject(
+            "SELECT attempts FROM agentx_run WHERE run_id = ?", Integer.class, "run_legacy"));
+        assertNull(env.jdbc().queryForObject(
+            "SELECT data_json FROM agentx_run_event WHERE run_id = ?", String.class, "run_legacy"));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void adoptsV04AndV05SchemaAndAddsEventDataColumn() {
+        Env env = env("v04");
+        apply(env.dataSource(), "db/migration/V1__durable_async_runs.sql");
+        apply(env.dataSource(), "db/migration/V2__run_leases.sql");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(columnExists(env.jdbc(), "agentx_run_event", "data_json"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+    }
+
+    @Test
+    void adoptsCurrentSchemaWithoutAHistoryTable() {
+        Env env = env("current");
+        apply(env.dataSource(), "db/migration/V1__durable_async_runs.sql");
+        apply(env.dataSource(), "db/migration/V2__run_leases.sql");
+        apply(env.dataSource(), "db/migration/V3__structured_event_data.sql");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertEquals(1, (long) env.jdbc().queryForObject(
+            "SELECT COUNT(*) FROM agentx_schema_version", Long.class));
+    }
+
+    @Test
+    void rejectsPreV03TimestampSchemaWithAnActionableError() {
+        Env env = env("old");
+        env.jdbc().execute("CREATE TABLE agentx_session (session_id VARCHAR(80) PRIMARY KEY)");
+        env.jdbc().execute("CREATE TABLE agentx_run (run_id VARCHAR(80) PRIMARY KEY)");
+        env.jdbc().execute("CREATE TABLE agentx_run_event (run_id VARCHAR(80) NOT NULL)");
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class, () -> env.migrator().migrate());
+
+        assertTrue(error.getMessage().contains("older than v0.3"));
+    }
+
+    @Test
+    void rejectsADatabaseFromANewerApplicationVersion() {
+        Env env = env("future");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 99 WHERE id = 1");
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class, () -> env.migrator().migrate());
+
+        assertTrue(error.getMessage().contains("newer than this application supports"));
+    }
+
+    @Test
+    void stealsAnExpiredMigrationLockFromACrashedReplica() {
+        Env env = env("stale-lock");
+        apply(env.dataSource(), "db/migration/V1__durable_async_runs.sql");
+        env.jdbc().execute(
+            """
+                CREATE TABLE agentx_schema_version (
+                    id INT NOT NULL PRIMARY KEY,
+                    version INT NOT NULL,
+                    updated_at BIGINT NOT NULL,
+                    locked_by VARCHAR(128),
+                    locked_until BIGINT
+                )
+                """);
+        env.jdbc().update(
+            "INSERT INTO agentx_schema_version "
+                + "(id, version, updated_at, locked_by, locked_until) VALUES (1, 1, 0, ?, 0)",
+            "dead-replica"
+        );
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertEquals(0, lockCount(env.jdbc()));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+    }
+
+    private static Env env(String suffix) {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:migration_" + suffix + "_" + UUID.randomUUID().toString()
+            .replace("-", "") + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        dataSource.setUser("sa");
+        dataSource.setPassword("");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transactions =
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        return new Env(dataSource, jdbc, transactions);
+    }
+
+    private static void apply(javax.sql.DataSource dataSource, String path) {
+        new ResourceDatabasePopulator(new ClassPathResource(path)).execute(dataSource);
+    }
+
+    private static int version(JdbcTemplate jdbc) {
+        return jdbc.queryForObject(
+            "SELECT version FROM agentx_schema_version WHERE id = 1", Integer.class);
+    }
+
+    private static int lockCount(JdbcTemplate jdbc) {
+        return jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_schema_version WHERE locked_by IS NOT NULL", Integer.class);
+    }
+
+    private static boolean columnExists(JdbcTemplate jdbc, String table, String column) {
+        try (var connection = jdbc.getDataSource().getConnection();
+             var resultSet = connection.getMetaData().getColumns(
+                 connection.getCatalog(), null, "%", "%")) {
+            while (resultSet.next()) {
+                if (table.equalsIgnoreCase(resultSet.getString("TABLE_NAME"))
+                    && column.equalsIgnoreCase(resultSet.getString("COLUMN_NAME"))) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (java.sql.SQLException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static boolean tableExists(JdbcTemplate jdbc, String table) {
+        try (var connection = jdbc.getDataSource().getConnection();
+             var resultSet = connection.getMetaData().getTables(
+                 connection.getCatalog(), null, "%", new String[]{"TABLE"})) {
+            while (resultSet.next()) {
+                if (table.equalsIgnoreCase(resultSet.getString("TABLE_NAME"))) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (java.sql.SQLException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private record Env(
+        JdbcDataSource dataSource,
+        JdbcTemplate jdbc,
+        TransactionTemplate transactions
+    ) {
+
+        private JdbcSchemaMigrator migrator() {
+            return new JdbcSchemaMigrator(dataSource, jdbc, transactions, Clock.systemUTC());
+        }
+    }
+}

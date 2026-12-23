@@ -8,15 +8,18 @@ import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
+import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.sql.DataSource;
 import java.time.Clock;
 
 @Configuration
@@ -28,6 +31,19 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    JdbcSchemaMigrator schemaMigrator(
+        DataSource dataSource,
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        Clock clock
+    ) {
+        JdbcSchemaMigrator migrator = new JdbcSchemaMigrator(
+            dataSource, jdbc, new TransactionTemplate(transactions), clock);
+        migrator.migrate();
+        return migrator;
+    }
+
+    @Bean
     EmbedTokenService embedTokenService(
         @Value("${agentx.security.signing-secret}") String signingSecret,
         Clock clock
@@ -36,6 +52,7 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    @DependsOn("schemaMigrator")
     SessionRepository sessionRepository(JdbcTemplate jdbc, ObjectMapper json) {
         return new JdbcSessionRepository(jdbc, json);
     }
@@ -46,6 +63,7 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    @DependsOn("schemaMigrator")
     RunStore runStore(
         JdbcTemplate jdbc,
         PlatformTransactionManager transactions,
