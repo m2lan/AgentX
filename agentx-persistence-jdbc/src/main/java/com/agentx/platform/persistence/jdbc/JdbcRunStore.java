@@ -11,11 +11,15 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -36,12 +40,16 @@ public final class JdbcRunStore implements RunStore {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
+    private final ObjectMapper json;
     private final RowMapper<AgentRun> runMapper = this::mapRun;
     private final RowMapper<RunEvent> eventMapper = this::mapEvent;
+    private static final TypeReference<Map<String, Object>> DATA_TYPE = new TypeReference<>() {
+    };
 
-    public JdbcRunStore(JdbcTemplate jdbc, TransactionTemplate transactions) {
+    public JdbcRunStore(JdbcTemplate jdbc, TransactionTemplate transactions, ObjectMapper json) {
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.json = json;
     }
 
     @Override
@@ -177,6 +185,43 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
+    public void appendToolEvent(
+        String runId,
+        String workerId,
+        String eventType,
+        String toolCallId,
+        String toolName,
+        String error,
+        Instant occurredAt
+    ) {
+        if (!RunEventTypes.TOOL_CALL_STARTED.equals(eventType)
+            && !RunEventTypes.TOOL_CALL_COMPLETED.equals(eventType)
+            && !RunEventTypes.TOOL_CALL_FAILED.equals(eventType)) {
+            throw PlatformException.invalid("Unsupported tool event type");
+        }
+        if (toolCallId == null || toolCallId.isBlank()
+            || toolName == null || toolName.isBlank()) {
+            throw PlatformException.invalid("Tool event requires a call id and tool name");
+        }
+        transactions.executeWithoutResult(status -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_run SET version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                    """,
+                runId, RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(occurredAt)
+            );
+            if (updated != 1) {
+                throw transitionLost(runId, "Tool events require the live lease of the running worker");
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("toolCallId", toolCallId);
+            data.put("toolName", toolName);
+            appendEvent(runId, eventType, occurredAt, null, error, data);
+        });
+    }
+
+    @Override
     public AgentRun succeed(String runId, String workerId, String reply, Instant completedAt) {
         return terminalTransition(runId, workerId, RunStatus.SUCCEEDED, reply, null, completedAt);
     }
@@ -279,7 +324,7 @@ public final class JdbcRunStore implements RunStore {
     public List<RunEvent> events(String runId) {
         return jdbc.query(
             """
-                SELECT run_id, sequence, type, occurred_at, text, error
+                SELECT run_id, sequence, type, occurred_at, text, error, data_json
                 FROM agentx_run_event
                 WHERE run_id = ?
                 ORDER BY sequence
@@ -296,7 +341,7 @@ public final class JdbcRunStore implements RunStore {
         }
         return jdbc.query(
             """
-                SELECT run_id, sequence, type, occurred_at, text, error
+                SELECT run_id, sequence, type, occurred_at, text, error, data_json
                 FROM agentx_run_event
                 WHERE run_id = ? AND sequence > ?
                 ORDER BY sequence
@@ -381,6 +426,17 @@ public final class JdbcRunStore implements RunStore {
         String text,
         String error
     ) {
+        appendEvent(runId, type, occurredAt, text, error, null);
+    }
+
+    private void appendEvent(
+        String runId,
+        String type,
+        Instant occurredAt,
+        String text,
+        String error,
+        Map<String, Object> data
+    ) {
         Long sequence = jdbc.queryForObject(
             "SELECT COALESCE(MAX(sequence), 0) + 1 FROM agentx_run_event WHERE run_id = ?",
             Long.class,
@@ -389,10 +445,10 @@ public final class JdbcRunStore implements RunStore {
         jdbc.update(
             """
                 INSERT INTO agentx_run_event
-                    (run_id, sequence, type, occurred_at, text, error)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (run_id, sequence, type, occurred_at, text, error, data_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-            runId, sequence, type, JdbcValues.timestamp(occurredAt), text, error
+            runId, sequence, type, JdbcValues.timestamp(occurredAt), text, error, writeData(data)
         );
     }
 
@@ -420,8 +476,31 @@ public final class JdbcRunStore implements RunStore {
             resultSet.getString("type"),
             JdbcValues.instant(resultSet, "occurred_at"),
             resultSet.getString("text"),
-            resultSet.getString("error")
+            resultSet.getString("error"),
+            readData(resultSet.getString("data_json"))
         );
+    }
+
+    private String writeData(Map<String, Object> data) {
+        if (data == null) {
+            return null;
+        }
+        try {
+            return json.writeValueAsString(data);
+        } catch (Exception e) {
+            throw new IllegalStateException("Run event data is not JSON-serializable", e);
+        }
+    }
+
+    private Map<String, Object> readData(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return json.readValue(value, DATA_TYPE);
+        } catch (Exception e) {
+            throw new IllegalStateException("Stored run event data is not valid JSON", e);
+        }
     }
 
     private static PlatformException conflict(String message) {

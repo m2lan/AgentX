@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS agentx_run_event (
     occurred_at BIGINT NOT NULL,
     text        TEXT,
     error       TEXT,
+    data_json   TEXT,
     PRIMARY KEY (run_id, sequence),
     CONSTRAINT fk_agentx_run_event_run
         FOREIGN KEY (run_id) REFERENCES agentx_run (run_id) ON DELETE CASCADE

@@ -5,6 +5,7 @@ import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.session.AgentSession;
+import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -54,7 +56,11 @@ class JdbcPersistenceTest {
         jdbc = new JdbcTemplate(dataSource);
         JsonMapper json = JsonMapper.builder().build();
         sessions = new JdbcSessionRepository(jdbc, json);
-        runs = new JdbcRunStore(jdbc, new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+        runs = new JdbcRunStore(
+            jdbc,
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource)),
+            json
+        );
     }
 
     @Test
@@ -223,6 +229,32 @@ class JdbcPersistenceTest {
         assertEquals(RunStatus.SUCCEEDED, completed.status());
         assertThrows(PlatformException.class,
             () -> runs.succeed(run.runId(), "worker-a", "again", NOW.plusSeconds(16)));
+    }
+
+    @Test
+    void toolEventsPersistStructuredDataWithLeaseFencing() {
+        AgentRun run = newRun("run_tool_events", createSession("sess_tool_events"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+
+        runs.appendToolEvent(
+            run.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_1", "lookup_customer", null, NOW.plusSeconds(2));
+        assertThrows(PlatformException.class, () -> runs.appendToolEvent(
+            run.runId(), "other-worker", RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_1", "lookup_customer", null, NOW.plusSeconds(3)));
+        runs.appendToolEvent(
+            run.runId(), WORKER, RunEventTypes.TOOL_CALL_FAILED,
+            "call_1", "lookup_customer", "Tool call failed", NOW.plusSeconds(4));
+
+        List<RunEvent> events = runs.events(run.runId());
+        RunEvent started = events.get(2);
+        RunEvent failed = events.get(3);
+        assertEquals(RunEventTypes.TOOL_CALL_STARTED, started.type());
+        assertEquals(Map.of("toolCallId", "call_1", "toolName", "lookup_customer"), started.data());
+        assertNull(started.text());
+        assertEquals("Tool call failed", failed.error());
+        assertEquals(Map.of("toolCallId", "call_1", "toolName", "lookup_customer"), failed.data());
     }
 
     @Test

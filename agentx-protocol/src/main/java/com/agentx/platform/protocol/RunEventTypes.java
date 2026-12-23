@@ -8,6 +8,9 @@ public final class RunEventTypes {
     public static final String RUN_COMPLETED = "run.completed";
     public static final String RUN_FAILED = "run.failed";
     public static final String RUN_CANCELLED = "run.cancelled";
+    public static final String TOOL_CALL_STARTED = "tool.call.started";
+    public static final String TOOL_CALL_COMPLETED = "tool.call.completed";
+    public static final String TOOL_CALL_FAILED = "tool.call.failed";
 
     private RunEventTypes() {
     }

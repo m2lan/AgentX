@@ -1,6 +1,9 @@
 package com.agentx.platform.protocol;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * One entry in the public run event stream.
@@ -15,6 +18,24 @@ public record RunEvent(
     String type,
     Instant occurredAt,
     String text,
-    String error
+    String error,
+    Map<String, Object> data
 ) {
+
+    public RunEvent {
+        data = data == null
+            ? null
+            : Collections.unmodifiableMap(new LinkedHashMap<>(data));
+    }
+
+    public RunEvent(
+        String runId,
+        long sequence,
+        String type,
+        Instant occurredAt,
+        String text,
+        String error
+    ) {
+        this(runId, sequence, type, occurredAt, text, error, null);
+    }
 }

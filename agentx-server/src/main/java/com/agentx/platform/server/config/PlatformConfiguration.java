@@ -45,8 +45,12 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    RunStore runStore(JdbcTemplate jdbc, PlatformTransactionManager transactions) {
-        return new JdbcRunStore(jdbc, new TransactionTemplate(transactions));
+    RunStore runStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        ObjectMapper json
+    ) {
+        return new JdbcRunStore(jdbc, new TransactionTemplate(transactions), json);
     }
 
     @Bean

@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.5（AgentScope Java 运行时适配 + Echo 默认）**。连接器、工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.6（只读工具契约 + AgentScope 工具调用桥）**。具体连接器、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -22,20 +22,24 @@
 - 统一的 `agentx-core` 处理会话、运行状态、事件记录和运行时端口；HTTP 只是适配器。
 - 一个只用于打通链路的 `EchoAgentRuntime`，没有模拟流式输出、没有伪装成 LLM。
 - 可选的 AgentScope Java 2.0.5 适配器：用 `ReActAgent` + `DashScopeChatModel` 调用真实模型，并把 AgentScope 文本事件映射为平台 `RuntimeOutput`；默认仍是 Echo。
-- 48 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启和 AgentScope 流式/失败映射。
+- 平台自有只读工具契约：宿主按认证后的 run 提供 `ReadOnlyToolProvider`，AgentScope Toolkit 只拿到该次 run 授权的只读工具。
+- 工具调用的 `started` / `completed` / `failed` 成为持久化事件，经 JSON 和 SSE 输出；公共事件只含 call id 和工具名，不含参数或结果。
+- 56 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射和工具调用链。
 
 ## 当前边界
 
 这个版本刻意没有实现的，不要误用为生产能力：
 
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
-- **AgentScope 适配器只有单轮纯文本**：没有注册工具、RAG、长期记忆或会话历史；每轮运行创建新的 `ReActAgent`，因此两次 run 不会自动共享对话上下文。只消费文本 delta，不展示思考过程或工具事件。
+- **AgentScope 适配器仍是单轮运行**：支持宿主提供的只读工具，但没有 RAG、长期记忆或会话历史；每轮 run 创建新的 `ReActAgent`，因此两次 run 不会自动共享对话上下文。
+- **只有只读工具，且默认没有任何工具**：`ReadOnlyToolProvider` 缺失时工具集为空；没有写工具、审批/确认、副作用幂等策略。当前没有内置 HTTP/OpenAPI/MCP 连接器，宿主必须自己提供 `ReadOnlyTool`。
+- **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
 - **没有版本化迁移**：当前是可重复执行的 `schema.sql` 初始化，不等于完整的数据库升级/回滚体系。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
-- **取消仍不中断底层调用**：运行中的取消在租约/下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用。
+- **取消仍不中断底层调用**：运行中的取消在租约/下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用或已经开始的只读工具请求。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
-- **没有连接器**：尚未提供 OpenAPI、MCP 或定制连接器 SDK。
+- **没有内置连接器**：提供了只读工具端口和 AgentScope 桥接，但尚未提供 HTTP 连接器、OpenAPI、MCP 或业务连接器实现。
 - **没有嵌入 UI/SDK**：目前只有 HTTP API。
 - **没有 OIDC/SSO、权限角色管理、配额、限流、CORS 配置、计费**。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
@@ -75,7 +79,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.5.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.6.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -104,6 +108,22 @@ $env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
 ```
 
 `DASHSCOPE_API_KEY` 缺失时服务会启动失败，而不是退回 Echo。当前适配器尚未经过真实模型在线验收，启用会产生真实调用和费用；先阅读 [ADR 0005](architecture/0005-agentscope-runtime-adapter.md) 中的边界。
+
+### 接入只读工具（可选）
+
+只有 `agentx.runtime=agentscope` 会使用工具。宿主定义一个 `ReadOnlyToolProvider` Bean；服务按每次已认证的 run 调用它，并且只把返回的 `ReadOnlyTool` 注册到该 run 的 AgentScope Toolkit。没有 provider 时工具集为空。
+
+```java
+@Bean
+ReadOnlyToolProvider readOnlyTools(MyCustomerReader reader) {
+    return request ->
+        request.tenantId().equals("tenant-a") && request.agentId().equals("agent-1")
+            ? List.of(reader)
+            : List.of();
+}
+```
+
+`MyCustomerReader` 实现 `ReadOnlyTool`：提供符合 JSON Schema 的输入描述，在 `invoke` 中用 `ToolInvocation.context()` 再做资源归属校验，并返回 `ToolResult.success(...)` 或 `ToolResult.failure("安全的提示")`。工具名必须符合 `[a-zA-Z][a-zA-Z0-9_-]{0,63}`，公开事件是 `tool.call.started`、`tool.call.completed`、`tool.call.failed`，其 `data` 只含 `toolCallId` 和 `toolName`。详见 [ADR 0006](architecture/0006-read-only-tools.md)。
 
 ### 获取嵌入凭据
 
@@ -155,7 +175,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **48 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **56 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -170,10 +190,11 @@ mvn -pl agentx-core -am test
 
 按价值与风险排序，而不是按技术热度：
 
-1. **真实工作流与工具**：用 AgentScope Toolkit 加只读工具、连接器 SDK 和工具调用事件；再接审批、幂等和写操作。
-2. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
-3. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt`。
-4. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
-5. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
+1. **第一个真实只读连接器**：HTTP/OpenAPI 或业务定制连接器，补连接器 SDK、凭据管理和连接器级权限；不要先把任意 URL 暴露给模型。
+2. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
+3. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
+4. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
+5. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
+6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

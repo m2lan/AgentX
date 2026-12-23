@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import org.junit.jupiter.api.Test;
 
@@ -13,13 +14,14 @@ class AgentScopeRuntimeConfigurationTest {
 
     @Test
     void missingProviderKeyFailsBeforeTheServerStarts() {
-        assertThrows(IllegalStateException.class, () -> configuration.agentScopeAgentRuntime(
-            "  ", "qwen-plus", "", "prompt", 2, 1));
+        assertThrows(IllegalStateException.class, () -> configuration.createRuntime(
+            ReadOnlyToolProvider.none(), "  ", "qwen-plus", "", "prompt", 2, 1));
     }
 
     @Test
     void configuredProviderCreatesAnAgentScopeRuntimeWithoutCallingTheNetwork() {
-        AgentRuntime runtime = configuration.agentScopeAgentRuntime(
+        AgentRuntime runtime = configuration.createRuntime(
+            ReadOnlyToolProvider.none(),
             "test-not-a-real-provider-key", "qwen-plus", "", "prompt", 2, 1);
 
         assertInstanceOf(AgentScopeRuntime.class, runtime);

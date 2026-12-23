@@ -97,12 +97,16 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 [
   {"runId":"run_...","sequence":1,"type":"run.queued","occurredAt":"...","text":null,"error":null},
   {"runId":"run_...","sequence":2,"type":"run.started","occurredAt":"...","text":null,"error":null},
-  {"runId":"run_...","sequence":3,"type":"message.delta","occurredAt":"...","text":"hello","error":null},
-  {"runId":"run_...","sequence":4,"type":"run.completed","occurredAt":"...","text":"hello","error":null}
+  {"runId":"run_...","sequence":3,"type":"tool.call.started","occurredAt":"...","text":null,"error":null,"data":{"toolCallId":"call_1","toolName":"lookup_customer"}},
+  {"runId":"run_...","sequence":4,"type":"tool.call.completed","occurredAt":"...","text":null,"error":null,"data":{"toolCallId":"call_1","toolName":"lookup_customer"}},
+  {"runId":"run_...","sequence":5,"type":"message.delta","occurredAt":"...","text":"hello","error":null},
+  {"runId":"run_...","sequence":6,"type":"run.completed","occurredAt":"...","text":"hello","error":null}
 ]
 ```
 
 `run.failed` 的 `error` 是给调用方的摘要；失败原因的内部细节不应直接暴露到公共事件。
+
+`tool.call.started` 表示模型发起了工具调用；之后会有一个 `tool.call.completed` 或 `tool.call.failed`。`tool.call.failed` 的公共 `error` 固定为 `"Tool call failed"`，工具失败不必然终止 run，模型仍可解释失败并完成回复。`data` 只包含 `toolCallId` 与 `toolName`；工具参数、原始工具结果、模型思考块都不会进入公共事件。工具事件同样受 worker 租约和取消 fencing 约束。
 
 ### GET /v1/runs/{runId}/events/stream
 
@@ -126,7 +130,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 取消 `queued` 或 `running` 的 run。成功返回 run 视图（`status=cancelled`、`completedAt` 非空）并追加 `run.cancelled` 事件；重复取消同一个已取消 run 仍返回 200 且不重复写事件。已成功/失败的 run 返回 `409 conflict`；不属于当前主体返回 `404`。
 
-取消是协作式的：排队 run 不会被执行；运行中的 run 在下一次事件写入时停止。长时间没有输出的模型调用或外部请求不保证被立即中断。
+取消是协作式的：排队 run 不会被执行；运行中的 run 在下一次事件写入时停止。长时间没有输出的模型调用或已经开始的外部只读工具请求不保证被立即中断。
 
 ## 错误语义
 

@@ -39,6 +39,21 @@ public interface RunStore {
 
     void appendMessageDelta(String runId, String workerId, String text, Instant occurredAt);
 
+    /**
+     * Appends one platform-owned tool lifecycle event while the worker still
+     * holds the run lease. Tool arguments and results are intentionally not
+     * written to the public event journal.
+     */
+    void appendToolEvent(
+        String runId,
+        String workerId,
+        String eventType,
+        String toolCallId,
+        String toolName,
+        String error,
+        Instant occurredAt
+    );
+
     AgentRun succeed(String runId, String workerId, String reply, Instant completedAt);
 
     AgentRun fail(String runId, String workerId, String reply, String error, Instant completedAt);

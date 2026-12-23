@@ -4,6 +4,8 @@
 - 日期：2026-12-23
 - 前置：[ADR 0001](0001-foundation.md)、[ADR 0003](0003-async-runs-and-event-streams.md)、[ADR 0004](0004-run-leases-and-recovery.md)
 
+> v0.6 补充：AgentScope 适配器已增加宿主授权的只读工具桥接，见 [ADR 0006](0006-read-only-tools.md)。下文“没有注册工具”等描述保留为 v0.5 当时的状态；仍没有写工具、审批、RAG 或多轮记忆。
+
 ## 背景
 
 v0.4 之前只有 Echo 运行时，能验证令牌、状态机、持久化和 SSE，却没有真实模型执行。平台需要一个可替换的运行时边界：真实模型增量必须进入平台自己的 `RuntimeOutput`，框架事件、状态和凭证不能泄漏到公共协议或核心领域。

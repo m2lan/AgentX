@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -225,6 +226,51 @@ class RunServiceTest {
 
         assertEquals(List.of(4L, 5L), tail.stream().map(RunEvent::sequence).toList());
         assertEquals(RunEventTypes.MESSAGE_DELTA, tail.get(0).type());
+    }
+
+    @Test
+    void toolLifecycleOutputsBecomeEventsWithoutPollutingTheReply() {
+        RunService service = service(request -> Flux.just(
+            new RuntimeOutput.ToolCallStarted("call_1", "lookup_customer"),
+            new RuntimeOutput.ToolCallCompleted("call_1", "lookup_customer"),
+            new RuntimeOutput.TextDelta("Found Alice")
+        ));
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "who is Alice?");
+
+        assertEquals("Found Alice", run.reply());
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(List.of(
+            RunEventTypes.RUN_QUEUED,
+            RunEventTypes.RUN_STARTED,
+            RunEventTypes.TOOL_CALL_STARTED,
+            RunEventTypes.TOOL_CALL_COMPLETED,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.RUN_COMPLETED
+        ), events.stream().map(RunEvent::type).toList());
+        RunEvent started = events.get(2);
+        assertEquals(Map.of("toolCallId", "call_1", "toolName", "lookup_customer"), started.data());
+        assertNull(started.text());
+        assertNull(started.error());
+    }
+
+    @Test
+    void failedToolCallUsesAStablePublicErrorAndRunCanStillComplete() {
+        RunService service = service(request -> Flux.just(
+            new RuntimeOutput.ToolCallStarted("call_2", "lookup_customer"),
+            new RuntimeOutput.ToolCallFailed("call_2", "lookup_customer"),
+            new RuntimeOutput.TextDelta("I could not read that customer.")
+        ));
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "lookup");
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        RunEvent failedTool = service.events(ALICE, run.runId()).stream()
+            .filter(event -> RunEventTypes.TOOL_CALL_FAILED.equals(event.type()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals("Tool call failed", failedTool.error());
+        assertEquals("lookup_customer", failedTool.data().get("toolName"));
     }
 
     @Test

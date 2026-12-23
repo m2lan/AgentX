@@ -8,6 +8,7 @@ import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.protocol.RunEventTypes;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +27,7 @@ import java.util.regex.Pattern;
 public final class RunService {
 
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofSeconds(120);
+    private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
     private final SessionService sessions;
@@ -138,18 +140,18 @@ public final class RunService {
                     if (output instanceof RuntimeOutput.TextDelta delta
                         && delta.text() != null
                         && !delta.text().isEmpty()) {
-                        try {
-                            runs.appendMessageDelta(
-                                running.runId(), workerId, delta.text(), clock.instant());
-                        } catch (PlatformException e) {
-                            if (e.code() == PlatformException.Code.CONFLICT && isCancelled(running.runId())) {
-                                throw new RunCancelledSignal();
-                            }
-                            throw new PersistenceFailure(e);
-                        } catch (RuntimeException e) {
-                            throw new PersistenceFailure(e);
-                        }
+                        appendWithLease(running, workerId, () -> runs.appendMessageDelta(
+                            running.runId(), workerId, delta.text(), clock.instant()));
                         reply.append(delta.text());
+                    } else if (output instanceof RuntimeOutput.ToolCallStarted started) {
+                        appendToolEvent(running, workerId, RunEventTypes.TOOL_CALL_STARTED,
+                            started.toolCallId(), started.toolName(), null);
+                    } else if (output instanceof RuntimeOutput.ToolCallCompleted completed) {
+                        appendToolEvent(running, workerId, RunEventTypes.TOOL_CALL_COMPLETED,
+                            completed.toolCallId(), completed.toolName(), null);
+                    } else if (output instanceof RuntimeOutput.ToolCallFailed failed) {
+                        appendToolEvent(running, workerId, RunEventTypes.TOOL_CALL_FAILED,
+                            failed.toolCallId(), failed.toolName(), TOOL_CALL_FAILED_ERROR);
                     }
                 })
                 .blockLast();
@@ -236,6 +238,45 @@ public final class RunService {
 
     private AgentRun current(AgentRun fallback) {
         return runs.findById(fallback.runId()).orElse(fallback);
+    }
+
+    private void appendWithLease(AgentRun running, String workerId, Runnable write) {
+        try {
+            write.run();
+        } catch (PlatformException e) {
+            if (e.code() == PlatformException.Code.CONFLICT && isCancelled(running.runId())) {
+                throw new RunCancelledSignal();
+            }
+            throw new PersistenceFailure(e);
+        } catch (RuntimeException e) {
+            throw new PersistenceFailure(e);
+        }
+    }
+
+    private void appendToolEvent(
+        AgentRun running,
+        String workerId,
+        String eventType,
+        String toolCallId,
+        String toolName,
+        String error
+    ) {
+        appendWithLease(running, workerId, () -> runs.appendToolEvent(
+            running.runId(),
+            workerId,
+            eventType,
+            normalizeToolEventField(toolCallId, "unknown-call"),
+            normalizeToolEventField(toolName, "unknown-tool"),
+            error,
+            clock.instant()
+        ));
+    }
+
+    private static String normalizeToolEventField(String value, String fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        return value.length() <= 128 ? value : value.substring(0, 128);
     }
 
     private boolean isCancelled(String runId) {

@@ -23,7 +23,10 @@
 - SSE 只消费公共 `RunEvent` 和持久化事件；不要发送框架内部事件。发送顺序是先读状态、再读事件，避免漏掉终态。
 - 本地默认数据库是 SQLite；H2 仅用于内存测试；生产目标是 PostgreSQL。不要恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
 - 所有 worker 的 delta/终态写入必须带 worker ID 和生效租约条件；不要为了“能写进去”绕过 lease fencing 或自动重跑过期 run。
-- AgentScope 适配只消费文本增量并映射为平台事件；不要把 ThinkingBlock、ToolUseBlock 或 AgentScope 异常对象直接发送到公共 API。当前没有工具授权，不要私自给 Agent 注册会修改业务数据的工具。
+- AgentScope 适配只把文本增量和工具生命周期映射为平台事件；不要把 ThinkingBlock、原始 ToolUseBlock/参数、工具结果或 AgentScope 异常对象直接发送到公共 API。不要私自给 Agent 注册会修改业务数据的工具。
+- 工具只能经 `ReadOnlyToolProvider` 在认证后的 run 范围内授权；provider 按主体过滤，工具自身还必须校验资源归属。不要提供“所有工具对所有请求可见”的默认路径。
+- `ReadOnlyTool` 不得修改业务状态。不要绕过工具端口直接挂 AgentScope 工具；工具参数、原始结果和异常不得写入公共事件、日志或错误文案，公开工具事件只含 `toolCallId`/`toolName` 和稳定状态。
+- 新增工具事件必须经过 `RunService` 与 `RunStore` 的租约 fencing 和事务写入，不得从 AgentScope 回调线程直接写数据库。
 
 ## 验证
 

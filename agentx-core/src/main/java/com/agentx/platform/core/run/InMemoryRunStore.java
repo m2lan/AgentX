@@ -97,6 +97,34 @@ public final class InMemoryRunStore implements RunStore {
     }
 
     @Override
+    public synchronized void appendToolEvent(
+        String runId,
+        String workerId,
+        String eventType,
+        String toolCallId,
+        String toolName,
+        String error,
+        Instant occurredAt
+    ) {
+        AgentRun run = require(runId);
+        ensureStatus(run, RunStatus.RUNNING, "Tool events are only accepted while running");
+        requireLease(runId, workerId, occurredAt);
+        if (!RunEventTypes.TOOL_CALL_STARTED.equals(eventType)
+            && !RunEventTypes.TOOL_CALL_COMPLETED.equals(eventType)
+            && !RunEventTypes.TOOL_CALL_FAILED.equals(eventType)) {
+            throw PlatformException.invalid("Unsupported tool event type");
+        }
+        if (toolCallId == null || toolCallId.isBlank()
+            || toolName == null || toolName.isBlank()) {
+            throw PlatformException.invalid("Tool event requires a call id and tool name");
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("toolCallId", toolCallId);
+        data.put("toolName", toolName);
+        appendEvent(runId, eventType, occurredAt, null, error, data);
+    }
+
+    @Override
     public synchronized AgentRun succeed(
         String runId,
         String workerId,
@@ -212,9 +240,20 @@ public final class InMemoryRunStore implements RunStore {
     }
 
     private void appendEvent(String runId, String type, Instant occurredAt, String text, String error) {
+        appendEvent(runId, type, occurredAt, text, error, null);
+    }
+
+    private void appendEvent(
+        String runId,
+        String type,
+        Instant occurredAt,
+        String text,
+        String error,
+        Map<String, Object> data
+    ) {
         List<RunEvent> runEvents = events.get(runId);
         long sequence = runEvents.size() + 1L;
-        runEvents.add(new RunEvent(runId, sequence, type, occurredAt, text, error));
+        runEvents.add(new RunEvent(runId, sequence, type, occurredAt, text, error, data));
     }
 
     private AgentRun require(String runId) {

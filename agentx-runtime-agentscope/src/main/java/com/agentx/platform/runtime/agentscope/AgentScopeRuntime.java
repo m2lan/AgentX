@@ -3,17 +3,41 @@ package com.agentx.platform.runtime.agentscope;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.ReadOnlyTool;
+import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.ToolDescriptor;
+import com.agentx.platform.core.tool.ToolInvocation;
+import com.agentx.platform.core.tool.ToolInvocationContext;
+import com.agentx.platform.core.tool.ToolResult;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ToolCallStartEvent;
+import io.agentscope.core.event.ToolResultEndEvent;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.message.ToolResultState;
+import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.tool.AgentTool;
+import io.agentscope.core.tool.ToolCallParam;
+import io.agentscope.core.tool.Toolkit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -23,21 +47,37 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>The platform always sees its own {@link RuntimeOutput} values. AgentScope
  * events, state and message classes do not cross this class. A fresh agent is
  * created per subscription because AgentScope agents hold per-conversation
- * state; the configured {@link Model} instance is shared.</p>
+ * state; the configured {@link Model} instance is shared. A fresh Toolkit is
+ * built from the host-authorized read-only tools for each run.</p>
  */
 public final class AgentScopeRuntime implements AgentRuntime {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentScopeRuntime.class);
+    private static final int MAX_TOOLS = 64;
 
     private final Model model;
     private final String systemPrompt;
     private final int maxIters;
     private final int maxRetries;
+    private final ReadOnlyToolProvider tools;
 
     public AgentScopeRuntime(Model model, String systemPrompt, int maxIters) {
         this(model, systemPrompt, maxIters, 1);
     }
 
     public AgentScopeRuntime(Model model, String systemPrompt, int maxIters, int maxRetries) {
+        this(model, systemPrompt, maxIters, maxRetries, ReadOnlyToolProvider.none());
+    }
+
+    public AgentScopeRuntime(
+        Model model,
+        String systemPrompt,
+        int maxIters,
+        int maxRetries,
+        ReadOnlyToolProvider tools
+    ) {
         this.model = Objects.requireNonNull(model, "model");
+        this.tools = Objects.requireNonNull(tools, "tools");
         if (systemPrompt == null || systemPrompt.isBlank()) {
             throw new IllegalArgumentException("systemPrompt must not be blank");
         }
@@ -55,14 +95,19 @@ public final class AgentScopeRuntime implements AgentRuntime {
     @Override
     public Flux<RuntimeOutput> stream(RuntimeRequest request) {
         return Flux.defer(() -> {
-            ReActAgent agent = ReActAgent.builder()
+            List<ReadOnlyTool> allowedTools = tools.toolsFor(request);
+            ToolSetup setup = toolSetup(allowedTools == null ? List.of() : allowedTools, request);
+            ReActAgent.Builder builder = ReActAgent.builder()
                 .name("agentx-assistant")
                 .description("AgentX Platform runtime")
                 .sysPrompt(systemPrompt)
                 .model(model)
                 .maxIters(maxIters)
-                .maxRetries(maxRetries)
-                .build();
+                .maxRetries(maxRetries);
+            if (!setup.toolNames().isEmpty()) {
+                builder.toolkit(setup.toolkit());
+            }
+            ReActAgent agent = builder.build();
             RuntimeContext context = RuntimeContext.builder()
                 .sessionId(request.sessionId())
                 .userId(request.tenantId() + ":" + request.externalUserId())
@@ -90,6 +135,19 @@ public final class AgentScopeRuntime implements AgentRuntime {
                         }
                     } else if (event instanceof ExceedMaxItersEvent) {
                         sink.error(new IllegalStateException("AgentScope exceeded max iterations"));
+                    } else if (event instanceof ToolCallStartEvent tool
+                        && setup.toolNames().contains(tool.getToolCallName())) {
+                        sink.next(new RuntimeOutput.ToolCallStarted(
+                            tool.getToolCallId(), tool.getToolCallName()));
+                    } else if (event instanceof ToolResultEndEvent result
+                        && setup.toolNames().contains(result.getToolCallName())) {
+                        if (result.getState() == ToolResultState.SUCCESS) {
+                            sink.next(new RuntimeOutput.ToolCallCompleted(
+                                result.getToolCallId(), result.getToolCallName()));
+                        } else {
+                            sink.next(new RuntimeOutput.ToolCallFailed(
+                                result.getToolCallId(), result.getToolCallName()));
+                        }
                     }
                 });
 
@@ -107,5 +165,115 @@ public final class AgentScopeRuntime implements AgentRuntime {
             return events.concatWith(fallback)
                 .doFinally(signal -> agent.close());
         });
+    }
+
+    private ToolSetup toolSetup(List<ReadOnlyTool> allowedTools, RuntimeRequest request) {
+        if (allowedTools.size() > MAX_TOOLS) {
+            throw new IllegalArgumentException("At most " + MAX_TOOLS + " tools may be exposed to one run");
+        }
+        if (allowedTools.isEmpty()) {
+            return new ToolSetup(null, Set.of());
+        }
+        Toolkit toolkit = new Toolkit();
+        Set<String> names = new LinkedHashSet<>();
+        ToolInvocationContext invocationContext = new ToolInvocationContext(
+            request.runId(),
+            request.sessionId(),
+            request.tenantId(),
+            request.workspaceId(),
+            request.externalUserId(),
+            request.agentId()
+        );
+        for (ReadOnlyTool tool : allowedTools) {
+            Objects.requireNonNull(tool, "tool");
+            ToolDescriptor descriptor = Objects.requireNonNull(tool.descriptor(), "tool descriptor");
+            if (!names.add(descriptor.name())) {
+                throw new IllegalArgumentException("Duplicate tool name: " + descriptor.name());
+            }
+            toolkit.registerAgentTool(bridge(tool, descriptor, invocationContext));
+        }
+        return new ToolSetup(toolkit, Set.copyOf(names));
+    }
+
+    private AgentTool bridge(
+        ReadOnlyTool tool,
+        ToolDescriptor descriptor,
+        ToolInvocationContext invocationContext
+    ) {
+        return new AgentTool() {
+            @Override
+            public String getName() {
+                return descriptor.name();
+            }
+
+            @Override
+            public String getDescription() {
+                return descriptor.description();
+            }
+
+            @Override
+            public Map<String, Object> getParameters() {
+                return descriptor.inputSchema();
+            }
+
+            @Override
+            public Boolean getStrict() {
+                return Boolean.FALSE;
+            }
+
+            @Override
+            public boolean isReadOnly() {
+                return true;
+            }
+
+            @Override
+            public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
+                ToolUseBlock call = param.getToolUseBlock();
+                String callId = call == null || call.getId() == null ? "" : call.getId();
+                Map<String, Object> arguments = param.getInput();
+                if (arguments == null && call != null) {
+                    arguments = call.getInput();
+                }
+                ToolInvocation invocation = new ToolInvocation(
+                    callId,
+                    descriptor.name(),
+                    arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
+                    invocationContext
+                );
+                return Mono.fromCallable(() -> invoke(tool, invocation))
+                    .subscribeOn(Schedulers.boundedElastic());
+            }
+        };
+    }
+
+    private ToolResultBlock invoke(ReadOnlyTool tool, ToolInvocation invocation) {
+        ToolResult result;
+        try {
+            result = tool.invoke(invocation);
+            if (result == null) {
+                log.warn("Read-only tool {} returned null for run {}",
+                    invocation.toolName(), invocation.context().runId());
+                result = ToolResult.failure("Tool execution failed");
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Read-only tool {} failed for run {} ({})",
+                invocation.toolName(),
+                invocation.context().runId(),
+                failure.getClass().getSimpleName());
+            result = ToolResult.failure("Tool execution failed");
+        }
+        String content = result.content();
+        if (!result.success() && content.isBlank()) {
+            content = "Tool execution failed";
+        }
+        return ToolResultBlock.builder()
+            .id(invocation.callId())
+            .name(invocation.toolName())
+            .output(TextBlock.builder().text(content).build())
+            .state(result.success() ? ToolResultState.SUCCESS : ToolResultState.ERROR)
+            .build();
+    }
+
+    private record ToolSetup(Toolkit toolkit, Set<String> toolNames) {
     }
 }
