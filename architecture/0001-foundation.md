@@ -46,7 +46,7 @@
 
 `agentx-core` 定义 `AgentRuntime` 端口，只输出平台自己的 `RuntimeOutput`。AgentScope、Spring AI 或别的执行引擎通过独立适配模块接入。
 
-当前只有一个 `EchoAgentRuntime`，由 `agentx.runtime=echo` 激活，用于验证链路。它不声称是 Agent，也不模拟模型流式输出。
+默认是 `EchoAgentRuntime`，由 `agentx.runtime=echo` 激活，用于验证链路。它不声称是 Agent，也不模拟模型流式输出。可选的 `agentx.runtime=agentscope` 使用 `agentx-runtime-agentscope` 中的 AgentScope Java 2.0.5 ReActAgent 适配器，通过 DashScope 模型产生真实文本增量；详见 [ADR 0005](0005-agentscope-runtime-adapter.md)。
 
 引入 AgentScope 时不得把它的状态模型、事件类型和权限对象直接扩散到 API。先验证真实流程，再决定适配器细节。运行时无法响应、超时或无输出时，run 进入失败状态并记录 `run.failed`，不让调用方得到伪成功。
 
@@ -70,7 +70,7 @@ run 状态迁移与对应事件在同一事务中提交，带 version 的条件�
 
 | 约束 | 当前选择 | 生产前处理 |
 |---|---|---|
-| 运行时 | Echo | AgentScope 稳定版适配器 + 评测 |
+| 运行时 | Echo 默认；AgentScope 2.0.5 适配器可选（假模型已验证，未在线验收） | 真实模型评测、工具、预算与可观测性 |
 | 状态存储 | JDBC；SQLite 已验证，PostgreSQL 配置已接入但未实测 | 真实 PostgreSQL 验收 + 版本化迁移 |
 | 事件交付 | SSE 回放/轮询订阅、取消；租约/心跳与过期回收 | 分发优化、吞吐、显式重试 |
 | 凭证 | 静态签发密钥/管理员密钥 | 密钥管理、轮换、OIDC、备份 |
@@ -87,7 +87,7 @@ run 状态迁移与对应事件在同一事务中提交，带 version 的条件�
 
 ## 后续 ADR
 
-1. AgentScope 运行时适配与模型供应商配置。
-2. 事件写入吞吐与真实运行时取消。
-3. 连接器契约、授权和审批。
+1. AgentScope 工具调用、连接器契约、授权和审批。
+2. 受控会话历史、事件写入吞吐与真实运行时取消。
+3. 生产 PostgreSQL、版本化迁移与可观测性。
 4. 嵌入协议与宿主 SDK。

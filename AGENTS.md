@@ -8,6 +8,7 @@
 - `agentx-core`：领域、应用服务、端口。不得依赖 HTTP、Spring、AgentScope 或模型客户端。
 - `agentx-server`：HTTP 适配器和开发用实现；业务规则不要写进 Controller。
 - `agentx-persistence-jdbc`：数据库适配器；状态迁移与事件的原子性在这个模块内完成，不要拆回服务层各自写库。
+- `agentx-runtime-agentscope`：只把 AgentScope 事件适配成 `AgentRuntime`/`RuntimeOutput`。AgentScope、Spring 类型不得进入核心或协议；每轮运行创建新 `ReActAgent`，不要跨租户或跨 run 共享携带会话状态的 Agent 实例。
 - 后续可增加 `agentx-connector-sdk`、运行时适配器、嵌入 SDK；它们依赖协议/核心，反向依赖禁止。
 
 ## 不可违背的边界
@@ -22,6 +23,7 @@
 - SSE 只消费公共 `RunEvent` 和持久化事件；不要发送框架内部事件。发送顺序是先读状态、再读事件，避免漏掉终态。
 - 本地默认数据库是 SQLite；H2 仅用于内存测试；生产目标是 PostgreSQL。不要恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
 - 所有 worker 的 delta/终态写入必须带 worker ID 和生效租约条件；不要为了“能写进去”绕过 lease fencing 或自动重跑过期 run。
+- AgentScope 适配只消费文本增量并映射为平台事件；不要把 ThinkingBlock、ToolUseBlock 或 AgentScope 异常对象直接发送到公共 API。当前没有工具授权，不要私自给 Agent 注册会修改业务数据的工具。
 
 ## 验证
 

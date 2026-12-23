@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.4（运行租约 + 心跳 + 崩溃回收）**。真实模型运行时、连接器和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.5（AgentScope Java 运行时适配 + Echo 默认）**。连接器、工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -21,13 +21,15 @@
 - 会话、运行和事件均校验归属；他人的资源返回 `404`，不泄露存在性。
 - 统一的 `agentx-core` 处理会话、运行状态、事件记录和运行时端口；HTTP 只是适配器。
 - 一个只用于打通链路的 `EchoAgentRuntime`，没有模拟流式输出、没有伪装成 LLM。
-- 43 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化和服务重启后的排队恢复。
+- 可选的 AgentScope Java 2.0.5 适配器：用 `ReActAgent` + `DashScopeChatModel` 调用真实模型，并把 AgentScope 文本事件映射为平台 `RuntimeOutput`；默认仍是 Echo。
+- 48 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启和 AgentScope 流式/失败映射。
 
 ## 当前边界
 
 这个版本刻意没有实现的，不要误用为生产能力：
 
-- **没有真实模型/Agent 运行时**：`agentx.runtime=echo` 只回显输入；没有调用模型，更没有 AgentScope 适配器。
+- **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
+- **AgentScope 适配器只有单轮纯文本**：没有注册工具、RAG、长期记忆或会话历史；每轮运行创建新的 `ReActAgent`，因此两次 run 不会自动共享对话上下文。只消费文本 delta，不展示思考过程或工具事件。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
 - **没有版本化迁移**：当前是可重复执行的 `schema.sql` 初始化，不等于完整的数据库升级/回滚体系。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
@@ -45,6 +47,7 @@ agentx-platform/
 ├── agentx-protocol/   公共 wire contract；无框架依赖
 ├── agentx-core/       租户上下文、会话、运行、事件、运行时端口
 ├── agentx-persistence-jdbc/  JDBC 存储适配器、事务化 RunStore 与 schema
+├── agentx-runtime-agentscope/  AgentScope Java 适配器（只依赖核心端口）
 ├── agentx-server/     Spring MVC HTTP 适配器与开发用运行时
 ├── architecture/      平台决策、边界和公共 API 说明
 ├── AGENTS.md          本子项目的开发约束
@@ -55,8 +58,9 @@ agentx-platform/
 
 ```text
 agentx-server ──► agentx-persistence-jdbc ──► agentx-core ──► agentx-protocol
-      │                                            ▲
-      └────────────────────────────────────────────┘
+      │                 ▲                         ▲
+      ├─────────────────┘                         │
+      └──► agentx-runtime-agentscope ─────────────┘
 ```
 
 `agentx-core` 不导入 Spring，也不导入任何模型/运行时框架。AgentScope 或后续数据库适配器只能实现 `agentx-core` 中的端口，不能进入公共协议。
@@ -71,7 +75,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.4.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.5.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -85,6 +89,21 @@ $env:AGENTX_DB_PASSWORD = "<db-password>"
 ```
 
 同一镜像/同一代码只改变这些部署配置。当前 PostgreSQL 路径尚未在本次环境完成实测，因此上线前必须补真实实例验收。
+
+### 启用真实模型（可选）
+
+默认 `agentx.runtime=echo`，不会产生模型费用。要启用 AgentScope Java 2.0.5 的最小 ReAct 运行时：
+
+```powershell
+$env:AGENTX_RUNTIME = "agentscope"
+$env:DASHSCOPE_API_KEY = "<your-dashscope-api-key>"
+$env:AGENTX_AGENTSCOPE_MODEL = "qwen-plus"
+$env:AGENTX_AGENTSCOPE_SYSTEM_PROMPT = "You are a helpful enterprise assistant. Be concise and accurate."
+$env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
+$env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
+```
+
+`DASHSCOPE_API_KEY` 缺失时服务会启动失败，而不是退回 Echo。当前适配器尚未经过真实模型在线验收，启用会产生真实调用和费用；先阅读 [ADR 0005](architecture/0005-agentscope-runtime-adapter.md) 中的边界。
 
 ### 获取嵌入凭据
 
@@ -136,7 +155,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次搭建在受限离线环境中通过本地 Maven 缓存完成了完整构建和测试，结果为 **43 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可，不需要特殊配置。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **48 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -151,10 +170,10 @@ mvn -pl agentx-core -am test
 
 按价值与风险排序，而不是按技术热度：
 
-1. **AgentScope 运行时适配器**：固定稳定版、只实现 `AgentRuntime` 端口，先跑对照评测，不暴露其内部事件类型。
-2. **吞吐与真实运行时取消**：批量/节流写入 delta，避免每个 token 一次事务；接入可取消的 runtime 句柄。
-3. **补生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、审批存储、限流与配额；Redis 只做缓存或分发。
-4. **连接器 SDK**：先接一个真实业务系统，再实现 OpenAPI 和 MCP 适配；工具能力须有权限、影响范围和确认策略。
+1. **真实工作流与工具**：用 AgentScope Toolkit 加只读工具、连接器 SDK 和工具调用事件；再接审批、幂等和写操作。
+2. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
+3. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt`。
+4. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
 5. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。
