@@ -6,6 +6,7 @@ import com.agentx.platform.protocol.RunEventTypes;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,6 +237,29 @@ public final class InMemoryRunStore implements RunStore {
             .sorted((left, right) -> left.createdAt().compareTo(right.createdAt()))
             .limit(limit)
             .map(AgentRun::runId)
+            .toList();
+    }
+
+    @Override
+    public synchronized List<AgentRun> recentSucceededRuns(
+        String sessionId,
+        String excludeRunId,
+        Instant completedBefore,
+        int limit
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return runs.values().stream()
+            .filter(run -> run.sessionId().equals(sessionId))
+            .filter(run -> !run.runId().equals(excludeRunId))
+            .filter(run -> run.status() == RunStatus.SUCCEEDED && run.reply() != null)
+            .filter(run -> run.completedAt() != null && run.completedAt().isBefore(completedBefore))
+            .sorted(Comparator.comparing(AgentRun::createdAt)
+                .thenComparing(AgentRun::completedAt)
+                .thenComparing(AgentRun::runId)
+                .reversed())
+            .limit(Math.min(limit, 1_000))
             .toList();
     }
 

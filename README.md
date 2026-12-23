@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.7（配置驱动的 HTTP GET 只读连接器）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.8（受控的会话历史上下文）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -25,14 +25,15 @@
 - 平台自有只读工具契约：宿主按认证后的 run 提供 `ReadOnlyToolProvider`，AgentScope Toolkit 只拿到该次 run 授权的只读工具。
 - 工具调用的 `started` / `completed` / `failed` 成为持久化事件，经 JSON 和 SSE 输出；公共事件只含 call id 和工具名，不含参数或结果。
 - 内置可选的 HTTP GET 只读连接器：固定 base URL 和路径模板、声明式 query 映射、输入参数校验、配置中的鉴权头、连接/请求超时、响应大小限制、禁止重定向，并按显式 tenant/workspace/agent/user 作用域暴露工具。
-- 68 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链和 HTTP 连接器。
+- 同一会话的后续 run 会拿到之前成功 run 的用户输入和助手最终回复；历史按完成时间和字符预算截取，默认最多 10 轮 / 32,000 字符，失败、取消、并发中创建的更晚 run 不进入历史。
+- 75 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器和会话历史。
 
 ## 当前边界
 
 这个版本刻意没有实现的，不要误用为生产能力：
 
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
-- **AgentScope 适配器仍是单轮运行**：支持宿主提供的只读工具，但没有 RAG、长期记忆或会话历史；每轮 run 创建新的 `ReActAgent`，因此两次 run 不会自动共享对话上下文。
+- **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
 - **只有只读工具，且默认没有任何工具**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` 缺失时工具集为空。不能做 POST/PUT/PATCH/DELETE，也没有写工具、审批/确认、副作用幂等策略。
 - **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
@@ -81,7 +82,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.7.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.8.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -107,9 +108,17 @@ $env:AGENTX_AGENTSCOPE_MODEL = "qwen-plus"
 $env:AGENTX_AGENTSCOPE_SYSTEM_PROMPT = "You are a helpful enterprise assistant. Be concise and accurate."
 $env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
 $env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
+$env:AGENTX_HISTORY_MAX_RUNS = "10"
+$env:AGENTX_HISTORY_MAX_CHARS = "32000"
 ```
 
 `DASHSCOPE_API_KEY` 缺失时服务会启动失败，而不是退回 Echo。当前适配器尚未经过真实模型在线验收，启用会产生真实调用和费用；先阅读 [ADR 0005](architecture/0005-agentscope-runtime-adapter.md) 中的边界。
+
+### 会话历史（默认开启，有界）
+
+`agentx.history.max-runs` 和 `agentx.history.max-chars` 控制历史上下文。只有同一 session 内、在当前 run 创建之前完成且 `status=succeeded` 的 run 才会贡献 `（用户输入，助手回复）`。历史按时间正序放入 `RuntimeRequest.history`；AgentScope 会生成对应的 user/assistant 消息，不共享 Agent 的内存状态。
+
+字符预算按上一轮的用户输入长度加助手回复长度计算。从最新一轮向前连续选取；若下一轮放不下，就停止，不跳回更早的轮次，也不截断单条消息。`max-runs=0` 或 `max-chars=0` 可关闭历史。历史不包含工具参数、工具原始结果、思考块、失败回复或取消的 run。详见 [ADR 0008](architecture/0008-controlled-conversation-history.md)。
 
 ### 接入只读工具（可选）
 
@@ -214,7 +223,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **68 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **75 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -232,9 +241,8 @@ mvn -pl agentx-core -am test
 1. **连接器扩展与真实系统验收**：OpenAPI 受控导入、MCP 客户端、业务系统定制连接器；先用真实只读接口验证 HTTP 连接器。
 2. **凭据与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；避免把共享连接器 token 当作用户权限。
 3. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
-4. **受控的会话上下文**：把历史消息/摘要按租户和会话传给 AgentScope，而不是跨 run 共享不可控的 Agent 内存。
-5. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
-6. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
-7. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
+4. **运行观测与取消**：采集 token/耗时/工具/错误、预算与评测；把取消信号接到 AgentScope `interrupt` 和工具执行。
+5. **生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、批量 delta 写入、限流与配额。
+6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

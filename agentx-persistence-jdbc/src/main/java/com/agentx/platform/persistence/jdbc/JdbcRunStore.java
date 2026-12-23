@@ -366,6 +366,33 @@ public final class JdbcRunStore implements RunStore {
         );
     }
 
+    @Override
+    public List<AgentRun> recentSucceededRuns(
+        String sessionId,
+        String excludeRunId,
+        Instant completedBefore,
+        int limit
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return jdbc.query(
+            "SELECT " + RUN_COLUMNS + """
+                FROM agentx_run
+                WHERE session_id = ? AND run_id <> ? AND status = ? AND reply IS NOT NULL
+                  AND completed_at < ?
+                ORDER BY created_at DESC, completed_at DESC, run_id DESC
+                LIMIT ?
+                """,
+            runMapper,
+            sessionId,
+            excludeRunId,
+            RunStatus.SUCCEEDED.name(),
+            JdbcValues.timestamp(completedBefore),
+            Math.min(limit, 1_000)
+        );
+    }
+
     private AgentRun terminalTransition(
         String runId,
         String workerId,

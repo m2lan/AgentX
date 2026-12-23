@@ -17,6 +17,9 @@ server:
 
 agentx:
   runtime: ${AGENTX_RUNTIME:echo}
+  history:
+    max-runs: ${AGENTX_HISTORY_MAX_RUNS:10}
+    max-chars: ${AGENTX_HISTORY_MAX_CHARS:32000}
   agentscope:
     api-key: ${DASHSCOPE_API_KEY:}
     model: ${AGENTX_AGENTSCOPE_MODEL:qwen-plus}

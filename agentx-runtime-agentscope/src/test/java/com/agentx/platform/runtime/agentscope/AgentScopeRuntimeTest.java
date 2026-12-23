@@ -2,6 +2,8 @@ package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.ConversationRole;
+import com.agentx.platform.core.runtime.ConversationTurn;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -66,6 +68,37 @@ class AgentScopeRuntimeTest {
             .block(Duration.ofSeconds(10));
 
         assertEquals("only", text(outputs));
+    }
+
+    @Test
+    void previousSuccessfulTurnsAreMappedInOrderAndNotRetainedBetweenRuns() {
+        ScriptedModel model = new ScriptedModel(List.of(chunk("Ada", "stop", 1)));
+        AgentScopeRuntime runtime = new AgentScopeRuntime(model, "prompt", 2);
+        RuntimeRequest withHistory = new RuntimeRequest(
+            "run_2", "sess_1", "tenant-a", "workspace-1", "alice", "agent-1",
+            "what is my name?",
+            Map.of(),
+            List.of(
+                new ConversationTurn(ConversationRole.USER, "my name is Ada"),
+                new ConversationTurn(ConversationRole.ASSISTANT, "Hi Ada")
+            )
+        );
+
+        runtime.stream(withHistory).collectList().block(Duration.ofSeconds(10));
+        runtime.stream(REQUEST).collectList().block(Duration.ofSeconds(10));
+
+        List<Msg> withHistoryMessages = model.messages.get(0).stream()
+            .filter(message -> message.getRole() != MsgRole.SYSTEM)
+            .toList();
+        assertEquals(List.of(MsgRole.USER, MsgRole.ASSISTANT, MsgRole.USER),
+            withHistoryMessages.stream().map(Msg::getRole).toList());
+        assertEquals(List.of("my name is Ada", "Hi Ada", "what is my name?"),
+            withHistoryMessages.stream().map(Msg::getTextContent).toList());
+        List<Msg> withoutHistoryMessages = model.messages.get(1).stream()
+            .filter(message -> message.getRole() != MsgRole.SYSTEM)
+            .toList();
+        assertEquals(List.of("hello"),
+            withoutHistoryMessages.stream().map(Msg::getTextContent).toList());
     }
 
     @Test

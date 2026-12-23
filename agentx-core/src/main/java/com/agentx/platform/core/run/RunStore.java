@@ -79,4 +79,16 @@ public interface RunStore {
     List<RunEvent> eventsAfter(String runId, long afterSequence);
 
     List<String> findQueuedRunIds(int limit);
+
+    /**
+     * Returns successful runs from the same session, newest first, excluding
+     * the run currently being executed. Only completed replies are eligible
+     * conversation history.
+     */
+    List<AgentRun> recentSucceededRuns(
+        String sessionId,
+        String excludeRunId,
+        Instant completedBefore,
+        int limit
+    );
 }

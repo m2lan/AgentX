@@ -258,6 +258,41 @@ class JdbcPersistenceTest {
     }
 
     @Test
+    void recentSucceededRunsAreNewestFirstAndSessionScoped() {
+        AgentSession session = createSession("sess_history");
+        AgentRun first = newRun("run_history_first", session, NOW.plusSeconds(10));
+        AgentRun second = newRun("run_history_second", session, NOW.plusSeconds(20));
+        AgentRun failed = newRun("run_history_failed", session, NOW.plusSeconds(30));
+        AgentRun otherSession = newRun(
+            "run_history_other", createSession("sess_history_other"), NOW.plusSeconds(40));
+        for (AgentRun run : List.of(first, second, failed, otherSession)) {
+            runs.create(run);
+            runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(41), NOW.plusSeconds(200));
+        }
+        runs.succeed(first.runId(), WORKER, "first reply", NOW.plusSeconds(42));
+        runs.succeed(second.runId(), WORKER, "second reply", NOW.plusSeconds(43));
+        runs.fail(failed.runId(), WORKER, null, "expected failure", NOW.plusSeconds(44));
+        runs.succeed(otherSession.runId(), WORKER, "other reply", NOW.plusSeconds(45));
+
+        assertEquals(List.of(second.runId(), first.runId()),
+            runs.recentSucceededRuns(
+                session.sessionId(), "run_not_present", NOW.plusSeconds(100), 10).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(List.of(second.runId()),
+            runs.recentSucceededRuns(
+                session.sessionId(), "run_not_present", NOW.plusSeconds(100), 1).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(List.of(first.runId()),
+            runs.recentSucceededRuns(
+                session.sessionId(), second.runId(), NOW.plusSeconds(100), 10).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(0, runs.recentSucceededRuns(
+            session.sessionId(), second.runId(), NOW.plusSeconds(100), 0).size());
+        assertEquals(0, runs.recentSucceededRuns(
+            session.sessionId(), "run_not_present", NOW.plusSeconds(42), 10).size());
+    }
+
+    @Test
     void expiredLeaseIsFailedByReaperWithoutDuplicateEvent() {
         AgentRun run = newRun("run_lease_reaped", createSession("sess_lease_reaped"), NOW);
         runs.create(run);

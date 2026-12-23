@@ -3,6 +3,7 @@ package com.agentx.platform.server.config;
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
+import com.agentx.platform.core.run.ConversationHistoryPolicy;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
@@ -58,8 +59,16 @@ public class PlatformConfiguration {
         SessionService sessions,
         RunStore runs,
         AgentRuntime runtime,
-        Clock clock
+        Clock clock,
+        @Value("${agentx.history.max-runs:10}") int maxHistoryRuns,
+        @Value("${agentx.history.max-chars:32000}") int maxHistoryChars
     ) {
-        return new RunService(sessions, runs, runtime, clock);
+        return new RunService(
+            sessions,
+            runs,
+            runtime,
+            clock,
+            new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars)
+        );
     }
 }

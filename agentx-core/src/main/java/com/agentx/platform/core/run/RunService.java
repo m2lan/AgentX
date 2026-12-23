@@ -3,6 +3,8 @@ package com.agentx.platform.core.run;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.runtime.ConversationRole;
+import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.session.AgentSession;
@@ -13,7 +15,10 @@ import com.agentx.platform.protocol.RunEventTypes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -35,6 +40,7 @@ public final class RunService {
     private final AgentRuntime runtime;
     private final Clock clock;
     private final Duration runtimeTimeout;
+    private final ConversationHistoryPolicy historyPolicy;
 
     public RunService(
         SessionService sessions,
@@ -42,7 +48,17 @@ public final class RunService {
         AgentRuntime runtime,
         Clock clock
     ) {
-        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT);
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, ConversationHistoryPolicy.defaults());
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        ConversationHistoryPolicy historyPolicy
+    ) {
+        this(sessions, runs, runtime, clock, DEFAULT_RUNTIME_TIMEOUT, historyPolicy);
     }
 
     public RunService(
@@ -52,11 +68,23 @@ public final class RunService {
         Clock clock,
         Duration runtimeTimeout
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, ConversationHistoryPolicy.defaults());
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
         this.clock = clock;
         this.runtimeTimeout = runtimeTimeout;
+        this.historyPolicy = Objects.requireNonNull(historyPolicy, "historyPolicy");
     }
 
     public RunStartResult start(
@@ -130,7 +158,8 @@ public final class RunService {
             session.externalUserId(),
             session.agentId(),
             running.input(),
-            session.context()
+            session.context(),
+            conversationHistory(running)
         );
         StringBuilder reply = new StringBuilder();
         try {
@@ -238,6 +267,34 @@ public final class RunService {
 
     private AgentRun current(AgentRun fallback) {
         return runs.findById(fallback.runId()).orElse(fallback);
+    }
+
+    private List<ConversationTurn> conversationHistory(AgentRun running) {
+        if (historyPolicy.maxRuns() == 0 || historyPolicy.maxChars() == 0) {
+            return List.of();
+        }
+        List<AgentRun> recent = runs.recentSucceededRuns(
+            running.sessionId(), running.runId(), running.createdAt(), historyPolicy.maxRuns());
+        List<AgentRun> selectedNewestFirst = new ArrayList<>();
+        int usedChars = 0;
+        for (AgentRun previous : recent) {
+            if (previous.reply() == null) {
+                continue;
+            }
+            int cost = previous.input().length() + previous.reply().length();
+            if (cost > historyPolicy.maxChars() - usedChars) {
+                break;
+            }
+            selectedNewestFirst.add(previous);
+            usedChars += cost;
+        }
+        Collections.reverse(selectedNewestFirst);
+        List<ConversationTurn> turns = new ArrayList<>(selectedNewestFirst.size() * 2);
+        for (AgentRun previous : selectedNewestFirst) {
+            turns.add(new ConversationTurn(ConversationRole.USER, previous.input()));
+            turns.add(new ConversationTurn(ConversationRole.ASSISTANT, previous.reply()));
+        }
+        return List.copyOf(turns);
     }
 
     private void appendWithLease(AgentRun running, String workerId, Runnable write) {

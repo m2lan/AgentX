@@ -1,6 +1,8 @@
 package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.runtime.ConversationRole;
+import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.tool.ReadOnlyTool;
@@ -16,6 +18,7 @@ import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.message.AssistantMessage;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.ToolResultBlock;
@@ -34,6 +37,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -119,8 +123,15 @@ public final class AgentScopeRuntime implements AgentRuntime {
 
             AtomicBoolean sawDelta = new AtomicBoolean(false);
             AtomicReference<String> finalText = new AtomicReference<>();
+            List<Msg> inputMessages = new ArrayList<>(request.history().size() + 1);
+            for (ConversationTurn turn : request.history()) {
+                inputMessages.add(turn.role() == ConversationRole.USER
+                    ? new UserMessage(turn.text())
+                    : new AssistantMessage(turn.text()));
+            }
+            inputMessages.add(new UserMessage(request.input()));
             Flux<RuntimeOutput> events = agent
-                .streamEvents(new UserMessage(request.input()), context)
+                .streamEvents(inputMessages, context)
                 .handle((event, sink) -> {
                     if (event instanceof TextBlockDeltaEvent delta) {
                         String text = delta.getDelta();
