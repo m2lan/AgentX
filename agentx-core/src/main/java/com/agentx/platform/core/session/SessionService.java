@@ -64,4 +64,16 @@ public final class SessionService {
         }
         return session;
     }
+
+    /**
+     * Internal lookup for a run that was already authorized and queued under
+     * this session. HTTP callers must use {@link #requireOwned(Principal, String)}.
+     */
+    public AgentSession requireExisting(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw PlatformException.notFound("Session not found");
+        }
+        return sessions.findById(sessionId)
+            .orElseThrow(() -> PlatformException.notFound("Session not found"));
+    }
 }

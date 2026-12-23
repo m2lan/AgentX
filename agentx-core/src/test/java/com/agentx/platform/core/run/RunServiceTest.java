@@ -17,11 +17,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RunServiceTest {
 
@@ -43,7 +46,7 @@ class RunServiceTest {
         );
         RunService service = service(runtime);
 
-        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "hello");
 
         assertEquals(RunStatus.SUCCEEDED, run.status());
         assertEquals("hello", run.reply());
@@ -71,7 +74,7 @@ class RunServiceTest {
         );
         RunService service = service(runtime);
 
-        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "hello");
 
         assertEquals(RunStatus.FAILED, run.status());
         assertEquals("partial", run.reply());
@@ -84,7 +87,7 @@ class RunServiceTest {
     void runtimeThatProducesNoTextIsAFailure() {
         RunService service = service(request -> Flux.empty());
 
-        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "hello");
 
         assertEquals(RunStatus.FAILED, run.status());
         assertNull(run.reply());
@@ -93,7 +96,7 @@ class RunServiceTest {
     @Test
     void runAndItsEventsAreInvisibleToAnotherUser() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("secret")));
-        AgentRun run = service.execute(ALICE, session.sessionId(), "hello");
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "hello");
 
         PlatformException getError = assertThrows(PlatformException.class,
             () -> service.requireOwned(BOB, run.runId()));
@@ -109,7 +112,7 @@ class RunServiceTest {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("no")));
 
         assertThrows(PlatformException.class,
-            () -> service.execute(BOB, session.sessionId(), "hello"));
+            () -> service.start(BOB, session.sessionId(), "hello", null));
     }
 
     @Test
@@ -119,12 +122,12 @@ class RunServiceTest {
         });
 
         assertThrows(PlatformException.class,
-            () -> service.execute(ALICE, session.sessionId(), "  "));
+            () -> service.start(ALICE, session.sessionId(), "  ", null));
     }
 
     @Test
     void storeRejectsInvalidTerminalTransitionsAndDuplicateEvents() {
-        AgentRun run = runStore.create(newRun("invalid"));
+        AgentRun run = runStore.create(newRun("invalid")).run();
         runStore.markRunning(run.runId(), NOW.plusSeconds(1));
 
         PlatformException secondStart = assertThrows(PlatformException.class,
@@ -136,6 +139,95 @@ class RunServiceTest {
             () -> runStore.fail(run.runId(), null, "late failure", NOW.plusSeconds(4)));
         assertEquals(PlatformException.Code.CONFLICT, secondFinish.code());
         assertEquals(3, runStore.events(run.runId()).size());
+    }
+
+    @Test
+    void startQueuesWithoutRunningUntilAWorkerClaims() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("done")));
+
+        RunStartResult started = service.start(ALICE, session.sessionId(), "hello", null);
+
+        assertEquals(RunStatus.QUEUED, started.run().status());
+        assertTrue(started.created());
+        assertEquals(List.of(RunEventTypes.RUN_QUEUED),
+            service.events(ALICE, started.run().runId()).stream().map(RunEvent::type).toList());
+
+        AgentRun running = service.claimForExecution(started.run().runId());
+        assertEquals(RunStatus.RUNNING, running.status());
+        AgentRun completed = service.executeClaimed(running);
+        assertEquals(RunStatus.SUCCEEDED, completed.status());
+        assertEquals("done", completed.reply());
+    }
+
+    @Test
+    void idempotencyKeyReturnsExistingRunAndRejectsChangedInput() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("done")));
+
+        RunStartResult first = service.start(ALICE, session.sessionId(), "hello", "retry-1");
+        RunStartResult replay = service.start(ALICE, session.sessionId(), "hello", "retry-1");
+
+        assertTrue(first.created());
+        assertFalse(replay.created());
+        assertEquals(first.run().runId(), replay.run().runId());
+        assertEquals(1, runStore.events(first.run().runId()).size());
+
+        PlatformException changed = assertThrows(PlatformException.class,
+            () -> service.start(ALICE, session.sessionId(), "different", "retry-1"));
+        assertEquals(PlatformException.Code.CONFLICT, changed.code());
+    }
+
+    @Test
+    void cancellingQueuedRunPreventsClaimAndIsIdempotent() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("no")));
+        AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
+
+        AgentRun cancelled = service.cancel(ALICE, queued.runId());
+        AgentRun cancelledAgain = service.cancel(ALICE, queued.runId());
+
+        assertEquals(RunStatus.CANCELLED, cancelled.status());
+        assertEquals(RunStatus.CANCELLED, cancelledAgain.status());
+        assertNotNull(cancelled.completedAt());
+        assertThrows(PlatformException.class, () -> service.claimForExecution(queued.runId()));
+        assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_CANCELLED),
+            service.events(ALICE, queued.runId()).stream().map(RunEvent::type).toList());
+    }
+
+    @Test
+    void runCancelledAfterClaimIsNotHandedToTheRuntime() {
+        AtomicBoolean invoked = new AtomicBoolean(false);
+        RunService service = service(request -> {
+            invoked.set(true);
+            return Flux.just(new RuntimeOutput.TextDelta("no"));
+        });
+        AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
+        AgentRun running = service.claimForExecution(queued.runId());
+        service.cancel(ALICE, queued.runId());
+
+        AgentRun result = service.executeClaimed(running);
+
+        assertEquals(RunStatus.CANCELLED, result.status());
+        assertFalse(invoked.get());
+        assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_STARTED,
+                RunEventTypes.RUN_CANCELLED),
+            service.events(ALICE, queued.runId()).stream().map(RunEvent::type).toList());
+    }
+
+    @Test
+    void eventsAfterReturnsOnlyTheTail() {
+        RunService service = service(request -> Flux.just(
+            new RuntimeOutput.TextDelta("a"), new RuntimeOutput.TextDelta("b")));
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "hello");
+
+        List<RunEvent> tail = service.eventsAfter(ALICE, run.runId(), 3);
+
+        assertEquals(List.of(4L, 5L), tail.stream().map(RunEvent::sequence).toList());
+        assertEquals(RunEventTypes.MESSAGE_DELTA, tail.get(0).type());
+    }
+
+    private AgentRun startAndRun(RunService service, Principal principal, String sessionId, String message) {
+        AgentRun queued = service.start(principal, sessionId, message, null).run();
+        AgentRun running = service.claimForExecution(queued.runId());
+        return service.executeClaimed(running);
     }
 
     private AgentRun newRun(String input) {

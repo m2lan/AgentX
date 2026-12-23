@@ -16,6 +16,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,9 +33,8 @@ class PersistenceRestartTest {
 
     @Test
     void sessionRunAndEventsSurviveAProcessStyleRestart() {
-        String databaseUrl = "jdbc:h2:file:" + dataDirectory.resolve("agentx").toAbsolutePath()
-            .toString().replace('\\', '/')
-            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE";
+        String databaseUrl = "jdbc:sqlite:" + dataDirectory.resolve("agentx.db").toAbsolutePath()
+            .toString().replace('\\', '/');
 
         String sessionId;
         String runId;
@@ -42,8 +42,9 @@ class PersistenceRestartTest {
             Principal principal = verifyPrincipal(first);
             AgentSession session = first.getBean(SessionService.class)
                 .create(principal, "Persisted", java.util.Map.of("page", "customer:42"));
-            AgentRun run = first.getBean(RunService.class)
-                .execute(principal, session.sessionId(), "hello");
+            RunService runs = first.getBean(RunService.class);
+            AgentRun queued = runs.start(principal, session.sessionId(), "hello", "restart-key").run();
+            AgentRun run = runs.executeClaimed(runs.claimForExecution(queued.runId()));
 
             sessionId = session.sessionId();
             runId = run.runId();
@@ -64,6 +65,42 @@ class PersistenceRestartTest {
         }
     }
 
+    @Test
+    void queuedRunIsPickedUpAfterAServiceRestart() {
+        String databaseUrl = "jdbc:sqlite:" + dataDirectory.resolve("agentx-queue.db").toAbsolutePath()
+            .toString().replace('\\', '/');
+
+        String runId;
+        try (ConfigurableApplicationContext first = start(databaseUrl, false)) {
+            Principal principal = verifyPrincipal(first);
+            AgentSession session = first.getBean(SessionService.class)
+                .create(principal, "Queued before restart", java.util.Map.of());
+            runId = first.getBean(RunService.class)
+                .start(principal, session.sessionId(), "hello", "queued-restart").run().runId();
+            assertEquals(RunStatus.QUEUED,
+                first.getBean(RunService.class).requireOwned(principal, runId).status());
+        }
+
+        try (ConfigurableApplicationContext second = start(databaseUrl, true)) {
+            RunService runs = second.getBean(RunService.class);
+            Principal principal = verifyPrincipal(second);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            AgentRun run = runs.requireOwned(principal, runId);
+            while (!run.status().isTerminal() && System.nanoTime() < deadline) {
+                Thread.sleep(50);
+                run = runs.requireOwned(principal, runId);
+            }
+
+            assertEquals(RunStatus.SUCCEEDED, run.status());
+            assertEquals("AgentX echo: hello", run.reply());
+            assertTrue(runs.events(principal, runId).stream()
+                .anyMatch(event -> "run.completed".equals(event.type())));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
     private static Principal verifyPrincipal(ConfigurableApplicationContext context) {
         EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
         String token = tokens.issue("tenant-restart", "workspace-1", "alice", "agent-1", 300).value();
@@ -71,14 +108,18 @@ class PersistenceRestartTest {
     }
 
     private static ConfigurableApplicationContext start(String databaseUrl) {
+        return start(databaseUrl, false);
+    }
+
+    private static ConfigurableApplicationContext start(String databaseUrl, boolean workerEnabled) {
         return new SpringApplicationBuilder(AgentxPlatformApplication.class)
             .web(WebApplicationType.NONE)
             .run(
                 "--agentx.security.signing-secret=" + SIGNING_SECRET,
                 "--agentx.security.admin-key=" + ADMIN_KEY,
-                "--spring.datasource.url=" + databaseUrl,
-                "--spring.datasource.username=sa",
-                "--spring.datasource.password="
+                "--agentx.worker.enabled=" + workerEnabled,
+                "--agentx.worker.poll-interval-ms=20",
+                "--spring.datasource.url=" + databaseUrl
             );
     }
 }

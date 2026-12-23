@@ -15,9 +15,9 @@
 
 浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色/轮换属于后续身份系统。
 
-## 持久化语义（v0.2）
+## 持久化与异步语义（v0.3）
 
-会话、运行和事件现在由数据库保存；同一数据库重启服务后，原 token 在有效期内仍可读取所属资源。run 状态迁移和对应事件原子提交，事件 `sequence` 按 run 递增。当前 API 仍同步返回终态，不是实时事件流；数据库实现细节和并发语义见 [ADR 0002](0002-persistence-and-run-state.md)。
+会话、运行和事件由数据库保存；同一数据库重启服务后，原 token 在有效期内仍可读取所属资源。run 状态迁移和对应事件原子提交，事件 `sequence` 按 run 递增。`POST .../runs` 只负责入队，后台 worker 异步执行；事件通过 SSE 回放和订阅。实现细节见 [ADR 0002](0002-persistence-and-run-state.md) 和 [ADR 0003](0003-async-runs-and-event-streams.md)。
 
 ### POST /v1/embed-tokens
 
@@ -65,21 +65,23 @@
 {"message":"hello"}
 ```
 
-当前 v0 同步执行。响应：
+可选请求头 `Idempotency-Key`，值由 1–128 个字符组成，字符集为 `[A-Za-z0-9._:-]`。首次启动返回 `202 Accepted`：
 
 ```json
 {
   "runId":"run_...",
   "sessionId":"sess_...",
-  "status":"succeeded",
-  "reply":"AgentX echo: hello",
+  "status":"queued",
+  "reply":null,
   "error":null,
   "createdAt":"2026-12-23T04:00:00Z",
-  "completedAt":"2026-12-23T04:00:00.010Z"
+  "completedAt":null
 }
 ```
 
-`status`：`queued`、`running`、`succeeded`、`failed`、`cancelled`。v0 正常返回终态；运行失败时返回 `failed` 和错误摘要，不抛 HTTP 500。空消息、过长消息和错误请求体返回 `400`。
+`status`：`queued`、`running`、`succeeded`、`failed`、`cancelled`。返回的 run 可能很快已经是 `running` 或终态，调用方应以返回的 `runId` 查询/订阅事件。
+
+同一会话重复使用同一个 `Idempotency-Key` 且消息相同时，返回原 run 和 `200 OK`，不会创建新 run；消息不同返回 `409 conflict`。没有 key 的请求重试可能重复创建。空消息、过长消息、非法 key 和错误请求体返回 `400`。
 
 ### GET /v1/runs/{runId}
 
@@ -87,7 +89,7 @@
 
 ### GET /v1/runs/{runId}/events
 
-只对 run 所属用户返回事件数组，否则 `404`。当前按发生顺序返回已记录事件，不提供 SSE：
+只对 run 所属用户返回已记录事件的 JSON 数组，否则 `404`：
 
 ```json
 [
@@ -100,6 +102,30 @@
 
 `run.failed` 的 `error` 是给调用方的摘要；失败原因的内部细节不应直接暴露到公共事件。
 
+### GET /v1/runs/{runId}/events/stream
+
+SSE 事件流，`Accept: text/event-stream`。可选查询参数 `after=<sequence>`，或请求头 `Last-Event-ID`（`after` 优先），用于断线续传；默认从 1 开始。
+
+- 响应类型 `text/event-stream`。
+- 首先发送注释 `: connected`。
+- 每条事件以 `id: <sequence>`、`data: <RunEvent JSON>` 发送，使用默认 SSE `message` 事件。
+- 历史事件先回放，再等待新事件；run 进入 `succeeded`、`failed` 或 `cancelled` 后连接自动关闭。
+- 不属于当前主体的 run 在建立连接前返回 `404`。
+- 连接期间事件来自数据库，因此跨实例部署也能读到同一个 run 的完整事件；当前轮询间隔默认 100ms。
+
+示例：
+
+```text
+id: 5
+data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...","text":"AgentX echo: hello","error":null}
+```
+
+### POST /v1/runs/{runId}/cancel
+
+取消 `queued` 或 `running` 的 run。成功返回 run 视图（`status=cancelled`、`completedAt` 非空）并追加 `run.cancelled` 事件；重复取消同一个已取消 run 仍返回 200 且不重复写事件。已成功/失败的 run 返回 `409 conflict`；不属于当前主体返回 `404`。
+
+取消是协作式的：排队 run 不会被执行；运行中的 run 在下一次事件写入时停止。长时间没有输出的模型调用或外部请求不保证被立即中断。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -108,15 +134,14 @@
 | 401 | `unauthenticated` | 缺少/无效/过期 token，或管理员密钥不对 |
 | 403 | `forbidden` | 身份有效但缺少动作权限（预留给工具/管理面） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
-| 409 | `conflict` | 并发状态冲突（预留） |
+| 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
 | 500 | `internal_error` | 未预期错误 |
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
 
 ## 下一步协议扩展
 
-- 异步启动 run；`GET /v1/runs/{id}/events/stream` 的 SSE（或等价事件通道），支持 `Last-Event-ID`/`fromSequence` 回放。
-- 取消运行、幂等键、审批事件和恢复。
+- 审批事件和人工确认恢复。
 - 连接器、Agent 配置、模型配置与评测 API。
 - CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
 

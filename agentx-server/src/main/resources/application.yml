@@ -2,8 +2,8 @@ spring:
   application:
     name: agentx-server
   datasource:
-    url: ${AGENTX_DB_URL:jdbc:h2:file:./data/agentx;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE}
-    username: ${AGENTX_DB_USER:sa}
+    url: ${AGENTX_DB_URL:jdbc:sqlite:./agentx.db}
+    username: ${AGENTX_DB_USER:}
     password: ${AGENTX_DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${AGENTX_DB_POOL_SIZE:10}
@@ -17,6 +17,12 @@ server:
 
 agentx:
   runtime: ${AGENTX_RUNTIME:echo}
+  worker:
+    enabled: ${AGENTX_WORKER_ENABLED:true}
+    concurrency: ${AGENTX_WORKER_CONCURRENCY:4}
+    poll-interval-ms: ${AGENTX_WORKER_POLL_INTERVAL_MS:200}
+  stream:
+    poll-interval-ms: ${AGENTX_STREAM_POLL_INTERVAL_MS:100}
   security:
     signing-secret: ${AGENTX_SIGNING_SECRET:}
     admin-key: ${AGENTX_ADMIN_KEY:}

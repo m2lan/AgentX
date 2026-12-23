@@ -2,10 +2,12 @@ package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.run.RunCreation;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,9 +22,10 @@ import java.util.Optional;
  * JDBC implementation of the run aggregate.
  *
  * <p>Every method that writes a run transition or event runs in a transaction.
- * State transitions acquire a row lock with SELECT ... FOR UPDATE and are
- * guarded by the expected status; event sequence allocation happens while the
- * same run row is locked.</p>
+ * A conditional UPDATE (including {@code version = version + 1}) both guards
+ * the expected status and acquires the write lock before the corresponding
+ * event is appended. This avoids database-specific SELECT ... FOR UPDATE
+ * syntax and works with SQLite, H2 and PostgreSQL.</p>
  */
 public final class JdbcRunStore implements RunStore {
 
@@ -42,62 +45,95 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
-    public AgentRun create(AgentRun queuedRun) {
+    public RunCreation create(AgentRun queuedRun, String idempotencyKey) {
         if (queuedRun.status() != RunStatus.QUEUED) {
             throw PlatformException.invalid("A new run must be queued");
         }
-        return transactions.execute(status -> {
-            jdbc.update(
-                """
-                    INSERT INTO agentx_run
-                        (run_id, session_id, tenant_id, workspace_id, external_user_id,
-                         agent_id, input_text, status, reply, error, created_at, completed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                queuedRun.runId(),
-                queuedRun.sessionId(),
-                queuedRun.tenantId(),
-                queuedRun.workspaceId(),
-                queuedRun.externalUserId(),
-                queuedRun.agentId(),
-                queuedRun.input(),
-                queuedRun.status().name(),
-                queuedRun.reply(),
-                queuedRun.error(),
-                JdbcValues.timestamp(queuedRun.createdAt()),
-                JdbcValues.timestamp(queuedRun.completedAt())
-            );
-            appendEvent(queuedRun.runId(), RunEventTypes.RUN_QUEUED,
-                queuedRun.createdAt(), null, null);
-            return queuedRun;
-        });
+        try {
+            return transactions.execute(status -> {
+                if (idempotencyKey != null) {
+                    Optional<AgentRun> existing = findIdempotent(queuedRun.sessionId(), idempotencyKey);
+                    if (existing.isPresent()) {
+                        return new RunCreation(existing.get(), false);
+                    }
+                }
+                jdbc.update(
+                    """
+                        INSERT INTO agentx_run
+                            (run_id, session_id, tenant_id, workspace_id, external_user_id,
+                             agent_id, input_text, status, reply, error, created_at, completed_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    queuedRun.runId(),
+                    queuedRun.sessionId(),
+                    queuedRun.tenantId(),
+                    queuedRun.workspaceId(),
+                    queuedRun.externalUserId(),
+                    queuedRun.agentId(),
+                    queuedRun.input(),
+                    queuedRun.status().name(),
+                    queuedRun.reply(),
+                    queuedRun.error(),
+                    JdbcValues.timestamp(queuedRun.createdAt()),
+                    JdbcValues.timestamp(queuedRun.completedAt())
+                );
+                appendEvent(queuedRun.runId(), RunEventTypes.RUN_QUEUED,
+                    queuedRun.createdAt(), null, null);
+                if (idempotencyKey != null) {
+                    jdbc.update(
+                        """
+                            INSERT INTO agentx_run_idempotency
+                                (session_id, idempotency_key, run_id, created_at)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                        queuedRun.sessionId(), idempotencyKey, queuedRun.runId(),
+                        JdbcValues.timestamp(queuedRun.createdAt())
+                    );
+                }
+                return new RunCreation(queuedRun, true);
+            });
+        } catch (DataIntegrityViolationException duplicate) {
+            if (idempotencyKey == null) {
+                throw duplicate;
+            }
+            Optional<AgentRun> existing = findIdempotent(queuedRun.sessionId(), idempotencyKey);
+            if (existing.isPresent()) {
+                return new RunCreation(existing.get(), false);
+            }
+            throw duplicate;
+        }
     }
 
     @Override
     public AgentRun markRunning(String runId, Instant startedAt) {
         return transactions.execute(status -> {
-            AgentRun run = requireLocked(runId);
-            if (run.status() != RunStatus.QUEUED) {
-                throw conflict("Run can only start from queued");
-            }
             int updated = jdbc.update(
-                "UPDATE agentx_run SET status = ? WHERE run_id = ? AND status = ?",
+                """
+                    UPDATE agentx_run
+                    SET status = ?, version = version + 1
+                    WHERE run_id = ? AND status = ?
+                    """,
                 RunStatus.RUNNING.name(), runId, RunStatus.QUEUED.name()
             );
             if (updated != 1) {
-                throw conflict("Run was updated concurrently");
+                throw transitionLost(runId, "Run can only start from queued");
             }
+            AgentRun run = findById(runId)
+                .orElseThrow(() -> PlatformException.notFound("Run not found"));
             appendEvent(runId, RunEventTypes.RUN_STARTED, startedAt, null, null);
-            return run.withStatus(RunStatus.RUNNING, null, null, null);
+            return run;
         });
     }
 
     @Override
     public void appendMessageDelta(String runId, String text, Instant occurredAt) {
         transactions.executeWithoutResult(status -> {
-            AgentRun run = requireLocked(runId);
-            if (run.status() != RunStatus.RUNNING) {
-                throw conflict("Message deltas are only accepted while running");
+            int updated = jdbc.update(
+                "UPDATE agentx_run SET version = version + 1 WHERE run_id = ? AND status = ?",
+                runId, RunStatus.RUNNING.name()
+            );
+            if (updated != 1) {
+                throw transitionLost(runId, "Message deltas are only accepted while running");
             }
             appendEvent(runId, RunEventTypes.MESSAGE_DELTA, occurredAt, text, null);
         });
@@ -111,6 +147,33 @@ public final class JdbcRunStore implements RunStore {
     @Override
     public AgentRun fail(String runId, String reply, String error, Instant completedAt) {
         return terminalTransition(runId, RunStatus.FAILED, reply, error, completedAt);
+    }
+
+    @Override
+    public AgentRun cancel(String runId, Instant cancelledAt) {
+        return transactions.execute(status -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_run
+                    SET status = ?, completed_at = ?, version = version + 1
+                    WHERE run_id = ? AND status IN (?, ?)
+                    """,
+                RunStatus.CANCELLED.name(), JdbcValues.timestamp(cancelledAt), runId,
+                RunStatus.QUEUED.name(), RunStatus.RUNNING.name()
+            );
+            if (updated != 1) {
+                AgentRun existing = findById(runId)
+                    .orElseThrow(() -> PlatformException.notFound("Run not found"));
+                if (existing.status() == RunStatus.CANCELLED) {
+                    return existing;
+                }
+                throw conflict("Run is already terminal");
+            }
+            AgentRun run = findById(runId)
+                .orElseThrow(() -> PlatformException.notFound("Run not found"));
+            appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
+            return run;
+        });
     }
 
     @Override
@@ -136,6 +199,38 @@ public final class JdbcRunStore implements RunStore {
         );
     }
 
+    @Override
+    public List<RunEvent> eventsAfter(String runId, long afterSequence) {
+        if (afterSequence < 0) {
+            throw PlatformException.invalid("afterSequence must not be negative");
+        }
+        return jdbc.query(
+            """
+                SELECT run_id, sequence, type, occurred_at, text, error
+                FROM agentx_run_event
+                WHERE run_id = ? AND sequence > ?
+                ORDER BY sequence
+                """,
+            eventMapper,
+            runId,
+            afterSequence
+        );
+    }
+
+    @Override
+    public List<String> findQueuedRunIds(int limit) {
+        if (limit < 1) {
+            return List.of();
+        }
+        int boundedLimit = Math.min(limit, 100);
+        return jdbc.query(
+            "SELECT run_id FROM agentx_run WHERE status = ? ORDER BY created_at, run_id LIMIT "
+                + boundedLimit,
+            (resultSet, rowNumber) -> resultSet.getString(1),
+            RunStatus.QUEUED.name()
+        );
+    }
+
     private AgentRun terminalTransition(
         String runId,
         RunStatus target,
@@ -144,38 +239,47 @@ public final class JdbcRunStore implements RunStore {
         Instant completedAt
     ) {
         return transactions.execute(status -> {
-            AgentRun run = requireLocked(runId);
-            if (run.status() != RunStatus.RUNNING) {
-                throw conflict("Run can only finish from running");
-            }
             int updated = jdbc.update(
                 """
                     UPDATE agentx_run
-                    SET status = ?, reply = ?, error = ?, completed_at = ?
+                    SET status = ?, reply = ?, error = ?, completed_at = ?, version = version + 1
                     WHERE run_id = ? AND status = ?
                     """,
                 target.name(), reply, error, JdbcValues.timestamp(completedAt),
                 runId, RunStatus.RUNNING.name()
             );
             if (updated != 1) {
-                throw conflict("Run was updated concurrently");
+                throw transitionLost(runId, "Run can only finish from running");
             }
+            AgentRun run = findById(runId)
+                .orElseThrow(() -> PlatformException.notFound("Run not found"));
             String eventType = target == RunStatus.SUCCEEDED
                 ? RunEventTypes.RUN_COMPLETED
                 : RunEventTypes.RUN_FAILED;
             appendEvent(runId, eventType, completedAt,
                 target == RunStatus.SUCCEEDED ? reply : null, error);
-            return run.withStatus(target, reply, error, completedAt);
+            return run;
         });
     }
 
-    private AgentRun requireLocked(String runId) {
-        Optional<AgentRun> run = jdbc.query(
-            "SELECT " + RUN_COLUMNS + " FROM agentx_run WHERE run_id = ? FOR UPDATE",
-            runMapper,
-            runId
-        ).stream().findFirst();
-        return run.orElseThrow(() -> PlatformException.notFound("Run not found"));
+    private PlatformException transitionLost(String runId, String message) {
+        if (findById(runId).isEmpty()) {
+            return PlatformException.notFound("Run not found");
+        }
+        return conflict(message);
+    }
+
+    private Optional<AgentRun> findIdempotent(String sessionId, String idempotencyKey) {
+        return jdbc.query(
+            """
+                SELECT run_id
+                FROM agentx_run_idempotency
+                WHERE session_id = ? AND idempotency_key = ?
+                """,
+            (resultSet, rowNumber) -> resultSet.getString(1),
+            sessionId,
+            idempotencyKey
+        ).stream().findFirst().flatMap(this::findById);
     }
 
     private void appendEvent(

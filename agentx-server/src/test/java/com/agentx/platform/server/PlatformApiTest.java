@@ -10,6 +10,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,6 +43,9 @@ class PlatformApiTest {
             "--server.port=0",
             "--agentx.security.signing-secret=" + SIGNING_SECRET,
             "--agentx.security.admin-key=" + ADMIN_KEY,
+            "--agentx.worker.poll-interval-ms=20",
+            "--agentx.worker.concurrency=2",
+            "--agentx.stream.poll-interval-ms=20",
             "--spring.datasource.url=jdbc:h2:mem:platform_api_test;MODE=PostgreSQL;"
                 + "DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
             "--spring.datasource.username=sa",
@@ -75,10 +84,11 @@ class PlatformApiTest {
             "POST", "/v1/sessions/" + sessionId + "/runs", aliceToken, null,
             "{\"message\":\"hello\"}"
         );
-        assertEquals(200, createdRun.statusCode(), createdRun.body());
-        assertTrue(createdRun.body().contains("\"status\":\"succeeded\""));
-        assertTrue(createdRun.body().contains("\"reply\":\"AgentX echo: hello\""));
+        assertEquals(202, createdRun.statusCode(), createdRun.body());
         String runId = extract(RUN_ID, createdRun.body());
+        HttpResponse<String> terminal = awaitTerminal(aliceToken, runId);
+        assertTrue(terminal.body().contains("\"status\":\"succeeded\""));
+        assertTrue(terminal.body().contains("\"reply\":\"AgentX echo: hello\""));
 
         HttpResponse<String> events = send("GET", "/v1/runs/" + runId + "/events", aliceToken, null, null);
         assertEquals(200, events.statusCode(), events.body());
@@ -102,6 +112,27 @@ class PlatformApiTest {
         assertEquals(404, send("GET", "/v1/sessions/" + sessionId, bobToken, null, null).statusCode());
         assertEquals(404, send("GET", "/v1/runs/" + runId, bobToken, null, null).statusCode());
         assertEquals(404, send("GET", "/v1/runs/" + runId + "/events", bobToken, null, null).statusCode());
+        assertEquals(404, send("GET", "/v1/runs/" + runId + "/events/stream", bobToken, null, null).statusCode());
+        assertEquals(404, send("POST", "/v1/runs/" + runId + "/cancel", bobToken, null, "").statusCode());
+    }
+
+    @Test
+    void sseReplaysStoredEventsAndClosesAtTerminalState() throws Exception {
+        String token = issueToken("tenant-sse", "workspace-1", "alice", 60);
+        String sessionId = extract(SESSION_ID, send(
+            "POST", "/v1/sessions", token, null, "{\"title\":\"SSE\"}"
+        ).body());
+        String runId = extract(RUN_ID, send(
+            "POST", "/v1/sessions/" + sessionId + "/runs", token, null, "{\"message\":\"hello\"}"
+        ).body());
+        awaitTerminal(token, runId);
+
+        List<String> dataLines = readSse(token, runId + "/events/stream?after=0");
+
+        assertTrue(dataLines.stream().anyMatch(line -> line.contains("\"type\":\"run.queued\"")));
+        assertTrue(dataLines.stream().anyMatch(line -> line.contains("\"type\":\"message.delta\"")));
+        assertTrue(dataLines.stream().anyMatch(line -> line.contains("\"type\":\"run.completed\"")));
+        assertEquals(1, dataLines.stream().filter(line -> line.contains("\"sequence\":1")).count());
     }
 
     @Test
@@ -131,6 +162,46 @@ class PlatformApiTest {
         );
         assertEquals(200, response.statusCode(), response.body());
         return extract(TOKEN, response.body());
+    }
+
+    private HttpResponse<String> awaitTerminal(String token, String runId) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            HttpResponse<String> response = send("GET", "/v1/runs/" + runId, token, null, null);
+            assertEquals(200, response.statusCode(), response.body());
+            if (response.body().contains("\"status\":\"succeeded\"")
+                || response.body().contains("\"status\":\"failed\"")
+                || response.body().contains("\"status\":\"cancelled\"")) {
+                return response;
+            }
+            Thread.sleep(30);
+        }
+        throw new AssertionError("Run did not reach a terminal state: " + runId);
+    }
+
+    private List<String> readSse(String token, String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(base() + "/v1/runs/" + path))
+            .header("Authorization", "Bearer " + token)
+            .header("Accept", "text/event-stream")
+            .GET()
+            .build();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<List<String>> future = executor.submit(() -> {
+                HttpResponse<Stream<String>> response = http.send(
+                    request, HttpResponse.BodyHandlers.ofLines());
+                assertEquals(200, response.statusCode());
+                try (Stream<String> lines = response.body()) {
+                    return lines
+                        .filter(line -> line.startsWith("data:"))
+                        .map(line -> line.substring("data:".length()).trim())
+                        .toList();
+                }
+            });
+            return future.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private static String tokenBody(String tenant, String workspace, String user, int ttl) {

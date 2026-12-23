@@ -15,7 +15,16 @@ import java.util.Optional;
  */
 public interface RunStore {
 
-    AgentRun create(AgentRun queuedRun);
+    /**
+     * Creates the run and its queued event. If {@code idempotencyKey} is not null
+     * and already exists for this session, returns the existing run with
+     * {@code created=false} without writing anything.
+     */
+    RunCreation create(AgentRun queuedRun, String idempotencyKey);
+
+    default RunCreation create(AgentRun queuedRun) {
+        return create(queuedRun, null);
+    }
 
     AgentRun markRunning(String runId, Instant startedAt);
 
@@ -25,7 +34,17 @@ public interface RunStore {
 
     AgentRun fail(String runId, String reply, String error, Instant completedAt);
 
+    /**
+     * Cancels a queued or running run. Cancelling an already cancelled run is
+     * idempotent; cancelling a succeeded/failed run is a conflict.
+     */
+    AgentRun cancel(String runId, Instant cancelledAt);
+
     Optional<AgentRun> findById(String runId);
 
     List<RunEvent> events(String runId);
+
+    List<RunEvent> eventsAfter(String runId, long afterSequence);
+
+    List<String> findQueuedRunIds(int limit);
 }

@@ -18,6 +18,9 @@
 - 不要假装流式；没有真实增量事件时，不把最终文本切片推送。
 - 不在源码、测试、日志或默认配置中写入真实密钥。测试使用合成的非生产密钥。
 - 状态迁移必须经过 `RunStore` 并在同一事务内写对应事件；不要新增“先保存状态、稍后补事件”的路径。
+- 启动 run 只入队，后台 worker 通过 `claimForExecution`/`executeClaimed` 执行；不要在 Controller 或 SSE 线程中直接调用 runtime。
+- SSE 只消费公共 `RunEvent` 和持久化事件；不要发送框架内部事件。发送顺序是先读状态、再读事件，避免漏掉终态。
+- 本地默认数据库是 SQLite；H2 仅用于内存测试；生产目标是 PostgreSQL。不要恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
 
 ## 验证
 

@@ -1,19 +1,27 @@
 package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
+import com.agentx.platform.core.run.RunStartResult;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.StartRunRequest;
 import com.agentx.platform.server.security.RequestAuthentication;
+import com.agentx.platform.server.stream.RunEventStreamService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
@@ -23,21 +31,29 @@ public class RunController {
 
     private final RequestAuthentication authentication;
     private final RunService runs;
+    private final RunEventStreamService streams;
 
-    public RunController(RequestAuthentication authentication, RunService runs) {
+    public RunController(
+        RequestAuthentication authentication,
+        RunService runs,
+        RunEventStreamService streams
+    ) {
         this.authentication = authentication;
         this.runs = runs;
+        this.streams = streams;
     }
 
     @PostMapping("/sessions/{sessionId}/runs")
-    public RunView execute(
+    public ResponseEntity<RunView> start(
         @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
         @PathVariable String sessionId,
         @RequestBody StartRunRequest request
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        AgentRun run = runs.execute(principal, sessionId, request.message());
-        return ApiViews.run(run);
+        RunStartResult result = runs.start(principal, sessionId, request.message(), idempotencyKey);
+        HttpStatus status = result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(ApiViews.run(result.run()));
     }
 
     @GetMapping("/runs/{runId}")
@@ -56,5 +72,47 @@ public class RunController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         return runs.events(principal, runId);
+    }
+
+    @GetMapping(path = "/runs/{runId}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId,
+        @RequestParam(name = "after", required = false) Long after,
+        @PathVariable String runId
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return streams.open(principal, runId, initialCursor(after, lastEventId));
+    }
+
+    @PostMapping("/runs/{runId}/cancel")
+    public RunView cancel(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String runId
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        AgentRun run = runs.cancel(principal, runId);
+        return ApiViews.run(run);
+    }
+
+    private static long initialCursor(Long after, String lastEventId) {
+        if (after != null) {
+            if (after < 0) {
+                throw PlatformException.invalid("after must not be negative");
+            }
+            return after;
+        }
+        if (lastEventId == null || lastEventId.isBlank()) {
+            return 0;
+        }
+        try {
+            long cursor = Long.parseLong(lastEventId);
+            if (cursor < 0) {
+                throw PlatformException.invalid("Last-Event-ID must not be negative");
+            }
+            return cursor;
+        } catch (NumberFormatException e) {
+            throw PlatformException.invalid("Last-Event-ID must be an integer");
+        }
     }
 }

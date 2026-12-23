@@ -6,8 +6,8 @@ CREATE TABLE IF NOT EXISTS agentx_session (
     agent_id         VARCHAR(128) NOT NULL,
     title            VARCHAR(200) NOT NULL,
     context_json     TEXT         NOT NULL,
-    created_at       TIMESTAMP WITH TIME ZONE NOT NULL,
-    updated_at       TIMESTAMP WITH TIME ZONE NOT NULL
+    created_at       BIGINT NOT NULL,
+    updated_at       BIGINT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_agentx_session_owner
@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS agentx_run (
     status           VARCHAR(32)  NOT NULL,
     reply            TEXT,
     error            TEXT,
-    created_at       TIMESTAMP WITH TIME ZONE NOT NULL,
-    completed_at     TIMESTAMP WITH TIME ZONE,
+    version          BIGINT NOT NULL DEFAULT 0,
+    created_at       BIGINT NOT NULL,
+    completed_at     BIGINT,
     CONSTRAINT fk_agentx_run_session
         FOREIGN KEY (session_id) REFERENCES agentx_session (session_id),
     CONSTRAINT chk_agentx_run_status
@@ -42,10 +43,23 @@ CREATE TABLE IF NOT EXISTS agentx_run_event (
     run_id      VARCHAR(80) NOT NULL,
     sequence    BIGINT      NOT NULL,
     type        VARCHAR(64) NOT NULL,
-    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    occurred_at BIGINT NOT NULL,
     text        TEXT,
     error       TEXT,
     PRIMARY KEY (run_id, sequence),
     CONSTRAINT fk_agentx_run_event_run
         FOREIGN KEY (run_id) REFERENCES agentx_run (run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS agentx_run_idempotency (
+    session_id      VARCHAR(80)  NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    run_id          VARCHAR(80)  NOT NULL,
+    created_at      BIGINT NOT NULL,
+    PRIMARY KEY (session_id, idempotency_key),
+    CONSTRAINT uk_agentx_run_idempotency_run UNIQUE (run_id),
+    CONSTRAINT fk_agentx_idempotency_session
+        FOREIGN KEY (session_id) REFERENCES agentx_session (session_id),
+    CONSTRAINT fk_agentx_idempotency_run
+        FOREIGN KEY (run_id) REFERENCES agentx_run (run_id)
 );

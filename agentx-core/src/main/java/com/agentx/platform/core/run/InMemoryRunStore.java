@@ -19,18 +19,28 @@ public final class InMemoryRunStore implements RunStore {
 
     private final Map<String, AgentRun> runs = new HashMap<>();
     private final Map<String, List<RunEvent>> events = new HashMap<>();
+    private final Map<String, String> idempotencyRuns = new HashMap<>();
 
     @Override
-    public synchronized AgentRun create(AgentRun queuedRun) {
+    public synchronized RunCreation create(AgentRun queuedRun, String idempotencyKey) {
         if (queuedRun.status() != RunStatus.QUEUED) {
             throw PlatformException.invalid("A new run must be queued");
+        }
+        if (idempotencyKey != null) {
+            String existingId = idempotencyRuns.get(key(queuedRun.sessionId(), idempotencyKey));
+            if (existingId != null) {
+                return new RunCreation(runs.get(existingId), false);
+            }
         }
         if (runs.putIfAbsent(queuedRun.runId(), queuedRun) != null) {
             throw new PlatformException(PlatformException.Code.CONFLICT, "Run already exists");
         }
         events.put(queuedRun.runId(), new ArrayList<>());
         appendEvent(queuedRun.runId(), RunEventTypes.RUN_QUEUED, queuedRun.createdAt(), null, null);
-        return queuedRun;
+        if (idempotencyKey != null) {
+            idempotencyRuns.put(key(queuedRun.sessionId(), idempotencyKey), queuedRun.runId());
+        }
+        return new RunCreation(queuedRun, true);
     }
 
     @Override
@@ -71,6 +81,21 @@ public final class InMemoryRunStore implements RunStore {
     }
 
     @Override
+    public synchronized AgentRun cancel(String runId, Instant cancelledAt) {
+        AgentRun run = require(runId);
+        if (run.status() == RunStatus.CANCELLED) {
+            return run;
+        }
+        if (run.status().isTerminal()) {
+            throw new PlatformException(PlatformException.Code.CONFLICT, "Run is already terminal");
+        }
+        AgentRun cancelled = run.withStatus(RunStatus.CANCELLED, run.reply(), null, cancelledAt);
+        runs.put(runId, cancelled);
+        appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
+        return cancelled;
+    }
+
+    @Override
     public synchronized Optional<AgentRun> findById(String runId) {
         return Optional.ofNullable(runs.get(runId));
     }
@@ -79,6 +104,33 @@ public final class InMemoryRunStore implements RunStore {
     public synchronized List<RunEvent> events(String runId) {
         List<RunEvent> runEvents = events.get(runId);
         return runEvents == null ? List.of() : List.copyOf(runEvents);
+    }
+
+    @Override
+    public synchronized List<RunEvent> eventsAfter(String runId, long afterSequence) {
+        if (afterSequence < 0) {
+            throw PlatformException.invalid("afterSequence must not be negative");
+        }
+        List<RunEvent> runEvents = events.get(runId);
+        if (runEvents == null) {
+            return List.of();
+        }
+        return runEvents.stream()
+            .filter(event -> event.sequence() > afterSequence)
+            .toList();
+    }
+
+    @Override
+    public synchronized List<String> findQueuedRunIds(int limit) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return runs.values().stream()
+            .filter(run -> run.status() == RunStatus.QUEUED)
+            .sorted((left, right) -> left.createdAt().compareTo(right.createdAt()))
+            .limit(limit)
+            .map(AgentRun::runId)
+            .toList();
     }
 
     private void appendEvent(String runId, String type, Instant occurredAt, String text, String error) {
@@ -96,5 +148,9 @@ public final class InMemoryRunStore implements RunStore {
         if (run.status() != expected) {
             throw new PlatformException(PlatformException.Code.CONFLICT, message);
         }
+    }
+
+    private static String key(String sessionId, String idempotencyKey) {
+        return sessionId + "\n" + idempotencyKey;
     }
 }

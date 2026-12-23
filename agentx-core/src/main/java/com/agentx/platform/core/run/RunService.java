@@ -12,21 +12,21 @@ import com.agentx.platform.protocol.RunEvent;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * First vertical slice: validates ownership, invokes a runtime, records every
- * public event and returns a terminal run snapshot.
+ * Application boundary for starting, claiming, executing and cancelling runs.
  *
- * <p>This service blocks until the runtime finishes. It is intentionally the
- * synchronous v0 path; the asynchronous event API will be added behind the
- * same run store and event contract rather than changing the wire event names.</p>
+ * <p>Starting a run only commits it as queued. A worker claims it and invokes
+ * the runtime. Only one worker can win a claim because the store's queued to
+ * running transition is atomic.</p>
  */
 public final class RunService {
 
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofSeconds(120);
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
     private final SessionService sessions;
     private final RunStore runs;
@@ -57,15 +57,16 @@ public final class RunService {
         this.runtimeTimeout = runtimeTimeout;
     }
 
-    public AgentRun execute(Principal principal, String sessionId, String message) {
-        if (message == null || message.isBlank()) {
-            throw PlatformException.invalid("message must not be blank");
-        }
-        if (message.length() > 20_000) {
-            throw PlatformException.invalid("message must be at most 20000 characters");
-        }
+    public RunStartResult start(
+        Principal principal,
+        String sessionId,
+        String message,
+        String idempotencyKey
+    ) {
+        validateMessage(message);
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
         AgentSession session = sessions.requireOwned(principal, sessionId);
-        Instant startedAt = clock.instant();
+        Instant now = clock.instant();
         AgentRun queued = new AgentRun(
             "run_" + UUID.randomUUID().toString().replace("-", ""),
             session.sessionId(),
@@ -77,12 +78,40 @@ public final class RunService {
             RunStatus.QUEUED,
             null,
             null,
-            startedAt,
+            now,
             null
         );
-        AgentRun run = runs.create(queued);
-        AgentRun running = runs.markRunning(run.runId(), clock.instant());
+        RunCreation creation = runs.create(queued, normalizedKey);
+        AgentRun run = creation.run();
+        if (!creation.created() && !run.input().equals(message)) {
+            throw new PlatformException(
+                PlatformException.Code.CONFLICT,
+                "Idempotency-Key was already used with a different message"
+            );
+        }
+        return new RunStartResult(run, creation.created());
+    }
 
+    public List<String> queuedRunIds(int limit) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return runs.findQueuedRunIds(Math.min(limit, 100));
+    }
+
+    public AgentRun claimForExecution(String runId) {
+        return runs.markRunning(runId, clock.instant());
+    }
+
+    public AgentRun executeClaimed(AgentRun running) {
+        if (running.status() != RunStatus.RUNNING) {
+            throw PlatformException.invalid("Only a running run can be executed");
+        }
+        AgentRun persisted = current(running);
+        if (persisted.status() != RunStatus.RUNNING) {
+            return persisted;
+        }
+        AgentSession session = sessions.requireExisting(running.sessionId());
         RuntimeRequest request = new RuntimeRequest(
             running.runId(),
             session.sessionId(),
@@ -90,52 +119,56 @@ public final class RunService {
             session.workspaceId(),
             session.externalUserId(),
             session.agentId(),
-            message,
+            running.input(),
             session.context()
         );
-        List<RuntimeOutput> outputs = new ArrayList<>();
-        List<Instant> outputTimes = new ArrayList<>();
+        StringBuilder reply = new StringBuilder();
         try {
             runtime.stream(request)
                 .timeout(runtimeTimeout)
                 .doOnNext(output -> {
-                    outputs.add(output);
-                    outputTimes.add(clock.instant());
+                    if (output instanceof RuntimeOutput.TextDelta delta
+                        && delta.text() != null
+                        && !delta.text().isEmpty()) {
+                        try {
+                            runs.appendMessageDelta(running.runId(), delta.text(), clock.instant());
+                        } catch (PlatformException e) {
+                            if (e.code() == PlatformException.Code.CONFLICT && isCancelled(running.runId())) {
+                                throw new RunCancelledSignal();
+                            }
+                            throw new PersistenceFailure(e);
+                        } catch (RuntimeException e) {
+                            throw new PersistenceFailure(e);
+                        }
+                        reply.append(delta.text());
+                    }
                 })
                 .blockLast();
-        } catch (RuntimeException failure) {
-            String partialReply = appendTextDeltas(run.runId(), outputs, outputTimes);
-            return runs.fail(
-                run.runId(),
-                partialReply.isEmpty() ? null : partialReply,
-                "Agent runtime failed",
-                clock.instant()
-            );
+        } catch (RunCancelledSignal ignored) {
+            return current(running);
+        } catch (PersistenceFailure failure) {
+            throw failure.cause;
+        } catch (RuntimeException runtimeFailure) {
+            return failIfStillRunning(running, reply.toString(), "Agent runtime failed");
         }
 
-        String reply = appendTextDeltas(run.runId(), outputs, outputTimes);
+        if (isCancelled(running.runId())) {
+            return current(running);
+        }
         if (reply.isEmpty()) {
-            return runs.fail(
-                run.runId(),
-                null,
-                "Agent runtime produced no reply",
-                clock.instant()
-            );
+            return failIfStillRunning(running, null, "Agent runtime produced no reply");
         }
-        return runs.succeed(run.runId(), reply, clock.instant());
-    }
-
-    private String appendTextDeltas(String runId, List<RuntimeOutput> outputs, List<Instant> outputTimes) {
-        StringBuilder reply = new StringBuilder();
-        for (int i = 0; i < outputs.size(); i++) {
-            if (outputs.get(i) instanceof RuntimeOutput.TextDelta delta
-                && delta.text() != null
-                && !delta.text().isEmpty()) {
-                reply.append(delta.text());
-                runs.appendMessageDelta(runId, delta.text(), outputTimes.get(i));
+        try {
+            return runs.succeed(running.runId(), reply.toString(), clock.instant());
+        } catch (PlatformException e) {
+            if (e.code() == PlatformException.Code.CONFLICT) {
+                AgentRun current = current(running);
+                if (current.status().isTerminal()) {
+                    return current;
+                }
             }
+            throw e;
         }
-        return reply.toString();
     }
 
     public AgentRun requireOwned(Principal principal, String runId) {
@@ -157,5 +190,75 @@ public final class RunService {
     public List<RunEvent> events(Principal principal, String runId) {
         requireOwned(principal, runId);
         return runs.events(runId);
+    }
+
+    public List<RunEvent> eventsAfter(Principal principal, String runId, long afterSequence) {
+        requireOwned(principal, runId);
+        return runs.eventsAfter(runId, afterSequence);
+    }
+
+    public AgentRun cancel(Principal principal, String runId) {
+        requireOwned(principal, runId);
+        return runs.cancel(runId, clock.instant());
+    }
+
+    private AgentRun failIfStillRunning(AgentRun running, String partialReply, String error) {
+        AgentRun current = current(running);
+        if (current.status() == RunStatus.CANCELLED || current.status().isTerminal()) {
+            return current;
+        }
+        try {
+            return runs.fail(running.runId(), partialReply, error, clock.instant());
+        } catch (PlatformException e) {
+            if (e.code() == PlatformException.Code.CONFLICT) {
+                AgentRun afterConflict = current(running);
+                if (afterConflict.status().isTerminal()) {
+                    return afterConflict;
+                }
+            }
+            throw e;
+        }
+    }
+
+    private AgentRun current(AgentRun fallback) {
+        return runs.findById(fallback.runId()).orElse(fallback);
+    }
+
+    private boolean isCancelled(String runId) {
+        return runs.findById(runId)
+            .map(run -> run.status() == RunStatus.CANCELLED)
+            .orElse(false);
+    }
+
+    private static void validateMessage(String message) {
+        if (message == null || message.isBlank()) {
+            throw PlatformException.invalid("message must not be blank");
+        }
+        if (message.length() > 20_000) {
+            throw PlatformException.invalid("message must be at most 20000 characters");
+        }
+    }
+
+    private static String normalizeIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return null;
+        }
+        if (!IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+            throw PlatformException.invalid(
+                "Idempotency-Key must contain 1-128 characters from [A-Za-z0-9._:-]");
+        }
+        return idempotencyKey;
+    }
+
+    private static final class RunCancelledSignal extends RuntimeException {
+    }
+
+    private static final class PersistenceFailure extends RuntimeException {
+
+        private final RuntimeException cause;
+
+        private PersistenceFailure(RuntimeException cause) {
+            this.cause = cause;
+        }
     }
 }

@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdbcPersistenceTest {
 
@@ -36,6 +37,7 @@ class JdbcPersistenceTest {
 
     private JdbcSessionRepository sessions;
     private JdbcRunStore runs;
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
@@ -46,7 +48,7 @@ class JdbcPersistenceTest {
         dataSource.setPassword("");
         new ResourceDatabasePopulator(new ClassPathResource("db/agentx-schema.sql")).execute(dataSource);
 
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc = new JdbcTemplate(dataSource);
         JsonMapper json = JsonMapper.builder().build();
         sessions = new JdbcSessionRepository(jdbc, json);
         runs = new JdbcRunStore(jdbc, new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
@@ -139,6 +141,37 @@ class JdbcPersistenceTest {
             assertEquals(3, runs.events(run.runId()).size());
             assertEquals(RunEventTypes.RUN_COMPLETED,
                 runs.events(run.runId()).get(runs.events(run.runId()).size() - 1).type());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void onlyOneConcurrentIdempotentStartCreatesARun() throws Exception {
+        AgentSession session = createSession("sess_idempotent_race");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Callable<String> attempt = () -> {
+            ready.countDown();
+            go.await(5, TimeUnit.SECONDS);
+            AgentRun candidate = newRun(
+                "run_" + UUID.randomUUID().toString().replace("-", ""), session, NOW);
+            return runs.create(candidate, "same-key").run().runId();
+        };
+        try {
+            Future<String> first = executor.submit(attempt);
+            Future<String> second = executor.submit(attempt);
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            String firstRun = first.get(5, TimeUnit.SECONDS);
+            String secondRun = second.get(5, TimeUnit.SECONDS);
+
+            assertEquals(firstRun, secondRun);
+            assertEquals(1L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM agentx_run WHERE session_id = ?",
+                Long.class, session.sessionId()));
+            assertEquals(1, runs.events(firstRun).size());
         } finally {
             executor.shutdownNow();
         }

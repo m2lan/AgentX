@@ -7,6 +7,7 @@ public final class RunEventTypes {
     public static final String MESSAGE_DELTA = "message.delta";
     public static final String RUN_COMPLETED = "run.completed";
     public static final String RUN_FAILED = "run.failed";
+    public static final String RUN_CANCELLED = "run.cancelled";
 
     private RunEventTypes() {
     }
