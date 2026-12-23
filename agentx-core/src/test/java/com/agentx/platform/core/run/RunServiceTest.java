@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RunServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
+    private static final String WORKER = "worker-test";
     private static final Principal ALICE = principal("alice");
     private static final Principal BOB = principal("bob");
 
@@ -128,15 +129,15 @@ class RunServiceTest {
     @Test
     void storeRejectsInvalidTerminalTransitionsAndDuplicateEvents() {
         AgentRun run = runStore.create(newRun("invalid")).run();
-        runStore.markRunning(run.runId(), NOW.plusSeconds(1));
+        runStore.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
 
         PlatformException secondStart = assertThrows(PlatformException.class,
-            () -> runStore.markRunning(run.runId(), NOW.plusSeconds(2)));
+            () -> runStore.markRunning(run.runId(), WORKER, NOW.plusSeconds(2), NOW.plusSeconds(31)));
         assertEquals(PlatformException.Code.CONFLICT, secondStart.code());
 
-        runStore.succeed(run.runId(), "done", NOW.plusSeconds(3));
+        runStore.succeed(run.runId(), WORKER, "done", NOW.plusSeconds(3));
         PlatformException secondFinish = assertThrows(PlatformException.class,
-            () -> runStore.fail(run.runId(), null, "late failure", NOW.plusSeconds(4)));
+            () -> runStore.fail(run.runId(), WORKER, null, "late failure", NOW.plusSeconds(4)));
         assertEquals(PlatformException.Code.CONFLICT, secondFinish.code());
         assertEquals(3, runStore.events(run.runId()).size());
     }
@@ -152,9 +153,10 @@ class RunServiceTest {
         assertEquals(List.of(RunEventTypes.RUN_QUEUED),
             service.events(ALICE, started.run().runId()).stream().map(RunEvent::type).toList());
 
-        AgentRun running = service.claimForExecution(started.run().runId());
+        AgentRun running = service.claimForExecution(
+            started.run().runId(), WORKER, NOW.plusSeconds(30));
         assertEquals(RunStatus.RUNNING, running.status());
-        AgentRun completed = service.executeClaimed(running);
+        AgentRun completed = service.executeClaimed(running, WORKER);
         assertEquals(RunStatus.SUCCEEDED, completed.status());
         assertEquals("done", completed.reply());
     }
@@ -187,7 +189,8 @@ class RunServiceTest {
         assertEquals(RunStatus.CANCELLED, cancelled.status());
         assertEquals(RunStatus.CANCELLED, cancelledAgain.status());
         assertNotNull(cancelled.completedAt());
-        assertThrows(PlatformException.class, () -> service.claimForExecution(queued.runId()));
+        assertThrows(PlatformException.class,
+            () -> service.claimForExecution(queued.runId(), WORKER, NOW.plusSeconds(30)));
         assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_CANCELLED),
             service.events(ALICE, queued.runId()).stream().map(RunEvent::type).toList());
     }
@@ -200,10 +203,10 @@ class RunServiceTest {
             return Flux.just(new RuntimeOutput.TextDelta("no"));
         });
         AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
-        AgentRun running = service.claimForExecution(queued.runId());
+        AgentRun running = service.claimForExecution(queued.runId(), WORKER, NOW.plusSeconds(30));
         service.cancel(ALICE, queued.runId());
 
-        AgentRun result = service.executeClaimed(running);
+        AgentRun result = service.executeClaimed(running, WORKER);
 
         assertEquals(RunStatus.CANCELLED, result.status());
         assertFalse(invoked.get());
@@ -224,10 +227,51 @@ class RunServiceTest {
         assertEquals(RunEventTypes.MESSAGE_DELTA, tail.get(0).type());
     }
 
+    @Test
+    void onlyTheLeaseOwnerCanWriteAndRenew() {
+        AgentRun run = runStore.create(newRun("lease")).run();
+        runStore.markRunning(run.runId(), "worker-a", NOW.plusSeconds(1), NOW.plusSeconds(10));
+
+        assertFalse(runStore.renewLease(
+            run.runId(), "worker-b", NOW.plusSeconds(2), NOW.plusSeconds(20)));
+        assertTrue(runStore.renewLease(
+            run.runId(), "worker-a", NOW.plusSeconds(2), NOW.plusSeconds(20)));
+        PlatformException foreignWrite = assertThrows(PlatformException.class,
+            () -> runStore.appendMessageDelta(
+                run.runId(), "worker-b", "x", NOW.plusSeconds(3)));
+        assertEquals(PlatformException.Code.CONFLICT, foreignWrite.code());
+
+        runStore.appendMessageDelta(run.runId(), "worker-a", "x", NOW.plusSeconds(3));
+        runStore.succeed(run.runId(), "worker-a", "done", NOW.plusSeconds(15));
+        assertThrows(PlatformException.class,
+            () -> runStore.appendMessageDelta(
+                run.runId(), "worker-a", "late", NOW.plusSeconds(16)));
+    }
+
+    @Test
+    void expiredLeaseBlocksWritesAndReaperFailsRunWithoutRetrying() {
+        RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("never")));
+        AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
+        service.claimForExecution(queued.runId(), WORKER, NOW.plusSeconds(5));
+
+        assertThrows(PlatformException.class,
+            () -> runStore.appendMessageDelta(
+                queued.runId(), WORKER, "late", NOW.plusSeconds(6)));
+        assertEquals(1, runStore.failExpiredRuns(NOW.plusSeconds(6), 10));
+
+        AgentRun failed = runStore.findById(queued.runId()).orElseThrow();
+        assertEquals(RunStatus.FAILED, failed.status());
+        assertEquals(RunStore.LEASE_EXPIRED_ERROR, failed.error());
+        assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_STARTED,
+                RunEventTypes.RUN_FAILED),
+            runStore.events(queued.runId()).stream().map(RunEvent::type).toList());
+        assertEquals(0, runStore.failExpiredRuns(NOW.plusSeconds(7), 10));
+    }
+
     private AgentRun startAndRun(RunService service, Principal principal, String sessionId, String message) {
         AgentRun queued = service.start(principal, sessionId, message, null).run();
-        AgentRun running = service.claimForExecution(queued.runId());
-        return service.executeClaimed(running);
+        AgentRun running = service.claimForExecution(queued.runId(), WORKER, NOW.plusSeconds(30));
+        return service.executeClaimed(running, WORKER);
     }
 
     private AgentRun newRun(String input) {

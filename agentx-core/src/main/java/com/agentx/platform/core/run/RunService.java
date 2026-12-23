@@ -99,11 +99,19 @@ public final class RunService {
         return runs.findQueuedRunIds(Math.min(limit, 100));
     }
 
-    public AgentRun claimForExecution(String runId) {
-        return runs.markRunning(runId, clock.instant());
+    public AgentRun claimForExecution(String runId, String workerId, Instant leaseExpiresAt) {
+        return runs.markRunning(runId, workerId, clock.instant(), leaseExpiresAt);
     }
 
-    public AgentRun executeClaimed(AgentRun running) {
+    public boolean renewLease(String runId, String workerId, Instant leaseExpiresAt) {
+        return runs.renewLease(runId, workerId, clock.instant(), leaseExpiresAt);
+    }
+
+    public int failExpiredRuns(Instant now, int limit) {
+        return runs.failExpiredRuns(now, limit);
+    }
+
+    public AgentRun executeClaimed(AgentRun running, String workerId) {
         if (running.status() != RunStatus.RUNNING) {
             throw PlatformException.invalid("Only a running run can be executed");
         }
@@ -131,7 +139,8 @@ public final class RunService {
                         && delta.text() != null
                         && !delta.text().isEmpty()) {
                         try {
-                            runs.appendMessageDelta(running.runId(), delta.text(), clock.instant());
+                            runs.appendMessageDelta(
+                                running.runId(), workerId, delta.text(), clock.instant());
                         } catch (PlatformException e) {
                             if (e.code() == PlatformException.Code.CONFLICT && isCancelled(running.runId())) {
                                 throw new RunCancelledSignal();
@@ -149,17 +158,17 @@ public final class RunService {
         } catch (PersistenceFailure failure) {
             throw failure.cause;
         } catch (RuntimeException runtimeFailure) {
-            return failIfStillRunning(running, reply.toString(), "Agent runtime failed");
+            return failIfStillRunning(running, workerId, reply.toString(), "Agent runtime failed");
         }
 
         if (isCancelled(running.runId())) {
             return current(running);
         }
         if (reply.isEmpty()) {
-            return failIfStillRunning(running, null, "Agent runtime produced no reply");
+            return failIfStillRunning(running, workerId, null, "Agent runtime produced no reply");
         }
         try {
-            return runs.succeed(running.runId(), reply.toString(), clock.instant());
+            return runs.succeed(running.runId(), workerId, reply.toString(), clock.instant());
         } catch (PlatformException e) {
             if (e.code() == PlatformException.Code.CONFLICT) {
                 AgentRun current = current(running);
@@ -202,13 +211,18 @@ public final class RunService {
         return runs.cancel(runId, clock.instant());
     }
 
-    private AgentRun failIfStillRunning(AgentRun running, String partialReply, String error) {
+    private AgentRun failIfStillRunning(
+        AgentRun running,
+        String workerId,
+        String partialReply,
+        String error
+    ) {
         AgentRun current = current(running);
         if (current.status() == RunStatus.CANCELLED || current.status().isTerminal()) {
             return current;
         }
         try {
-            return runs.fail(running.runId(), partialReply, error, clock.instant());
+            return runs.fail(running.runId(), workerId, partialReply, error, clock.instant());
         } catch (PlatformException e) {
             if (e.code() == PlatformException.Code.CONFLICT) {
                 AgentRun afterConflict = current(running);

@@ -3,6 +3,7 @@ package com.agentx.platform.persistence.jdbc;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
+import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunEventTypes;
 import org.h2.jdbcx.JdbcDataSource;
@@ -27,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class JdbcPersistenceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
+    private static final String WORKER = "worker-jdbc-test";
 
     private JdbcSessionRepository sessions;
     private JdbcRunStore runs;
@@ -74,10 +77,10 @@ class JdbcPersistenceTest {
         AgentRun queued = newRun("run_durable", session, NOW);
 
         runs.create(queued);
-        runs.markRunning(queued.runId(), NOW.plusSeconds(1));
-        runs.appendMessageDelta(queued.runId(), "hel", NOW.plusSeconds(2));
-        runs.appendMessageDelta(queued.runId(), "lo", NOW.plusSeconds(3));
-        AgentRun completed = runs.succeed(queued.runId(), "hello", NOW.plusSeconds(4));
+        runs.markRunning(queued.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        runs.appendMessageDelta(queued.runId(), WORKER, "hel", NOW.plusSeconds(2));
+        runs.appendMessageDelta(queued.runId(), WORKER, "lo", NOW.plusSeconds(3));
+        AgentRun completed = runs.succeed(queued.runId(), WORKER, "hello", NOW.plusSeconds(4));
 
         assertEquals(RunStatus.SUCCEEDED, completed.status());
         assertEquals("hello", completed.reply());
@@ -98,11 +101,11 @@ class JdbcPersistenceTest {
     void invalidStateTransitionDoesNotAppendAnEvent() {
         AgentRun run = newRun("run_invalid", createSession("sess_invalid"), NOW);
         runs.create(run);
-        runs.markRunning(run.runId(), NOW.plusSeconds(1));
-        runs.succeed(run.runId(), "done", NOW.plusSeconds(2));
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        runs.succeed(run.runId(), WORKER, "done", NOW.plusSeconds(2));
 
         PlatformException error = assertThrows(PlatformException.class,
-            () -> runs.fail(run.runId(), null, "late", NOW.plusSeconds(3)));
+            () -> runs.fail(run.runId(), WORKER, null, "late", NOW.plusSeconds(3)));
 
         assertEquals(PlatformException.Code.CONFLICT, error.code());
         assertEquals(3, runs.events(run.runId()).size());
@@ -113,7 +116,7 @@ class JdbcPersistenceTest {
     void onlyOneConcurrentTerminalTransitionWins() throws Exception {
         AgentRun run = newRun("run_concurrent", createSession("sess_concurrent"), NOW);
         runs.create(run);
-        runs.markRunning(run.runId(), NOW.plusSeconds(1));
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
@@ -121,7 +124,7 @@ class JdbcPersistenceTest {
             ready.countDown();
             go.await(5, TimeUnit.SECONDS);
             try {
-                runs.succeed(run.runId(), "winner", NOW.plusSeconds(2));
+                runs.succeed(run.runId(), WORKER, "winner", NOW.plusSeconds(2));
                 return "success";
             } catch (PlatformException e) {
                 return e.code().name();
@@ -181,17 +184,65 @@ class JdbcPersistenceTest {
     void failedRunKeepsPartialReplyAndHasNoCompletedAtBeforeTermination() {
         AgentRun run = newRun("run_failed", createSession("sess_failed"), NOW);
         runs.create(run);
-        AgentRun running = runs.markRunning(run.runId(), NOW.plusSeconds(1));
+        AgentRun running = runs.markRunning(
+            run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
         assertNull(running.completedAt());
 
-        runs.appendMessageDelta(run.runId(), "partial", NOW.plusSeconds(2));
-        AgentRun failed = runs.fail(run.runId(), "partial", "provider unavailable", NOW.plusSeconds(3));
+        runs.appendMessageDelta(run.runId(), WORKER, "partial", NOW.plusSeconds(2));
+        AgentRun failed = runs.fail(
+            run.runId(), WORKER, "partial", "provider unavailable", NOW.plusSeconds(3));
 
         assertEquals(RunStatus.FAILED, failed.status());
         assertEquals("partial", failed.reply());
         assertEquals("provider unavailable", failed.error());
         assertEquals(4, runs.events(run.runId()).size());
         assertEquals(RunEventTypes.RUN_FAILED, runs.events(run.runId()).get(3).type());
+    }
+
+    @Test
+    void leaseOwnerAndExpiryGuardEveryWorkerWrite() {
+        AgentRun run = newRun("run_lease_guard", createSession("sess_lease_guard"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), "worker-a", NOW.plusSeconds(1), NOW.plusSeconds(10));
+
+        assertTrue(runs.renewLease(
+            run.runId(), "worker-a", NOW.plusSeconds(2), NOW.plusSeconds(20)));
+        assertFalse(runs.renewLease(
+            run.runId(), "worker-b", NOW.plusSeconds(3), NOW.plusSeconds(20)));
+        assertThrows(PlatformException.class,
+            () -> runs.appendMessageDelta(
+                run.runId(), "worker-b", "foreign", NOW.plusSeconds(3)));
+
+        runs.appendMessageDelta(run.runId(), "worker-a", "live", NOW.plusSeconds(15));
+        assertThrows(PlatformException.class,
+            () -> runs.appendMessageDelta(
+                run.runId(), "worker-a", "expired", NOW.plusSeconds(21)));
+
+        AgentRun completed = runs.succeed(
+            run.runId(), "worker-a", "done", NOW.plusSeconds(15));
+        assertEquals(RunStatus.SUCCEEDED, completed.status());
+        assertThrows(PlatformException.class,
+            () -> runs.succeed(run.runId(), "worker-a", "again", NOW.plusSeconds(16)));
+    }
+
+    @Test
+    void expiredLeaseIsFailedByReaperWithoutDuplicateEvent() {
+        AgentRun run = newRun("run_lease_reaped", createSession("sess_lease_reaped"), NOW);
+        runs.create(run);
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(5));
+
+        assertThrows(PlatformException.class,
+            () -> runs.appendMessageDelta(
+                run.runId(), WORKER, "late", NOW.plusSeconds(6)));
+        assertEquals(1, runs.failExpiredRuns(NOW.plusSeconds(6), 10));
+        assertEquals(0, runs.failExpiredRuns(NOW.plusSeconds(7), 10));
+
+        AgentRun failed = runs.findById(run.runId()).orElseThrow();
+        assertEquals(RunStatus.FAILED, failed.status());
+        assertEquals(RunStore.LEASE_EXPIRED_ERROR, failed.error());
+        assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_STARTED,
+                RunEventTypes.RUN_FAILED),
+            runs.events(run.runId()).stream().map(event -> event.type()).toList());
     }
 
     private AgentSession createSession(String sessionId) {

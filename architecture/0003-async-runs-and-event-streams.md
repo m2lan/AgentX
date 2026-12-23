@@ -4,6 +4,8 @@
 - 日期：2026-12-23
 - 前置：[ADR 0001](0001-foundation.md)、[ADR 0002](0002-persistence-and-run-state.md)
 
+> v0.4 补充：RUNNING 已增加 worker 租约、心跳与过期回收，见 [ADR 0004](0004-run-leases-and-recovery.md)。下文“仍未解决”保留为 v0.3 当时状态；当前失联 run 会失败而不会自动重跑。
+
 ## 背景
 
 v0.2 的 `POST /sessions/{id}/runs` 在 HTTP 线程内等待运行时完成。即使事件已经带序号，客户端也只能在请求返回后查询，模型或工具一旦较慢就会占住连接，也没有办法取消或安全重试。本轮把运行生命周期与交互连接分开。

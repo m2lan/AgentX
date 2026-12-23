@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS agentx_run (
     agent_id         VARCHAR(128) NOT NULL,
     input_text       TEXT         NOT NULL,
     status           VARCHAR(32)  NOT NULL,
+    lease_owner      VARCHAR(128),
+    lease_expires_at BIGINT,
+    attempts         INT          NOT NULL DEFAULT 0,
     reply            TEXT,
     error            TEXT,
     version          BIGINT NOT NULL DEFAULT 0,
@@ -38,6 +41,9 @@ CREATE INDEX IF NOT EXISTS idx_agentx_run_session
 
 CREATE INDEX IF NOT EXISTS idx_agentx_run_owner
     ON agentx_run (tenant_id, workspace_id, agent_id, external_user_id);
+
+CREATE INDEX IF NOT EXISTS idx_agentx_run_lease
+    ON agentx_run (status, lease_expires_at);
 
 CREATE TABLE IF NOT EXISTS agentx_run_event (
     run_id      VARCHAR(80) NOT NULL,

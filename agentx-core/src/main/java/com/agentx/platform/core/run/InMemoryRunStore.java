@@ -20,6 +20,8 @@ public final class InMemoryRunStore implements RunStore {
     private final Map<String, AgentRun> runs = new HashMap<>();
     private final Map<String, List<RunEvent>> events = new HashMap<>();
     private final Map<String, String> idempotencyRuns = new HashMap<>();
+    private final Map<String, String> leaseOwners = new HashMap<>();
+    private final Map<String, Instant> leaseExpirations = new HashMap<>();
 
     @Override
     public synchronized RunCreation create(AgentRun queuedRun, String idempotencyKey) {
@@ -44,40 +46,115 @@ public final class InMemoryRunStore implements RunStore {
     }
 
     @Override
-    public synchronized AgentRun markRunning(String runId, Instant startedAt) {
+    public synchronized AgentRun markRunning(
+        String runId,
+        String workerId,
+        Instant startedAt,
+        Instant leaseExpiresAt
+    ) {
+        if (workerId == null || workerId.isBlank() || !leaseExpiresAt.isAfter(startedAt)) {
+            throw PlatformException.invalid("A running run requires an owner and a future lease");
+        }
         AgentRun run = require(runId);
         ensureStatus(run, RunStatus.QUEUED, "Run can only start from queued");
         AgentRun running = run.withStatus(RunStatus.RUNNING, null, null, null);
         runs.put(runId, running);
+        leaseOwners.put(runId, workerId);
+        leaseExpirations.put(runId, leaseExpiresAt);
         appendEvent(runId, RunEventTypes.RUN_STARTED, startedAt, null, null);
         return running;
     }
 
     @Override
-    public synchronized void appendMessageDelta(String runId, String text, Instant occurredAt) {
+    public synchronized boolean renewLease(
+        String runId,
+        String workerId,
+        Instant now,
+        Instant newLeaseExpiresAt
+    ) {
+        AgentRun run = runs.get(runId);
+        if (run == null || run.status() != RunStatus.RUNNING
+            || !workerId.equals(leaseOwners.get(runId))
+            || leaseExpirations.get(runId) == null
+            || !leaseExpirations.get(runId).isAfter(now)) {
+            return false;
+        }
+        leaseExpirations.put(runId, newLeaseExpiresAt);
+        return true;
+    }
+
+    @Override
+    public synchronized void appendMessageDelta(
+        String runId,
+        String workerId,
+        String text,
+        Instant occurredAt
+    ) {
         AgentRun run = require(runId);
         ensureStatus(run, RunStatus.RUNNING, "Message deltas are only accepted while running");
+        requireLease(runId, workerId, occurredAt);
         appendEvent(runId, RunEventTypes.MESSAGE_DELTA, occurredAt, text, null);
     }
 
     @Override
-    public synchronized AgentRun succeed(String runId, String reply, Instant completedAt) {
+    public synchronized AgentRun succeed(
+        String runId,
+        String workerId,
+        String reply,
+        Instant completedAt
+    ) {
         AgentRun run = require(runId);
         ensureStatus(run, RunStatus.RUNNING, "Run can only succeed from running");
+        requireLease(runId, workerId, completedAt);
         AgentRun succeeded = run.withStatus(RunStatus.SUCCEEDED, reply, null, completedAt);
         runs.put(runId, succeeded);
+        clearLease(runId);
         appendEvent(runId, RunEventTypes.RUN_COMPLETED, completedAt, reply, null);
         return succeeded;
     }
 
     @Override
-    public synchronized AgentRun fail(String runId, String reply, String error, Instant completedAt) {
+    public synchronized AgentRun fail(
+        String runId,
+        String workerId,
+        String reply,
+        String error,
+        Instant completedAt
+    ) {
         AgentRun run = require(runId);
         ensureStatus(run, RunStatus.RUNNING, "Run can only fail from running");
+        requireLease(runId, workerId, completedAt);
         AgentRun failed = run.withStatus(RunStatus.FAILED, reply, error, completedAt);
         runs.put(runId, failed);
+        clearLease(runId);
         appendEvent(runId, RunEventTypes.RUN_FAILED, completedAt, null, error);
         return failed;
+    }
+
+    @Override
+    public synchronized int failExpiredRuns(Instant now, int limit) {
+        if (limit < 1) {
+            return 0;
+        }
+        List<AgentRun> expired = runs.values().stream()
+            .filter(run -> run.status() == RunStatus.RUNNING)
+            .filter(run -> {
+                Instant expiresAt = leaseExpirations.get(run.runId());
+                return expiresAt == null || !expiresAt.isAfter(now);
+            })
+            .sorted((left, right) -> left.createdAt().compareTo(right.createdAt()))
+            .limit(limit)
+            .toList();
+        int failedCount = 0;
+        for (AgentRun run : expired) {
+            AgentRun failed = run.withStatus(
+                RunStatus.FAILED, run.reply(), RunStore.LEASE_EXPIRED_ERROR, now);
+            runs.put(run.runId(), failed);
+            clearLease(run.runId());
+            appendEvent(run.runId(), RunEventTypes.RUN_FAILED, now, null, RunStore.LEASE_EXPIRED_ERROR);
+            failedCount++;
+        }
+        return failedCount;
     }
 
     @Override
@@ -91,6 +168,7 @@ public final class InMemoryRunStore implements RunStore {
         }
         AgentRun cancelled = run.withStatus(RunStatus.CANCELLED, run.reply(), null, cancelledAt);
         runs.put(runId, cancelled);
+        clearLease(runId);
         appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
         return cancelled;
     }
@@ -148,6 +226,20 @@ public final class InMemoryRunStore implements RunStore {
         if (run.status() != expected) {
             throw new PlatformException(PlatformException.Code.CONFLICT, message);
         }
+    }
+
+    private void requireLease(String runId, String workerId, Instant at) {
+        Instant expiresAt = leaseExpirations.get(runId);
+        if (!leaseOwners.getOrDefault(runId, "").equals(workerId)
+            || expiresAt == null
+            || !expiresAt.isAfter(at)) {
+            throw new PlatformException(PlatformException.Code.CONFLICT, "Run lease is missing, expired, or owned elsewhere");
+        }
+    }
+
+    private void clearLease(String runId) {
+        leaseOwners.remove(runId);
+        leaseExpirations.remove(runId);
     }
 
     private static String key(String sessionId, String idempotencyKey) {

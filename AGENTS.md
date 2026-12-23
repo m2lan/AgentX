@@ -21,6 +21,7 @@
 - 启动 run 只入队，后台 worker 通过 `claimForExecution`/`executeClaimed` 执行；不要在 Controller 或 SSE 线程中直接调用 runtime。
 - SSE 只消费公共 `RunEvent` 和持久化事件；不要发送框架内部事件。发送顺序是先读状态、再读事件，避免漏掉终态。
 - 本地默认数据库是 SQLite；H2 仅用于内存测试；生产目标是 PostgreSQL。不要恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
+- 所有 worker 的 delta/终态写入必须带 worker ID 和生效租约条件；不要为了“能写进去”绕过 lease fencing 或自动重跑过期 run。
 
 ## 验证
 

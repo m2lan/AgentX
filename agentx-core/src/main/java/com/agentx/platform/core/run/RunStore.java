@@ -15,6 +15,8 @@ import java.util.Optional;
  */
 public interface RunStore {
 
+    String LEASE_EXPIRED_ERROR = "Run lease expired before completion";
+
     /**
      * Creates the run and its queued event. If {@code idempotencyKey} is not null
      * and already exists for this session, returns the existing run with
@@ -26,13 +28,28 @@ public interface RunStore {
         return create(queuedRun, null);
     }
 
-    AgentRun markRunning(String runId, Instant startedAt);
+    AgentRun markRunning(String runId, String workerId, Instant startedAt, Instant leaseExpiresAt);
 
-    void appendMessageDelta(String runId, String text, Instant occurredAt);
+    boolean renewLease(
+        String runId,
+        String workerId,
+        Instant now,
+        Instant newLeaseExpiresAt
+    );
 
-    AgentRun succeed(String runId, String reply, Instant completedAt);
+    void appendMessageDelta(String runId, String workerId, String text, Instant occurredAt);
 
-    AgentRun fail(String runId, String reply, String error, Instant completedAt);
+    AgentRun succeed(String runId, String workerId, String reply, Instant completedAt);
+
+    AgentRun fail(String runId, String workerId, String reply, String error, Instant completedAt);
+
+    /**
+     * Fails RUNNING runs whose lease has expired. It never silently retries an
+     * agent turn that may already have performed side effects.
+     *
+     * @return number of runs transitioned to FAILED
+     */
+    int failExpiredRuns(Instant now, int limit);
 
     /**
      * Cancels a queued or running run. Cancelling an already cancelled run is

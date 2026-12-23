@@ -19,6 +19,8 @@
 
 会话、运行和事件由数据库保存；同一数据库重启服务后，原 token 在有效期内仍可读取所属资源。run 状态迁移和对应事件原子提交，事件 `sequence` 按 run 递增。`POST .../runs` 只负责入队，后台 worker 异步执行；事件通过 SSE 回放和订阅。实现细节见 [ADR 0002](0002-persistence-and-run-state.md) 和 [ADR 0003](0003-async-runs-and-event-streams.md)。
 
+worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致租约过期，run 会以 `status=failed`、`error="Run lease expired before completion"` 结束并产生 `run.failed`；平台不会自动重新执行，调用方必须创建新的 run。见 [ADR 0004](0004-run-leases-and-recovery.md)。
+
 ### POST /v1/embed-tokens
 
 请求：

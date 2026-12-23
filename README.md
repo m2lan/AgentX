@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.3（异步运行 + SSE + 取消 + 幂等提交）**。真实模型运行时、连接器和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.4（运行租约 + 心跳 + 崩溃回收）**。真实模型运行时、连接器和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -15,12 +15,13 @@
 - 发起运行只写入排队状态并返回；后台 worker 从数据库领取任务，支持多实例竞争领取、启动时恢复排队 run。
 - 事件可通过 SSE 实时订阅：支持 `after` / `Last-Event-ID` 历史回放，终态后自动结束；也保留普通 JSON 查询。
 - 同一会话内支持 `Idempotency-Key`，重复提交返回同一个 run；可取消排队或运行中的 run，取消是幂等的。
+- `RUNNING` run 带有 worker 租约和心跳；其他 worker 不能续租或写入；过期租约由回收逻辑转为 `FAILED` 并追加 `run.failed`。
 - 默认提供本地 SQLite 文件数据库；H2 仅用于内存测试；已接入 PostgreSQL 驱动和生产配置入口。
 - 宿主机后端使用管理员凭据换取短时 embed token；浏览器只持有短时代币，不接触长期管理员密钥。
 - 会话、运行和事件均校验归属；他人的资源返回 `404`，不泄露存在性。
 - 统一的 `agentx-core` 处理会话、运行状态、事件记录和运行时端口；HTTP 只是适配器。
 - 一个只用于打通链路的 `EchoAgentRuntime`，没有模拟流式输出、没有伪装成 LLM。
-- 37 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、数据库持久化和服务重启后的排队恢复。
+- 43 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化和服务重启后的排队恢复。
 
 ## 当前边界
 
@@ -29,7 +30,8 @@
 - **没有真实模型/Agent 运行时**：`agentx.runtime=echo` 只回显输入；没有调用模型，更没有 AgentScope 适配器。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
 - **没有版本化迁移**：当前是可重复执行的 `schema.sql` 初始化，不等于完整的数据库升级/回滚体系。
-- **运行恢复仍不完整**：排队中的 run 会在服务重启后被 worker 重新领取；因进程崩溃停在 `RUNNING` 的 run 还没有租约、心跳和自动恢复。取消在运行时会等到下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用。
+- **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
+- **取消仍不中断底层调用**：运行中的取消在租约/下一次输出写入时生效，不能强制中断一个长时间不产出的同步模型调用。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
 - **没有连接器**：尚未提供 OpenAPI、MCP 或定制连接器 SDK。
 - **没有嵌入 UI/SDK**：目前只有 HTTP API。
@@ -69,7 +71,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.3.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.4.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -134,7 +136,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次搭建在受限离线环境中通过本地 Maven 缓存完成了完整构建和测试，结果为 **37 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可，不需要特殊配置。
+本次搭建在受限离线环境中通过本地 Maven 缓存完成了完整构建和测试，结果为 **43 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可，不需要特殊配置。
 
 ## 设计起点
 
@@ -149,9 +151,9 @@ mvn -pl agentx-core -am test
 
 按价值与风险排序，而不是按技术热度：
 
-1. **运行恢复与吞吐**：RUNNING 租约/心跳与崩溃恢复、清理策略；批量/节流写入 delta，避免每个 token 一次事务。
-2. **补生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、审批存储、限流与配额；Redis 只做缓存或分发。
-3. **AgentScope 运行时适配器**：固定稳定版、只实现 `AgentRuntime` 端口，先跑对照评测，不暴露其内部事件类型。
+1. **AgentScope 运行时适配器**：固定稳定版、只实现 `AgentRuntime` 端口，先跑对照评测，不暴露其内部事件类型。
+2. **吞吐与真实运行时取消**：批量/节流写入 delta，避免每个 token 一次事务；接入可取消的 runtime 句柄。
+3. **补生产基础设施**：真实 PostgreSQL 验收、版本化数据库迁移、审批存储、限流与配额；Redis 只做缓存或分发。
 4. **连接器 SDK**：先接一个真实业务系统，再实现 OpenAPI 和 MCP 适配；工具能力须有权限、影响范围和确认策略。
 5. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。
 

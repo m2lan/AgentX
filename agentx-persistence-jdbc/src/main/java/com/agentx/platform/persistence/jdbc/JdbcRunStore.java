@@ -105,15 +105,25 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
-    public AgentRun markRunning(String runId, Instant startedAt) {
+    public AgentRun markRunning(
+        String runId,
+        String workerId,
+        Instant startedAt,
+        Instant leaseExpiresAt
+    ) {
+        if (workerId == null || workerId.isBlank() || !leaseExpiresAt.isAfter(startedAt)) {
+            throw PlatformException.invalid("A running run requires an owner and a future lease");
+        }
         return transactions.execute(status -> {
             int updated = jdbc.update(
                 """
                     UPDATE agentx_run
-                    SET status = ?, version = version + 1
+                    SET status = ?, lease_owner = ?, lease_expires_at = ?,
+                        attempts = attempts + 1, version = version + 1
                     WHERE run_id = ? AND status = ?
                     """,
-                RunStatus.RUNNING.name(), runId, RunStatus.QUEUED.name()
+                RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(leaseExpiresAt),
+                runId, RunStatus.QUEUED.name()
             );
             if (updated != 1) {
                 throw transitionLost(runId, "Run can only start from queued");
@@ -126,27 +136,60 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
-    public void appendMessageDelta(String runId, String text, Instant occurredAt) {
+    public boolean renewLease(
+        String runId,
+        String workerId,
+        Instant now,
+        Instant newLeaseExpiresAt
+    ) {
+        int updated = jdbc.update(
+            """
+                UPDATE agentx_run
+                SET lease_expires_at = ?, version = version + 1
+                WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                """,
+            JdbcValues.timestamp(newLeaseExpiresAt), runId, RunStatus.RUNNING.name(),
+            workerId, JdbcValues.timestamp(now)
+        );
+        return updated == 1;
+    }
+
+    @Override
+    public void appendMessageDelta(
+        String runId,
+        String workerId,
+        String text,
+        Instant occurredAt
+    ) {
         transactions.executeWithoutResult(status -> {
             int updated = jdbc.update(
-                "UPDATE agentx_run SET version = version + 1 WHERE run_id = ? AND status = ?",
-                runId, RunStatus.RUNNING.name()
+                """
+                    UPDATE agentx_run SET version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                    """,
+                runId, RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(occurredAt)
             );
             if (updated != 1) {
-                throw transitionLost(runId, "Message deltas are only accepted while running");
+                throw transitionLost(runId, "Message deltas require the live lease of the running worker");
             }
             appendEvent(runId, RunEventTypes.MESSAGE_DELTA, occurredAt, text, null);
         });
     }
 
     @Override
-    public AgentRun succeed(String runId, String reply, Instant completedAt) {
-        return terminalTransition(runId, RunStatus.SUCCEEDED, reply, null, completedAt);
+    public AgentRun succeed(String runId, String workerId, String reply, Instant completedAt) {
+        return terminalTransition(runId, workerId, RunStatus.SUCCEEDED, reply, null, completedAt);
     }
 
     @Override
-    public AgentRun fail(String runId, String reply, String error, Instant completedAt) {
-        return terminalTransition(runId, RunStatus.FAILED, reply, error, completedAt);
+    public AgentRun fail(
+        String runId,
+        String workerId,
+        String reply,
+        String error,
+        Instant completedAt
+    ) {
+        return terminalTransition(runId, workerId, RunStatus.FAILED, reply, error, completedAt);
     }
 
     @Override
@@ -155,7 +198,8 @@ public final class JdbcRunStore implements RunStore {
             int updated = jdbc.update(
                 """
                     UPDATE agentx_run
-                    SET status = ?, completed_at = ?, version = version + 1
+                    SET status = ?, completed_at = ?,
+                        lease_owner = NULL, lease_expires_at = NULL, version = version + 1
                     WHERE run_id = ? AND status IN (?, ?)
                     """,
                 RunStatus.CANCELLED.name(), JdbcValues.timestamp(cancelledAt), runId,
@@ -174,6 +218,52 @@ public final class JdbcRunStore implements RunStore {
             appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
             return run;
         });
+    }
+
+    @Override
+    public int failExpiredRuns(Instant now, int limit) {
+        if (limit < 1) {
+            return 0;
+        }
+        int boundedLimit = Math.min(limit, 100);
+        List<String> expiredRunIds = jdbc.query(
+            """
+                SELECT run_id
+                FROM agentx_run
+                WHERE status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+                ORDER BY lease_expires_at, run_id
+                LIMIT %d
+                """.formatted(boundedLimit),
+            (resultSet, rowNumber) -> resultSet.getString(1),
+            RunStatus.RUNNING.name(),
+            JdbcValues.timestamp(now)
+        );
+        int failedCount = 0;
+        for (String runId : expiredRunIds) {
+            Boolean changed = transactions.execute(status -> {
+                int updated = jdbc.update(
+                    """
+                        UPDATE agentx_run
+                        SET status = ?, error = ?, completed_at = ?,
+                            lease_owner = NULL, lease_expires_at = NULL, version = version + 1
+                        WHERE run_id = ? AND status = ?
+                          AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+                        """,
+                    RunStatus.FAILED.name(), RunStore.LEASE_EXPIRED_ERROR,
+                    JdbcValues.timestamp(now), runId, RunStatus.RUNNING.name(),
+                    JdbcValues.timestamp(now)
+                );
+                if (updated != 1) {
+                    return false;
+                }
+                appendEvent(runId, RunEventTypes.RUN_FAILED, now, null, RunStore.LEASE_EXPIRED_ERROR);
+                return true;
+            });
+            if (Boolean.TRUE.equals(changed)) {
+                failedCount++;
+            }
+        }
+        return failedCount;
     }
 
     @Override
@@ -233,6 +323,7 @@ public final class JdbcRunStore implements RunStore {
 
     private AgentRun terminalTransition(
         String runId,
+        String workerId,
         RunStatus target,
         String reply,
         String error,
@@ -242,14 +333,15 @@ public final class JdbcRunStore implements RunStore {
             int updated = jdbc.update(
                 """
                     UPDATE agentx_run
-                    SET status = ?, reply = ?, error = ?, completed_at = ?, version = version + 1
-                    WHERE run_id = ? AND status = ?
+                    SET status = ?, reply = ?, error = ?, completed_at = ?,
+                        lease_owner = NULL, lease_expires_at = NULL, version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
                     """,
                 target.name(), reply, error, JdbcValues.timestamp(completedAt),
-                runId, RunStatus.RUNNING.name()
+                runId, RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(completedAt)
             );
             if (updated != 1) {
-                throw transitionLost(runId, "Run can only finish from running");
+                throw transitionLost(runId, "Run can only finish from a live, owned lease");
             }
             AgentRun run = findById(runId)
                 .orElseThrow(() -> PlatformException.notFound("Run not found"));

@@ -21,6 +21,7 @@ agentx:
     enabled: ${AGENTX_WORKER_ENABLED:true}
     concurrency: ${AGENTX_WORKER_CONCURRENCY:4}
     poll-interval-ms: ${AGENTX_WORKER_POLL_INTERVAL_MS:200}
+    lease-ttl-ms: ${AGENTX_WORKER_LEASE_TTL_MS:30000}
   stream:
     poll-interval-ms: ${AGENTX_STREAM_POLL_INTERVAL_MS:100}
   security:

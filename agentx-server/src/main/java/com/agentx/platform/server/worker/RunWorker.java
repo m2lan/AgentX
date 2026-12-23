@@ -13,6 +13,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -20,14 +23,17 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.time.Clock;
+import java.time.Instant;
 
 /**
  * Database-backed run dispatcher for a single deployment replica.
  *
- * <p>Workers reclaim queued runs on startup. A run left RUNNING by a crashed
- * process is not automatically retried yet; lease-based recovery is a later
- * step. Claiming is still safe with multiple replicas because the queued to
- * running update is atomic.</p>
+ * <p>Workers reclaim queued runs on startup, renew leases for active runs and
+ * fail RUNNING runs whose lease expired. They deliberately do not retry an
+ * expired run because an agent turn may already have performed side effects.
+ * Claiming is safe with multiple replicas because the queued to running update
+ * is atomic.</p>
  */
 @Component
 @ConditionalOnProperty(prefix = "agentx.worker", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -37,16 +43,22 @@ public class RunWorker {
 
     private final RunService runs;
     private final long pollIntervalMs;
+    private final long leaseTtlMs;
+    private final String workerId;
     private final Semaphore permits;
     private final ScheduledExecutorService dispatcher;
     private final ExecutorService executors;
+    private final Set<String> active = ConcurrentHashMap.newKeySet();
+    private final Clock clock;
 
     private volatile ScheduledFuture<?> polling;
 
     public RunWorker(
         RunService runs,
+        Clock clock,
         @Value("${agentx.worker.concurrency:4}") int concurrency,
-        @Value("${agentx.worker.poll-interval-ms:200}") long pollIntervalMs
+        @Value("${agentx.worker.poll-interval-ms:200}") long pollIntervalMs,
+        @Value("${agentx.worker.lease-ttl-ms:30000}") long leaseTtlMs
     ) {
         if (concurrency < 1 || concurrency > 64) {
             throw new IllegalArgumentException("agentx.worker.concurrency must be between 1 and 64");
@@ -54,8 +66,14 @@ public class RunWorker {
         if (pollIntervalMs < 10) {
             throw new IllegalArgumentException("agentx.worker.poll-interval-ms must be at least 10");
         }
+        if (leaseTtlMs < pollIntervalMs * 3) {
+            throw new IllegalArgumentException("agentx.worker.lease-ttl-ms must be at least three poll intervals");
+        }
         this.runs = runs;
+        this.clock = clock;
         this.pollIntervalMs = pollIntervalMs;
+        this.leaseTtlMs = leaseTtlMs;
+        this.workerId = "worker-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         this.permits = new Semaphore(concurrency);
         AtomicInteger sequence = new AtomicInteger();
         this.dispatcher = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -104,6 +122,12 @@ public class RunWorker {
     }
 
     private void poll() {
+        int reaped = runs.failExpiredRuns(clock.instant(), 100);
+        if (reaped > 0) {
+            log.warn("Worker {} failed {} run(s) with expired leases", workerId, reaped);
+        }
+        renewActiveLeases();
+
         int available = permits.availablePermits();
         if (available < 1) {
             return;
@@ -114,7 +138,9 @@ public class RunWorker {
                 return;
             }
             try {
-                AgentRun claimed = runs.claimForExecution(runId);
+                AgentRun claimed = runs.claimForExecution(
+                    runId, workerId, clock.instant().plusMillis(leaseTtlMs));
+                active.add(runId);
                 executors.submit(() -> execute(claimed));
             } catch (PlatformException e) {
                 permits.release();
@@ -123,6 +149,7 @@ public class RunWorker {
                 }
             } catch (RuntimeException e) {
                 permits.release();
+                active.remove(runId);
                 log.error("Could not submit claimed run {}", runId, e);
             }
         }
@@ -130,11 +157,27 @@ public class RunWorker {
 
     private void execute(AgentRun run) {
         try {
-            runs.executeClaimed(run);
+            runs.executeClaimed(run, workerId);
         } catch (RuntimeException e) {
             log.error("Run {} failed outside the agent runtime; it remains in its current state", run.runId(), e);
         } finally {
+            active.remove(run.runId());
             permits.release();
+        }
+    }
+
+    private void renewActiveLeases() {
+        for (String runId : List.copyOf(active)) {
+            try {
+                boolean renewed = runs.renewLease(
+                    runId, workerId, clock.instant().plusMillis(leaseTtlMs));
+                if (!renewed) {
+                    active.remove(runId);
+                    log.warn("Worker {} lost the lease for run {}", workerId, runId);
+                }
+            } catch (RuntimeException e) {
+                log.warn("Worker {} could not renew the lease for run {}", workerId, runId, e);
+            }
         }
     }
 }
