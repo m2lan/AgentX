@@ -1,0 +1,159 @@
+package com.agentx.platform.core.approval;
+
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.run.RunStatus;
+import com.agentx.platform.core.run.RunStore;
+import com.agentx.platform.core.tool.ToolInvocation;
+import com.agentx.platform.core.tool.ToolInvocationContext;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Coordinates durable write-tool approvals inside a run.
+ *
+ * <p>This first version blocks the calling tool-invocation thread while it
+ * polls the approval row. Workers therefore hold a concurrency slot while a
+ * human decides. The approval wait is bounded by its own TTL and by the run's
+ * runtime timeout.</p>
+ */
+public final class ToolApprovalService implements ToolApprovalGate {
+
+    private final RunStore runs;
+    private final ToolApprovalStore approvals;
+    private final Clock clock;
+    private final Duration ttl;
+    private final Duration pollInterval;
+
+    public ToolApprovalService(
+        RunStore runs,
+        ToolApprovalStore approvals,
+        Clock clock,
+        Duration ttl,
+        Duration pollInterval
+    ) {
+        this.runs = Objects.requireNonNull(runs, "runs");
+        this.approvals = Objects.requireNonNull(approvals, "approvals");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalArgumentException("Approval TTL must be positive");
+        }
+        if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
+            throw new IllegalArgumentException("Approval poll interval must be positive");
+        }
+        this.ttl = ttl;
+        this.pollInterval = pollInterval;
+    }
+
+    @Override
+    public ToolApproval requestApproval(ToolInvocation invocation) {
+        ToolInvocationContext context = Objects.requireNonNull(
+            invocation.context(), "tool invocation context");
+        Instant now = clock.instant();
+        String approvalId = "apr_" + UUID.randomUUID().toString().replace("-", "");
+        ToolApproval pending = new ToolApproval(
+            approvalId,
+            context.runId(),
+            invocation.callId() == null || invocation.callId().isBlank()
+                ? "unknown-call" : invocation.callId(),
+            invocation.toolName(),
+            invocation.arguments(),
+            ToolApprovalStatus.PENDING,
+            now,
+            null,
+            null,
+            null,
+            null
+        );
+        approvals.createPending(pending, now);
+        Instant deadline = now.plus(ttl);
+        while (true) {
+            ToolApproval current = approvals.findById(approvalId)
+                .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+            if (current.status() != ToolApprovalStatus.PENDING) {
+                return current;
+            }
+            Instant checkTime = clock.instant();
+            AgentRun run = runs.findById(context.runId()).orElse(null);
+            if (run == null || run.status() != RunStatus.RUNNING) {
+                return approvals.cancel(approvalId, checkTime);
+            }
+            if (!checkTime.isBefore(deadline)) {
+                return approvals.expire(approvalId, checkTime);
+            }
+            try {
+                Thread.sleep(Math.max(1, pollInterval.toMillis()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return approvals.cancel(approvalId, clock.instant());
+            }
+        }
+    }
+
+    @Override
+    public void complete(String approvalId, boolean success) {
+        approvals.complete(approvalId, success, clock.instant());
+    }
+
+    /**
+     * Lists approvals for a run after normalizing PENDING rows to CANCELLED
+     * when the run is no longer RUNNING.
+     */
+    public List<ToolApproval> list(String runId) {
+        AgentRun run = runs.findById(runId)
+            .orElseThrow(() -> PlatformException.notFound("Run not found"));
+        if (run.status() != RunStatus.RUNNING) {
+            Instant now = clock.instant();
+            for (ToolApproval approval : approvals.findByRun(runId)) {
+                if (approval.status() == ToolApprovalStatus.PENDING) {
+                    approvals.cancel(approval.approvalId(), now);
+                }
+            }
+        }
+        return approvals.findByRun(runId);
+    }
+
+    /**
+     * Approves or rejects a pending approval. Repeated identical decisions are
+     * idempotent; opposite or late decisions are conflicts.
+     */
+    public ToolApproval decide(
+        String runId,
+        String approvalId,
+        boolean approve,
+        String decidedBy
+    ) {
+        ToolApproval approval = approvals.findById(approvalId)
+            .filter(found -> found.runId().equals(runId))
+            .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+        AgentRun run = runs.findById(runId)
+            .orElseThrow(() -> PlatformException.notFound("Run not found"));
+        Instant now = clock.instant();
+        if (run.status() != RunStatus.RUNNING) {
+            approvals.cancel(approvalId, now);
+            throw conflict("Run is no longer running; approval cannot be decided");
+        }
+        ToolApprovalStatus target = approve
+            ? ToolApprovalStatus.APPROVED
+            : ToolApprovalStatus.REJECTED;
+        ToolApproval updated = approvals.decide(approvalId, target, decidedBy, now);
+        if (updated.status() == target) {
+            return updated;
+        }
+        if (updated.status() == ToolApprovalStatus.PENDING) {
+            // The database saw the run no longer RUNNING/live after the service check.
+            approvals.cancel(approvalId, now);
+            throw conflict("Run is no longer running; approval cannot be decided");
+        }
+        throw conflict("Approval is already " + updated.status().name().toLowerCase());
+    }
+
+    private static PlatformException conflict(String message) {
+        return new PlatformException(PlatformException.Code.CONFLICT, message);
+    }
+}

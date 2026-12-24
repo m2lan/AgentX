@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunCreation;
 import com.agentx.platform.core.run.RunStatus;
@@ -283,6 +284,7 @@ public final class JdbcRunStore implements RunStore {
             }
             AgentRun run = findById(runId)
                 .orElseThrow(() -> PlatformException.notFound("Run not found"));
+            cancelPendingApprovals(runId, cancelledAt);
             appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
             return run;
         });
@@ -324,6 +326,7 @@ public final class JdbcRunStore implements RunStore {
                 if (updated != 1) {
                     return false;
                 }
+                cancelPendingApprovals(runId, now);
                 appendEvent(runId, RunEventTypes.RUN_FAILED, now, null, RunStore.LEASE_EXPIRED_ERROR);
                 return true;
             });
@@ -440,6 +443,7 @@ public final class JdbcRunStore implements RunStore {
             }
             AgentRun run = findById(runId)
                 .orElseThrow(() -> PlatformException.notFound("Run not found"));
+            cancelPendingApprovals(runId, completedAt);
             String eventType = target == RunStatus.SUCCEEDED
                 ? RunEventTypes.RUN_COMPLETED
                 : RunEventTypes.RUN_FAILED;
@@ -447,6 +451,18 @@ public final class JdbcRunStore implements RunStore {
                 target == RunStatus.SUCCEEDED ? reply : null, error);
             return run;
         });
+    }
+
+    private void cancelPendingApprovals(String runId, Instant at) {
+        jdbc.update(
+            """
+                UPDATE agentx_tool_approval
+                SET status = ?, decided_at = ?
+                WHERE run_id = ? AND status = ?
+                """,
+            ToolApprovalStatus.CANCELLED.name(), JdbcValues.timestamp(at), runId,
+            ToolApprovalStatus.PENDING.name()
+        );
     }
 
     private PlatformException transitionLost(String runId, String message) {

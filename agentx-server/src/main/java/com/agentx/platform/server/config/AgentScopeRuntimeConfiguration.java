@@ -1,7 +1,9 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.approval.ToolApprovalGate;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.WriteToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import io.agentscope.core.model.Model;
 import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
@@ -23,6 +25,8 @@ public class AgentScopeRuntimeConfiguration {
     @Bean
     AgentRuntime agentScopeAgentRuntime(
         List<ReadOnlyToolProvider> toolProviders,
+        List<WriteToolProvider> writeToolProviders,
+        ToolApprovalGate approvalGate,
         @Value("${agentx.agentscope.api-key:}") String apiKey,
         @Value("${agentx.agentscope.model:qwen-plus}") String modelName,
         @Value("${agentx.agentscope.base-url:}") String baseUrl,
@@ -32,6 +36,8 @@ public class AgentScopeRuntimeConfiguration {
     ) {
         return createRuntime(
             combineTools(toolProviders),
+            combineWriteTools(writeToolProviders),
+            approvalGate,
             apiKey, modelName, baseUrl, systemPrompt, maxIters, maxRetries);
     }
 
@@ -47,8 +53,36 @@ public class AgentScopeRuntimeConfiguration {
             .toList();
     }
 
+    static WriteToolProvider combineWriteTools(List<WriteToolProvider> providers) {
+        if (providers == null || providers.isEmpty()) {
+            return WriteToolProvider.none();
+        }
+        if (providers.size() == 1) {
+            return providers.get(0);
+        }
+        return request -> providers.stream()
+            .flatMap(provider -> provider.toolsFor(request).stream())
+            .toList();
+    }
+
     AgentRuntime createRuntime(
         ReadOnlyToolProvider tools,
+        String apiKey,
+        String modelName,
+        String baseUrl,
+        String systemPrompt,
+        int maxIters,
+        int maxRetries
+    ) {
+        return createRuntime(
+            tools, WriteToolProvider.none(), ToolApprovalGate.denyAll(),
+            apiKey, modelName, baseUrl, systemPrompt, maxIters, maxRetries);
+    }
+
+    AgentRuntime createRuntime(
+        ReadOnlyToolProvider tools,
+        WriteToolProvider writeTools,
+        ToolApprovalGate approvalGate,
         String apiKey,
         String modelName,
         String baseUrl,
@@ -68,6 +102,7 @@ public class AgentScopeRuntimeConfiguration {
             builder.baseUrl(baseUrl);
         }
         Model model = builder.build();
-        return new AgentScopeRuntime(model, systemPrompt, maxIters, maxRetries, tools);
+        return new AgentScopeRuntime(
+            model, systemPrompt, maxIters, maxRetries, tools, writeTools, approvalGate);
     }
 }

@@ -4,6 +4,8 @@
 - 日期：2026-12-23
 - 前置：[ADR 0001](0001-foundation.md)、[ADR 0002](0002-persistence-and-run-state.md)
 
+> v0.11 补充：新增 V4 写工具审批表，当前 schema 版本为 4；见 [ADR 0011](0011-write-tool-approvals.md)。下文关于版本 3/迁移清单的描述保留为 v0.10 时点。
+
 ## 背景
 
 v0.2 到 v0.9 使用一份可重复执行的 `agentx-schema.sql` 初始化结构。`CREATE TABLE IF NOT EXISTS` 无法给已有表补列；从 v0.4 的租约列、v0.6 的 `data_json` 开始，旧本地数据库启动就会失败，之前只能提示用户重建数据库。生产 PostgreSQL 不能接受这种升级方式。

@@ -25,7 +25,7 @@
 - 本地默认数据库是 SQLite；H2 仅用于内存测试；生产目标是 PostgreSQL。不要恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
 - 所有 worker 的 delta/终态写入必须带 worker ID 和生效租约条件；不要为了“能写进去”绕过 lease fencing 或自动重跑过期 run。
 - AgentScope 适配只把文本增量和工具生命周期映射为平台事件；不要把 ThinkingBlock、原始 ToolUseBlock/参数、工具结果或 AgentScope 异常对象直接发送到公共 API。不要私自给 Agent 注册会修改业务数据的工具。
-- 工具只能经 `ReadOnlyToolProvider` 在认证后的 run 范围内授权；provider 按主体过滤，工具自身还必须校验资源归属。不要提供“所有工具对所有请求可见”的默认路径。
+- 工具只能经 `ReadOnlyToolProvider` / `WriteToolProvider` 在认证后的 run 范围内授权；provider 按主体过滤，工具自身还必须校验资源归属。不要提供“所有工具对所有请求可见”的默认路径。
 - `ReadOnlyTool` 不得修改业务状态。不要绕过工具端口直接挂 AgentScope 工具；工具参数、原始结果和异常不得写入公共事件、日志或错误文案，公开工具事件只含 `toolCallId`/`toolName` 和稳定状态。
 - 新增工具事件必须经过 `RunService` 与 `RunStore` 的租约 fencing 和事务写入，不得从 AgentScope 回调线程直接写数据库。
 - HTTP 连接器每个工具必须显式声明 `allowed-tenants`；不要恢复全局工具可见性、跟随重定向、把上游错误正文回传模型，或在日志/异常中输出 header、URL query、参数或响应。
@@ -33,6 +33,8 @@
 - 会话历史只从同一 session、当前 run 创建前已成功的 run 取用户输入和最终回复，必须经过 `ConversationHistoryPolicy` 的 run/字符预算；不要把 AgentScope Agent 实例或状态跨 run 复用，也不要把失败/取消/并发后续 run 或工具原始结果混进历史。
 - 模型用量只记录 provider 报告的数值和调用标识，不得把 prompt、回复、工具参数/结果或原始 SDK 对象写进 `model.usage`。预算在每次用量事件写入后累计；超限用固定 `"Run token budget exceeded"` 错误失败并保留已记录事件，但不要把它当调用前预估或用户授权。
 - 数据库结构变更只能追加 `db/migration/V<n>__*.sql` 并在 `JdbcSchemaMigrator` 登记，绝不修改/重排已发布迁移；新迁移同时验证全新库与最近旧 schema 的升级。不要再恢复 `schema.sql` 或 `spring.sql.init` 并行建表，不要绕过迁移锁改 schema 版本。
+- 写工具只能经 `WriteToolProvider` 进入 run，任何执行前都必须通过 `ToolApprovalGate` 返回 APPROVED；拒绝/过期/取消/审批不可用都不得调用写工具。不要把审批参数或批准细节写进公共事件；审批查询只对 run owner。
+- 不要把审批通过当成写操作幂等或补偿；宿主工具仍须实现副作用幂等。取消/租约过期只取消 PENDING，任何已 APPROVED/已开始的写入都按可能发生处理，不可自动重试。
 
 ## 验证
 

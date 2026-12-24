@@ -1,0 +1,189 @@
+package com.agentx.platform.persistence.jdbc;
+
+import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.run.RunStatus;
+import com.agentx.platform.core.session.AgentSession;
+import com.agentx.platform.core.tool.ToolInvocation;
+import com.agentx.platform.core.tool.ToolInvocationContext;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ToolApprovalServiceTest {
+
+    private JdbcRunStore runs;
+    private JdbcToolApprovalStore approvals;
+    private JdbcSessionRepository sessions;
+    private JsonMapper json;
+    private ToolApprovalService service;
+    private ExecutorService executor;
+
+    @BeforeEach
+    void setUp() {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:approval_" + UUID.randomUUID().toString().replace("-", "")
+            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        dataSource.setUser("sa");
+        dataSource.setPassword("");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transactions =
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        json = JsonMapper.builder().build();
+        new JdbcSchemaMigrator(dataSource, jdbc, transactions, Clock.systemUTC()).migrate();
+        runs = new JdbcRunStore(jdbc, transactions, json);
+        sessions = new JdbcSessionRepository(jdbc, json);
+        approvals = new JdbcToolApprovalStore(jdbc, json);
+        service = new ToolApprovalService(
+            runs, approvals, Clock.systemUTC(), Duration.ofSeconds(5), Duration.ofMillis(20));
+        executor = Executors.newSingleThreadExecutor();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (executor != null) {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void approvalBlocksTheWriteUntilTheOwnerApprovesAndCompletionIsRecorded() throws Exception {
+        CreatedRun created = runningRun();
+
+        Future<ToolApproval> waiting = executor.submit(
+            () -> service.requestApproval(created.invocation()));
+        ToolApproval pending = awaitPending(created.run().runId());
+        assertEquals(ToolApprovalStatus.PENDING, pending.status());
+        assertEquals(Map.of("orderId", "o-1", "amount", 42), pending.arguments());
+
+        ToolApproval approved = service.decide(
+            created.run().runId(), pending.approvalId(), true, "alice");
+
+        assertEquals(ToolApprovalStatus.APPROVED, approved.status());
+        assertEquals("alice", approved.decidedBy());
+        ToolApproval resumed = waiting.get(2, TimeUnit.SECONDS);
+        assertEquals(ToolApprovalStatus.APPROVED, resumed.status());
+
+        service.complete(pending.approvalId(), true);
+        ToolApproval completed = service.list(created.run().runId()).get(0);
+        assertEquals(ToolApprovalStatus.EXECUTED, completed.status());
+        assertNotNull(completed.completedAt());
+    }
+
+    @Test
+    void rejectionIsFinalAndIdempotentButOppositeDecisionIsAConflict() throws Exception {
+        CreatedRun created = runningRun();
+        Future<ToolApproval> waiting = executor.submit(
+            () -> service.requestApproval(created.invocation()));
+        ToolApproval pending = awaitPending(created.run().runId());
+
+        ToolApproval rejected = service.decide(
+            created.run().runId(), pending.approvalId(), false, "alice");
+        ToolApproval repeated = service.decide(
+            created.run().runId(), pending.approvalId(), false, "alice");
+
+        assertEquals(ToolApprovalStatus.REJECTED, rejected.status());
+        assertEquals(rejected, repeated);
+        assertEquals(ToolApprovalStatus.REJECTED, waiting.get(2, TimeUnit.SECONDS).status());
+        PlatformException opposite = assertThrows(PlatformException.class,
+            () -> service.decide(created.run().runId(), pending.approvalId(), true, "alice"));
+        assertEquals(PlatformException.Code.CONFLICT, opposite.code());
+    }
+
+    @Test
+    void expiryAndRunCancellationReleaseTheWaitingWorkerWithoutApproval() throws Exception {
+        CreatedRun expiredRun = runningRun();
+        ToolApprovalService shortWait = new ToolApprovalService(
+            runs, approvals, Clock.systemUTC(), Duration.ofMillis(60), Duration.ofMillis(10));
+        ToolApproval expired = shortWait.requestApproval(expiredRun.invocation());
+
+        assertEquals(ToolApprovalStatus.EXPIRED, expired.status());
+
+        CreatedRun cancelledRun = runningRun();
+        Future<ToolApproval> waiting = executor.submit(
+            () -> service.requestApproval(cancelledRun.invocation()));
+        ToolApproval pending = awaitPending(cancelledRun.run().runId());
+        runs.cancel(cancelledRun.run().runId(), Instant.now());
+
+        ToolApproval cancelled = waiting.get(2, TimeUnit.SECONDS);
+        assertEquals(ToolApprovalStatus.CANCELLED, cancelled.status());
+        PlatformException lateDecision = assertThrows(PlatformException.class,
+            () -> service.decide(
+                cancelledRun.run().runId(), pending.approvalId(), true, "alice"));
+        assertEquals(PlatformException.Code.CONFLICT, lateDecision.code());
+    }
+
+    @Test
+    void noApprovalIsCreatedAfterTheRunIsCancelled() {
+        CreatedRun created = runningRun();
+        runs.cancel(created.run().runId(), Instant.now());
+
+        PlatformException error = assertThrows(
+            PlatformException.class, () -> service.requestApproval(created.invocation()));
+
+        assertEquals(PlatformException.Code.CONFLICT, error.code());
+        assertTrue(service.list(created.run().runId()).isEmpty());
+    }
+
+    private ToolApproval awaitPending(String runId) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (System.nanoTime() < deadline) {
+            for (ToolApproval approval : service.list(runId)) {
+                if (approval.status() == ToolApprovalStatus.PENDING) {
+                    return approval;
+                }
+            }
+            Thread.sleep(5);
+        }
+        throw new AssertionError("approval request did not become pending");
+    }
+
+    private CreatedRun runningRun() {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        Instant now = Clock.systemUTC().instant();
+        String sessionId = "sess_" + suffix;
+        sessions.create(new AgentSession(
+            sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
+            "approval", Map.of(), now, now));
+        AgentRun queued = new AgentRun(
+            "run_" + suffix, sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
+            "create refund", RunStatus.QUEUED, null, null, now, null);
+        runs.create(queued, null);
+        AgentRun running = runs.markRunning(
+            queued.runId(), "approval-worker", now, now.plusSeconds(60));
+        ToolInvocation invocation = new ToolInvocation(
+            "call_" + suffix,
+            "create_refund",
+            Map.of("orderId", "o-1", "amount", 42),
+            new ToolInvocationContext(
+                running.runId(), sessionId, "tenant-a", "workspace-1", "alice", "agent-1")
+        );
+        return new CreatedRun(running, invocation);
+    }
+
+    private record CreatedRun(AgentRun run, ToolInvocation invocation) {
+    }
+}

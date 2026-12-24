@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.10（版本化数据库迁移）**。OpenAPI/MCP、写工具/审批和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.11（写工具审批与人工确认）**。OpenAPI/MCP、内置写连接器和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -28,7 +28,9 @@
 - 同一会话的后续 run 会拿到之前成功 run 的用户输入和助手最终回复；历史按完成时间和字符预算截取，默认最多 10 轮 / 32,000 字符，失败、取消、并发中创建的更晚 run 不进入历史。
 - AgentScope 每次模型调用后的 provider 报告 token 用量会成为 `model.usage` 事件（输入、输出、缓存、推理、总 token 和耗时字段）。可选的每 run 总 token 预算超限时，run 以固定错误失败并停止后续输出。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V3，已有 v0.3–v0.9 的 SQLite/H2/JDBC 数据库按列特征接管版本并原地补齐 lease、attempts、data_json 等变更，重复启动不会重复执行。
-- 87 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器、会话历史和 token 预算。
+- 写工具通过独立的 `WriteToolProvider` 授权，任何写调用都必须先由平台创建持久化审批，只有审批通过后才执行；同一 token 主体可通过审批 API 查看参数并批准/拒绝，拒绝、过期、取消或租约失效都不会执行写工具。
+- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V4，已有 v0.3–v0.10 的 SQLite/H2/JDBC 数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批等变更，重复启动不会重复执行。
+- 96 个测试覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 连接器、会话历史、token 预算和写工具审批。
 
 ## 当前边界
 
@@ -37,9 +39,11 @@
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
 - **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。没有价格表、账单、按用户/租户的配额或成本告警；run 预算只在该次调用的用量事件写入后才检查，不能阻止已经发生的模型费用。
-- **只有只读工具，且默认没有任何工具**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` 缺失时工具集为空。不能做 POST/PUT/PATCH/DELETE，也没有写工具、审批/确认、副作用幂等策略。
+- **默认没有任何工具，写工具必须显式提供**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` / `WriteToolProvider` 缺失时工具集为空。内置 HTTP 连接器仍只有 GET；没有写连接器（POST/PUT/PATCH/DELETE）和写工具实现。
 - **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
-- **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` 是接口约定，不是强制沙箱；不要在其中实现写操作。
+- **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
+- **写审批是同一用户确认，不是四眼审批**：使用的是 run 所属用户的 embed token；没有独立审批人角色、权限等级、双人复核、批量审批、审批通知/SSE 事件、条件批准或签名。审批期间 worker 线程会阻塞等待，占用并发槽位。
+- **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
 - **数据库实测范围**：本地 SQLite 与测试用 H2 已验证；PostgreSQL 驱动和同一份可移植 DDL 已接入，但还没有对真实 PostgreSQL 实例做验收。
 - **迁移没有回滚或校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；没有 down migration、脚本 checksum、备份/恢复演练或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
@@ -85,7 +89,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.10.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.11.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -102,12 +106,13 @@ $env:AGENTX_DB_PASSWORD = "<db-password>"
 
 ### 数据库迁移
 
-平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **3**：
+平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **4**：
 
-- 全新库：版本从 0 依次应用 V1 → V2 → V3。
-- v0.3 库：识别为 schema 1，追加 V2 leases/attempts 和 V3 event data_json。
-- v0.4/v0.5 库：识别为 schema 2，只追加 V3。
-- v0.6–v0.9 库：结构已是 schema 3，只补写版本记录。
+- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4。
+- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json 和 V4 approvals。
+- v0.4/v0.5 库：识别为 schema 2，追加 V3 和 V4。
+- v0.6–v0.9 库：识别为 schema 3，追加 V4。
+- v0.10 库：结构已是 schema 4，只补写版本记录。
 
 迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。迁移只向前，发布前仍应备份；不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md)。
 
@@ -125,6 +130,9 @@ $env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
 $env:AGENTX_HISTORY_MAX_RUNS = "10"
 $env:AGENTX_HISTORY_MAX_CHARS = "32000"
 $env:AGENTX_RUN_MAX_TOTAL_TOKENS = "0"
+$env:AGENTX_RUN_TIMEOUT_MS = "300000"
+$env:AGENTX_APPROVAL_TTL_MS = "120000"
+$env:AGENTX_APPROVAL_POLL_INTERVAL_MS = "100"
 ```
 
 `DASHSCOPE_API_KEY` 缺失时服务会启动失败，而不是退回 Echo。当前适配器尚未经过真实模型在线验收，启用会产生真实调用和费用；先阅读 [ADR 0005](architecture/0005-agentscope-runtime-adapter.md) 中的边界。
@@ -190,6 +198,26 @@ agentx:
 
 不要把 token 写进 YAML；使用环境变量占位符。上面的共享 `Authorization` 是连接器身份，不是用户级委派：远端接口仍必须执行自己的资源权限校验。详见 [ADR 0007](architecture/0007-http-read-only-connector.md)。
 
+### 写工具与审批 API
+
+宿主通过 `WriteToolProvider` Bean 提供 `WriteTool`；内置 HTTP 连接器不会生成写工具。只有 `agentx.runtime=agentscope` 会执行工具，每次写调用都会在 `tool.invoke` 之前经过 `ToolApprovalGate`，没有“跳过审批”的开关。
+
+```java
+@Bean
+WriteToolProvider writeTools(MyRefundWriter writer) {
+    return request -> request.agentId().equals("agent-1")
+        ? List.of(writer) : List.of();
+}
+```
+
+人工确认流程：
+
+1. SSE 出现 `tool.call.started` 后，run 所属用户轮询 `GET /v1/runs/{runId}/approvals`，查看 `approvalId`、`toolName`、`arguments` 与 `status=pending`。
+2. 调用 `POST /v1/runs/{runId}/approvals/{approvalId}/approve` 或 `.../reject`；同一主体重复相同决定幂等，相反决定或已结束审批返回 `409`，其他用户访问返回 `404`。
+3. 批准后工具才执行并进入 `executed`（成功）或 `failed`（工具失败），随后出现 `tool.call.completed` / `tool.call.failed`。拒绝、过期、取消或失去租约则工具不会执行，模型收到安全失败说明。
+
+默认审批等待 `AGENTX_APPROVAL_TTL_MS=120000`、轮询 `AGENTX_APPROVAL_POLL_INTERVAL_MS=100`，run 默认超时 `AGENTX_RUN_TIMEOUT_MS=300000`。审批等待是阻塞式，会占用 worker 并发槽位；建议审批 TTL 小于 run 超时。审批记录在 `agentx_tool_approval` 中，参数只通过所有者审批 API 返回，不进入 SSE 或公共事件。当前没有审批 SSE 事件，也没有独立审批人角色或写操作幂等保证。详见 [ADR 0011](architecture/0011-write-tool-approvals.md)。
+
 ### 获取嵌入凭据
 
 宿主**后端**调用 token 签发接口。这里的 `X-AgentX-Admin-Key` 是当前基线的引导管理员凭据，生产环境应改为平台操作员身份/授权体系。
@@ -240,7 +268,7 @@ mvn test
 mvn -pl agentx-core -am test
 ```
 
-本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **87 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
+本次在受限网络环境中通过 Maven 缓存与 Maven Central 完成了完整构建和测试，结果为 **96 tests / 0 failures / 0 errors**。正常联网环境使用标准 Maven 即可。
 
 ## 设计起点
 
@@ -257,7 +285,7 @@ mvn -pl agentx-core -am test
 
 1. **连接器扩展与真实系统验收**：OpenAPI 受控导入、MCP 客户端、业务系统定制连接器；先用真实只读接口验证 HTTP 连接器。
 2. **凭据与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；避免把共享连接器 token 当作用户权限。
-3. **写操作治理**：工具审批/人工确认、幂等键、副作用分级、审计与补偿；没有这些能力前不注册写工具。
+3. **写操作扩展与强治理**：HTTP 写连接器、独立审批人/角色、幂等键、副作用分级、补偿、审批通知/SSE 与批量/条件批准；当前只有同用户阻塞确认。
 4. **运行观测与取消**：把用量接入时间序列指标、成本估算和告警；采集工具/错误/延迟；把取消信号接到 AgentScope `interrupt` 和工具执行。
 5. **生产基础设施**：真实 PostgreSQL 验收、备份/迁移演练与回滚方案、批量 delta 写入、限流与配额。
 6. **嵌入体验**：iframe 或 Web Component，短时 token；再由无头 API 验证第二个不同技术栈的宿主。

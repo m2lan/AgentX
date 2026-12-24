@@ -1,9 +1,11 @@
 package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.SessionView;
+import com.agentx.platform.protocol.ToolApprovalView;
 
 import java.util.Locale;
 
@@ -35,6 +37,22 @@ final class ApiViews {
             run.error(),
             run.createdAt(),
             run.completedAt()
+        );
+    }
+
+    static ToolApprovalView approval(ToolApproval approval) {
+        return new ToolApprovalView(
+            approval.approvalId(),
+            approval.runId(),
+            approval.toolCallId(),
+            approval.toolName(),
+            approval.arguments(),
+            approval.status().name().toLowerCase(Locale.ROOT),
+            approval.createdAt(),
+            approval.decidedAt(),
+            approval.decidedBy(),
+            approval.completedAt(),
+            approval.error()
         );
     }
 }

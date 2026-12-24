@@ -137,6 +137,38 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 取消是协作式的：排队 run 不会被执行；运行中的 run 在下一次事件写入时停止。长时间没有输出的模型调用或已经开始的外部只读工具请求不保证被立即中断。
 
+### GET /v1/runs/{runId}/approvals
+
+返回 run 的所有写工具审批记录，按创建时间排序。只有 run 所属用户可访问，其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner 用于决定；它不出现在 SSE 或普通 run 事件中。当前没有审批专用 SSE 事件，客户端在看到 `tool.call.started` 后轮询该接口。
+
+```json
+[
+  {
+    "approvalId": "apr_...",
+    "runId": "run_...",
+    "toolCallId": "call_...",
+    "toolName": "create_refund",
+    "arguments": {"orderId": "o-1", "amount": 42},
+    "status": "pending",
+    "createdAt": "...",
+    "decidedAt": null,
+    "decidedBy": null,
+    "completedAt": null,
+    "error": null
+  }
+]
+```
+
+`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
+
+### POST /v1/runs/{runId}/approvals/{approvalId}/approve
+
+### POST /v1/runs/{runId}/approvals/{approvalId}/reject
+
+无请求体，返回更新后的 `ToolApprovalView`。只有 run owner 可以决定；重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
+
+写审批是与 run 同一用户的显式确认，不是独立审批人/四眼权限。审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。写工具仍未提供幂等、补偿或撤销保证。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -152,7 +184,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ## 下一步协议扩展
 
-- 审批事件和人工确认恢复。
+- 审批 SSE 事件、独立审批人/角色和写操作幂等。
 - 连接器、Agent 配置、模型配置与评测 API。
 - CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
 

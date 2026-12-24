@@ -1,6 +1,8 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.run.ConversationHistoryPolicy;
@@ -10,6 +12,7 @@ import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
+import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +24,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import javax.sql.DataSource;
 import java.time.Clock;
+import java.time.Duration;
 
 @Configuration
 public class PlatformConfiguration {
@@ -73,6 +77,29 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    @DependsOn("schemaMigrator")
+    ToolApprovalStore toolApprovalStore(JdbcTemplate jdbc, ObjectMapper json) {
+        return new JdbcToolApprovalStore(jdbc, json);
+    }
+
+    @Bean
+    ToolApprovalService toolApprovalService(
+        RunStore runs,
+        ToolApprovalStore approvals,
+        Clock clock,
+        @Value("${agentx.approval.ttl-ms:120000}") long ttlMs,
+        @Value("${agentx.approval.poll-interval-ms:100}") long pollIntervalMs
+    ) {
+        return new ToolApprovalService(
+            runs,
+            approvals,
+            clock,
+            Duration.ofMillis(ttlMs),
+            Duration.ofMillis(pollIntervalMs)
+        );
+    }
+
+    @Bean
     RunService runService(
         SessionService sessions,
         RunStore runs,
@@ -80,13 +107,15 @@ public class PlatformConfiguration {
         Clock clock,
         @Value("${agentx.history.max-runs:10}") int maxHistoryRuns,
         @Value("${agentx.history.max-chars:32000}") int maxHistoryChars,
-        @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens
+        @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens,
+        @Value("${agentx.run.timeout-ms:300000}") long timeoutMs
     ) {
         return new RunService(
             sessions,
             runs,
             runtime,
             clock,
+            Duration.ofMillis(timeoutMs),
             new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars),
             maxTotalTokens
         );

@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  */
 public final class RunService {
 
-    private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofSeconds(120);
+    private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofMinutes(5);
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");

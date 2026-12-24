@@ -1,5 +1,8 @@
 package com.agentx.platform.runtime.agentscope;
 
+import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ToolApprovalGate;
+import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
@@ -12,6 +15,8 @@ import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolInvocationContext;
 import com.agentx.platform.core.tool.ToolResult;
+import com.agentx.platform.core.tool.WriteTool;
+import com.agentx.platform.core.tool.WriteToolProvider;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentResultEvent;
@@ -67,6 +72,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
     private final int maxIters;
     private final int maxRetries;
     private final ReadOnlyToolProvider tools;
+    private final WriteToolProvider writeTools;
+    private final ToolApprovalGate approvals;
 
     public AgentScopeRuntime(Model model, String systemPrompt, int maxIters) {
         this(model, systemPrompt, maxIters, 1);
@@ -83,8 +90,23 @@ public final class AgentScopeRuntime implements AgentRuntime {
         int maxRetries,
         ReadOnlyToolProvider tools
     ) {
+        this(model, systemPrompt, maxIters, maxRetries, tools,
+            WriteToolProvider.none(), ToolApprovalGate.denyAll());
+    }
+
+    public AgentScopeRuntime(
+        Model model,
+        String systemPrompt,
+        int maxIters,
+        int maxRetries,
+        ReadOnlyToolProvider tools,
+        WriteToolProvider writeTools,
+        ToolApprovalGate approvals
+    ) {
         this.model = Objects.requireNonNull(model, "model");
         this.tools = Objects.requireNonNull(tools, "tools");
+        this.writeTools = Objects.requireNonNull(writeTools, "writeTools");
+        this.approvals = Objects.requireNonNull(approvals, "approvals");
         if (systemPrompt == null || systemPrompt.isBlank()) {
             throw new IllegalArgumentException("systemPrompt must not be blank");
         }
@@ -103,7 +125,12 @@ public final class AgentScopeRuntime implements AgentRuntime {
     public Flux<RuntimeOutput> stream(RuntimeRequest request) {
         return Flux.defer(() -> {
             List<ReadOnlyTool> allowedTools = tools.toolsFor(request);
-            ToolSetup setup = toolSetup(allowedTools == null ? List.of() : allowedTools, request);
+            List<WriteTool> allowedWriteTools = writeTools.toolsFor(request);
+            ToolSetup setup = toolSetup(
+                allowedTools == null ? List.of() : allowedTools,
+                allowedWriteTools == null ? List.of() : allowedWriteTools,
+                request
+            );
             ReActAgent.Builder builder = ReActAgent.builder()
                 .name("agentx-assistant")
                 .description("AgentX Platform runtime")
@@ -197,11 +224,15 @@ public final class AgentScopeRuntime implements AgentRuntime {
         });
     }
 
-    private ToolSetup toolSetup(List<ReadOnlyTool> allowedTools, RuntimeRequest request) {
-        if (allowedTools.size() > MAX_TOOLS) {
+    private ToolSetup toolSetup(
+        List<ReadOnlyTool> allowedTools,
+        List<WriteTool> allowedWriteTools,
+        RuntimeRequest request
+    ) {
+        if (allowedTools.size() + allowedWriteTools.size() > MAX_TOOLS) {
             throw new IllegalArgumentException("At most " + MAX_TOOLS + " tools may be exposed to one run");
         }
-        if (allowedTools.isEmpty()) {
+        if (allowedTools.isEmpty() && allowedWriteTools.isEmpty()) {
             return new ToolSetup(null, Set.of());
         }
         Toolkit toolkit = new Toolkit();
@@ -221,6 +252,14 @@ public final class AgentScopeRuntime implements AgentRuntime {
                 throw new IllegalArgumentException("Duplicate tool name: " + descriptor.name());
             }
             toolkit.registerAgentTool(bridge(tool, descriptor, invocationContext));
+        }
+        for (WriteTool tool : allowedWriteTools) {
+            Objects.requireNonNull(tool, "write tool");
+            ToolDescriptor descriptor = Objects.requireNonNull(tool.descriptor(), "write tool descriptor");
+            if (!names.add(descriptor.name())) {
+                throw new IllegalArgumentException("Duplicate tool name: " + descriptor.name());
+            }
+            toolkit.registerAgentTool(writeBridge(tool, descriptor, invocationContext));
         }
         return new ToolSetup(toolkit, Set.copyOf(names));
     }
@@ -276,6 +315,57 @@ public final class AgentScopeRuntime implements AgentRuntime {
         };
     }
 
+    private AgentTool writeBridge(
+        WriteTool tool,
+        ToolDescriptor descriptor,
+        ToolInvocationContext invocationContext
+    ) {
+        return new AgentTool() {
+            @Override
+            public String getName() {
+                return descriptor.name();
+            }
+
+            @Override
+            public String getDescription() {
+                return descriptor.description();
+            }
+
+            @Override
+            public Map<String, Object> getParameters() {
+                return descriptor.inputSchema();
+            }
+
+            @Override
+            public Boolean getStrict() {
+                return Boolean.FALSE;
+            }
+
+            @Override
+            public boolean isReadOnly() {
+                return false;
+            }
+
+            @Override
+            public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
+                ToolUseBlock call = param.getToolUseBlock();
+                String callId = call == null || call.getId() == null ? "" : call.getId();
+                Map<String, Object> arguments = param.getInput();
+                if (arguments == null && call != null) {
+                    arguments = call.getInput();
+                }
+                ToolInvocation invocation = new ToolInvocation(
+                    callId,
+                    descriptor.name(),
+                    arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
+                    invocationContext
+                );
+                return Mono.fromCallable(() -> invokeWrite(tool, invocation))
+                    .subscribeOn(Schedulers.boundedElastic());
+            }
+        };
+    }
+
     private ToolResultBlock invoke(ReadOnlyTool tool, ToolInvocation invocation) {
         ToolResult result;
         try {
@@ -292,6 +382,65 @@ public final class AgentScopeRuntime implements AgentRuntime {
                 failure.getClass().getSimpleName());
             result = ToolResult.failure("Tool execution failed");
         }
+        return resultBlock(invocation, result);
+    }
+
+    private ToolResultBlock invokeWrite(WriteTool tool, ToolInvocation invocation) {
+        ToolApproval approval;
+        try {
+            approval = approvals.requestApproval(invocation);
+        } catch (RuntimeException failure) {
+            log.warn("Write tool {} approval is unavailable for run {} ({})",
+                invocation.toolName(), invocation.context().runId(),
+                failure.getClass().getSimpleName());
+            return resultBlock(invocation, ToolResult.failure(
+                "Write tool was not executed because approval is unavailable"));
+        }
+        if (approval == null || approval.status() != ToolApprovalStatus.APPROVED) {
+            String message = approvalFailureMessage(approval == null ? null : approval.status());
+            return resultBlock(invocation, ToolResult.failure(message));
+        }
+
+        ToolResult result;
+        try {
+            result = tool.invoke(invocation);
+            if (result == null) {
+                log.warn("Write tool {} returned null for run {}",
+                    invocation.toolName(), invocation.context().runId());
+                result = ToolResult.failure("Tool execution failed");
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Write tool {} failed for run {} ({})",
+                invocation.toolName(), invocation.context().runId(),
+                failure.getClass().getSimpleName());
+            result = ToolResult.failure("Tool execution failed");
+        }
+        try {
+            approvals.complete(approval.approvalId(), result.success());
+        } catch (RuntimeException failure) {
+            // The side effect may already have happened. Do not report it as a
+            // tool failure, or the model could retry a non-idempotent write.
+            log.warn("Write tool {} completion could not be recorded for run {} ({})",
+                invocation.toolName(), invocation.context().runId(),
+                failure.getClass().getSimpleName());
+        }
+        return resultBlock(invocation, result);
+    }
+
+    private static String approvalFailureMessage(ToolApprovalStatus status) {
+        if (status == ToolApprovalStatus.REJECTED) {
+            return "Write tool request was rejected by the user.";
+        }
+        if (status == ToolApprovalStatus.EXPIRED) {
+            return "Write tool approval expired.";
+        }
+        if (status == ToolApprovalStatus.CANCELLED) {
+            return "Write tool approval was cancelled.";
+        }
+        return "Write tool was not approved.";
+    }
+
+    private static ToolResultBlock resultBlock(ToolInvocation invocation, ToolResult result) {
         String content = result.content();
         if (!result.success() && content.isBlank()) {
             content = "Tool execution failed";

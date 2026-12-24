@@ -35,9 +35,10 @@ public final class JdbcSchemaMigrator {
     private static final List<Migration> MIGRATIONS = List.of(
         new Migration(1, "db/migration/V1__durable_async_runs.sql"),
         new Migration(2, "db/migration/V2__run_leases.sql"),
-        new Migration(3, "db/migration/V3__structured_event_data.sql")
+        new Migration(3, "db/migration/V3__structured_event_data.sql"),
+        new Migration(4, "db/migration/V4__write_tool_approvals.sql")
     );
-    public static final int CURRENT_VERSION = 3;
+    public static final int CURRENT_VERSION = 4;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
@@ -182,7 +183,7 @@ public final class JdbcSchemaMigrator {
             }
             return 1;
         }
-        return hasEventData ? CURRENT_VERSION : 2;
+        return hasEventData ? 3 : 2;
     }
 
     private static IllegalStateException unsupportedLegacySchema() {

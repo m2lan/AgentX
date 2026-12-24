@@ -1,0 +1,132 @@
+package com.agentx.platform.server;
+
+import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.approval.ToolApprovalStore;
+import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.run.AgentRun;
+import com.agentx.platform.core.run.RunService;
+import com.agentx.platform.core.session.SessionService;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ToolApprovalApiTest {
+
+    private static final String SIGNING_SECRET = String.join(
+        "-", "approval", "events", "test", "signing", "secret", "0123456789", "abcdef");
+    private static final String ADMIN_KEY = String.join(
+        "-", "approval", "events", "test", "admin", "key", "0123456789", "abcdef");
+
+    private static ConfigurableApplicationContext context;
+    private static int port;
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @BeforeAll
+    static void startPlatform() {
+        context = new SpringApplicationBuilder(AgentxPlatformApplication.class).run(
+            "--server.port=0",
+            "--agentx.security.signing-secret=" + SIGNING_SECRET,
+            "--agentx.security.admin-key=" + ADMIN_KEY,
+            "--agentx.runtime=echo",
+            "--agentx.worker.enabled=false",
+            "--spring.datasource.url=jdbc:h2:mem:approval_api_test;MODE=PostgreSQL;"
+                + "DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+            "--spring.datasource.username=sa",
+            "--spring.datasource.password="
+        );
+        port = Integer.parseInt(context.getEnvironment().getProperty("local.server.port"));
+    }
+
+    @AfterAll
+    static void stopPlatform() {
+        if (context != null) {
+            context.close();
+        }
+    }
+
+    @Test
+    void ownerCanInspectApproveAndRejectButAnotherUserGets404() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        String aliceToken = tokens.issue(
+            "tenant-approval", "workspace-1", "alice", "agent-1", 60).value();
+        String bobToken = tokens.issue(
+            "tenant-approval", "workspace-1", "bob", "agent-1", 60).value();
+        Principal alice = tokens.verify(aliceToken);
+        String sessionId = context.getBean(SessionService.class)
+            .create(alice, "approval API", null).sessionId();
+        RunService runs = context.getBean(RunService.class);
+        AgentRun queued = runs.start(alice, sessionId, "refund", "approval-api").run();
+        runs.claimForExecution(
+            queued.runId(), "approval-api-worker", Instant.now().plusSeconds(60));
+        ToolApprovalStore approvals = context.getBean(ToolApprovalStore.class);
+        ToolApproval pending = new ToolApproval(
+            "apr_api_1", queued.runId(), "call_1", "create_refund",
+            Map.of("orderId", "o-1", "amount", 42),
+            ToolApprovalStatus.PENDING, Instant.now(), null, null, null, null);
+        approvals.createPending(pending, Instant.now());
+
+        String runPath = "/v1/runs/" + queued.runId() + "/approvals";
+        HttpResponse<String> list = send("GET", runPath, aliceToken);
+        assertEquals(200, list.statusCode(), list.body());
+        assertTrue(list.body().contains("\"status\":\"pending\""), list.body());
+        assertTrue(list.body().contains("\"toolName\":\"create_refund\""), list.body());
+        assertTrue(list.body().contains("\"amount\":42"), list.body());
+
+        assertEquals(404, send("GET", runPath, bobToken).statusCode());
+        assertEquals(404, send("POST", runPath + "/apr_api_1/approve", bobToken).statusCode());
+        HttpResponse<String> stillPending = send("GET", runPath, aliceToken);
+        assertEquals(200, stillPending.statusCode());
+        assertTrue(stillPending.body().contains("\"status\":\"pending\""));
+
+        HttpResponse<String> approved = send("POST", runPath + "/apr_api_1/approve", aliceToken);
+        assertEquals(200, approved.statusCode(), approved.body());
+        assertTrue(approved.body().contains("\"status\":\"approved\""), approved.body());
+        assertTrue(approved.body().contains("\"decidedBy\":\"alice\""), approved.body());
+        assertEquals(200, send("POST", runPath + "/apr_api_1/approve", aliceToken).statusCode());
+        assertEquals(409, send("POST", runPath + "/apr_api_1/reject", aliceToken).statusCode());
+        assertEquals(404, send("POST", runPath + "/apr_unknown/approve", aliceToken).statusCode());
+
+        ToolApproval second = new ToolApproval(
+            "apr_api_2", queued.runId(), "call_2", "create_refund",
+            Map.of("orderId", "o-2", "amount", 7),
+            ToolApprovalStatus.PENDING, Instant.now(), null, null, null, null);
+        approvals.createPending(second, Instant.now());
+
+        assertEquals(200, send("POST", "/v1/runs/" + queued.runId() + "/cancel", aliceToken).statusCode());
+        HttpResponse<String> afterCancel = send("GET", runPath, aliceToken);
+        assertEquals(200, afterCancel.statusCode(), afterCancel.body());
+        assertTrue(afterCancel.body().contains("\"approvalId\":\"apr_api_1\""), afterCancel.body());
+        assertTrue(afterCancel.body().contains("\"approvalId\":\"apr_api_2\""), afterCancel.body());
+        assertTrue(afterCancel.body().contains("\"status\":\"cancelled\""), afterCancel.body());
+        assertEquals(409, send("POST", runPath + "/apr_api_2/approve", aliceToken).statusCode());
+        assertFalse(afterCancel.body().contains("\"status\":\"pending\""), afterCancel.body());
+    }
+
+    private HttpResponse<String> send(String method, String path, String token) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + path))
+            .header("Authorization", "Bearer " + token)
+            .header("Accept", "application/json");
+        if ("POST".equals(method)) {
+            builder.POST(HttpRequest.BodyPublishers.noBody());
+        } else {
+            builder.GET();
+        }
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+}

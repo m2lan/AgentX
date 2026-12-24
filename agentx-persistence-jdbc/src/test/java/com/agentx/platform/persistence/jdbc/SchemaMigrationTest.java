@@ -81,6 +81,7 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_run", "attempts"));
         assertTrue(columnExists(env.jdbc(), "agentx_run_event", "data_json"));
         assertTrue(tableExists(env.jdbc(), "agentx_run_idempotency"));
+        assertTrue(tableExists(env.jdbc(), "agentx_tool_approval"));
     }
 
     @Test
