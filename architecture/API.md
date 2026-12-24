@@ -15,6 +15,8 @@
 
 浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色管理、自动化密钥管理属于后续身份系统。宿主可以在 embed token 上签发 `approver` 角色，用于独立审批（v0.15）。
 
+浏览器跨域调用 `/v1/**` 需要在 `agentx.cors.allowed-origins`（或 `AGENTX_CORS_ALLOWED_ORIGINS`）中显式配置精确 origin；默认空表示不启用 CORS，禁止 `*`、子域通配符和路径。预检只允许 `Authorization`、`Content-Type`、`Idempotency-Key`、`Accept`、`Last-Event-ID`，不开放 `X-AgentX-Admin-Key`，不使用 credentials；CORS 不替代 token 认证和 scope 校验。见 [ADR 0021](0021-cors-allowlist.md)。
+
 ## 持久化与异步语义（v0.3）
 
 会话、运行和事件由数据库保存；同一数据库重启服务后，原 token 在有效期内仍可读取所属资源。run 状态迁移和对应事件原子提交，事件 `sequence` 按 run 递增。`POST .../runs` 只负责入队，后台 worker 异步执行；事件通过 SSE 回放和订阅。实现细节见 [ADR 0002](0002-persistence-and-run-state.md) 和 [ADR 0003](0003-async-runs-and-event-streams.md)。
