@@ -1,14 +1,19 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,7 +48,7 @@ class HttpConnectorConfigurationTest {
             .get();
         HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
         ReadOnlyToolProvider provider =
-            configuration.httpReadOnlyToolProvider(properties);
+            configuration.buildReadOnlyToolProvider(properties, null);
 
         assertEquals(1, provider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).size());
         assertTrue(provider.toolsFor(request("tenant-b", "workspace-1", "alice", "agent-1")).isEmpty());
@@ -78,8 +83,8 @@ class HttpConnectorConfigurationTest {
             .bind("agentx.connectors.http", HttpConnectorProperties.class)
             .get();
         HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
-        WriteToolProvider writeProvider = configuration.httpWriteToolProvider(properties);
-        ReadOnlyToolProvider readProvider = configuration.httpReadOnlyToolProvider(properties);
+        WriteToolProvider writeProvider = configuration.buildWriteToolProvider(properties, null);
+        ReadOnlyToolProvider readProvider = configuration.buildReadOnlyToolProvider(properties, null);
 
         assertEquals(1, writeProvider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).size());
         assertEquals(0, writeProvider.toolsFor(request("tenant-a", "workspace-1", "bob", "agent-1")).size());
@@ -105,7 +110,7 @@ class HttpConnectorConfigurationTest {
         w1.setAllowedTenants(new java.util.ArrayList<>(java.util.List.of("tenant-a")));
         wrongMethod.getWriteTools().add(w1);
         assertThrows(IllegalArgumentException.class,
-            () -> configuration.httpWriteToolProvider(wrongMethod));
+            () -> configuration.buildWriteToolProvider(wrongMethod, null));
 
         HttpConnectorProperties noTenant = new HttpConnectorProperties();
         noTenant.setEnabled(true);
@@ -119,7 +124,7 @@ class HttpConnectorConfigurationTest {
         w2.setInputSchema(Map.of("type", "object", "properties", Map.of("a", Map.of("type", "string"))));
         noTenant.getWriteTools().add(w2);
         assertThrows(IllegalArgumentException.class,
-            () -> configuration.httpWriteToolProvider(noTenant));
+            () -> configuration.buildWriteToolProvider(noTenant, null));
 
         HttpConnectorProperties duplicate = new HttpConnectorProperties();
         duplicate.setEnabled(true);
@@ -140,9 +145,9 @@ class HttpConnectorConfigurationTest {
         duplicate.getTools().add(r);
         duplicate.getWriteTools().add(w3);
         assertThrows(IllegalArgumentException.class,
-            () -> configuration.httpReadOnlyToolProvider(duplicate));
+            () -> configuration.buildReadOnlyToolProvider(duplicate, null));
         assertThrows(IllegalArgumentException.class,
-            () -> configuration.httpWriteToolProvider(duplicate));
+            () -> configuration.buildWriteToolProvider(duplicate, null));
     }
 
     @Test
@@ -150,7 +155,87 @@ class HttpConnectorConfigurationTest {
         HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
 
         assertThrows(IllegalStateException.class,
-            () -> configuration.httpReadOnlyToolProvider(new HttpConnectorProperties()));
+            () -> configuration.buildReadOnlyToolProvider(new HttpConnectorProperties(), null));
+    }
+
+    @Test
+    void bindsCredentialHeaderAndRequiresADelegatedCredentialProviderBean() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.tools[0].name", "lookup_customer");
+        source.put("agentx.connectors.http.tools[0].description", "Delegated lookup");
+        source.put("agentx.connectors.http.tools[0].base-url", "http://127.0.0.1:1");
+        source.put("agentx.connectors.http.tools[0].path", "/customers/{customerId}");
+        source.put("agentx.connectors.http.tools[0].input-schema.type", "object");
+        source.put("agentx.connectors.http.tools[0].input-schema.properties.customerId.type", "string");
+        source.put("agentx.connectors.http.tools[0].input-schema.required[0]", "customerId");
+        source.put("agentx.connectors.http.tools[0].credential-header", "Authorization");
+        source.put("agentx.connectors.http.tools[0].headers.X-Trace-Source", "trace-value");
+        source.put("agentx.connectors.http.tools[0].allowed-tenants[0]", "tenant-a");
+
+        HttpConnectorProperties properties = new Binder(new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        assertEquals("Authorization", properties.getTools().get(0).getCredentialHeader());
+        assertThrows(IllegalStateException.class,
+            () -> configuration.buildReadOnlyToolProvider(properties, null));
+
+        DelegatedCredentialProvider provider = (context, toolName) -> Optional.of(
+            new DelegatedCredential("Bearer synthetic-config-test-token"));
+        ReadOnlyToolProvider readProvider =
+            configuration.buildReadOnlyToolProvider(properties, provider);
+        assertEquals(1, readProvider.toolsFor(
+            request("tenant-a", "workspace-1", "alice", "agent-1")).size());
+        assertTrue(readProvider.toolsFor(
+            request("tenant-b", "workspace-1", "alice", "agent-1")).isEmpty());
+
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("http-connector-delegation-test", source));
+            context.registerBean(DelegatedCredentialProvider.class, () -> provider);
+            context.register(HttpConnectorConfiguration.class);
+            context.refresh();
+
+            ReadOnlyToolProvider wired = context.getBean(ReadOnlyToolProvider.class);
+            assertEquals(1, wired.toolsFor(
+                request("tenant-a", "workspace-1", "alice", "agent-1")).size());
+            assertEquals(1, context.getBeansOfType(DelegatedCredentialProvider.class).size());
+        }
+    }
+
+    @Test
+    void writeToolBindsCredentialHeaderAndRequiresProvider() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.write-tools[0].name", "update_customer");
+        source.put("agentx.connectors.http.write-tools[0].description", "Delegated write");
+        source.put("agentx.connectors.http.write-tools[0].method", "POST");
+        source.put("agentx.connectors.http.write-tools[0].base-url", "http://127.0.0.1:1");
+        source.put("agentx.connectors.http.write-tools[0].path", "/customers/{customerId}");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.type", "object");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.properties.customerId.type", "string");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.properties.name.type", "string");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.required[0]", "customerId");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.required[1]", "name");
+        source.put("agentx.connectors.http.write-tools[0].body.name", "name");
+        source.put("agentx.connectors.http.write-tools[0].credential-header", "Authorization");
+        source.put("agentx.connectors.http.write-tools[0].allowed-tenants[0]", "tenant-a");
+
+        HttpConnectorProperties properties = new Binder(new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        assertEquals("Authorization", properties.getWriteTools().get(0).getCredentialHeader());
+        assertThrows(IllegalStateException.class,
+            () -> configuration.buildWriteToolProvider(properties, null));
+        WriteToolProvider writeProvider = configuration.buildWriteToolProvider(properties,
+            (context, toolName) -> Optional.of(
+                new DelegatedCredential("Bearer synthetic-write-test-token")));
+        assertEquals(1, writeProvider.toolsFor(
+            request("tenant-a", "workspace-1", "alice", "agent-1")).size());
     }
 
     private static RuntimeRequest request(

@@ -1,5 +1,7 @@
 package com.agentx.platform.connector.http;
 
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolResult;
@@ -33,9 +35,22 @@ public final class HttpWriteTool implements WriteTool {
     private final String originAndBasePath;
     private final HttpClient client;
     private final ObjectMapper json = JsonMapper.builder().build();
+    private final DelegatedCredentialProvider credentialProvider;
 
     public HttpWriteTool(HttpWriteToolConfig config) {
+        this(config, null);
+    }
+
+    public HttpWriteTool(
+        HttpWriteToolConfig config,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         this.config = config;
+        if (config.credentialHeader() != null && credentialProvider == null) {
+            throw new IllegalArgumentException(
+                "credentialHeader requires a DelegatedCredentialProvider");
+        }
+        this.credentialProvider = credentialProvider;
         this.descriptor = new ToolDescriptor(config.name(), config.description(), config.inputSchema());
         this.properties = HttpToolSupport.schemaProperties(config.inputSchema());
         this.required = HttpToolSupport.requiredProperties(config.inputSchema());
@@ -76,12 +91,24 @@ public final class HttpWriteTool implements WriteTool {
             return ToolResult.failure("Tool request could not be prepared");
         }
         String runId = invocation.context() == null ? "-" : invocation.context().runId();
+        DelegatedCredential credential = null;
+        if (config.credentialHeader() != null) {
+            credential = HttpToolSupport.resolveCredential(
+                credentialProvider, invocation.context(), log,
+                "HTTP write tool", descriptor.name(), runId);
+            if (credential == null) {
+                return ToolResult.failure("No delegated credential available");
+            }
+        }
         HttpRequest request;
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(target)
                 .timeout(config.requestTimeout());
             for (Map.Entry<String, String> header : config.headers().entrySet()) {
                 builder.header(header.getKey(), header.getValue());
+            }
+            if (credential != null) {
+                builder.header(config.credentialHeader(), credential.value());
             }
             builder.header(
                 config.idempotencyHeader(),

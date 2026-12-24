@@ -1,5 +1,7 @@
 package com.agentx.platform.connector.http;
 
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolInvocation;
@@ -31,9 +33,22 @@ public final class HttpReadOnlyTool implements ReadOnlyTool {
     private final List<String> required;
     private final String originAndBasePath;
     private final HttpClient client;
+    private final DelegatedCredentialProvider credentialProvider;
 
     public HttpReadOnlyTool(HttpReadOnlyToolConfig config) {
+        this(config, null);
+    }
+
+    public HttpReadOnlyTool(
+        HttpReadOnlyToolConfig config,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         this.config = config;
+        if (config.credentialHeader() != null && credentialProvider == null) {
+            throw new IllegalArgumentException(
+                "credentialHeader requires a DelegatedCredentialProvider");
+        }
+        this.credentialProvider = credentialProvider;
         this.descriptor = new ToolDescriptor(config.name(), config.description(), config.inputSchema());
         this.properties = HttpToolSupport.schemaProperties(config.inputSchema());
         this.required = HttpToolSupport.requiredProperties(config.inputSchema());
@@ -73,6 +88,15 @@ public final class HttpReadOnlyTool implements ReadOnlyTool {
             return ToolResult.failure("Tool request could not be prepared");
         }
         String runId = invocation.context() == null ? "-" : invocation.context().runId();
+        DelegatedCredential credential = null;
+        if (config.credentialHeader() != null) {
+            credential = HttpToolSupport.resolveCredential(
+                credentialProvider, invocation.context(), log,
+                "HTTP read-only tool", descriptor.name(), runId);
+            if (credential == null) {
+                return ToolResult.failure("No delegated credential available");
+            }
+        }
         HttpRequest request;
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(target)
@@ -80,6 +104,9 @@ public final class HttpReadOnlyTool implements ReadOnlyTool {
                 .GET();
             for (Map.Entry<String, String> header : config.headers().entrySet()) {
                 builder.header(header.getKey(), header.getValue());
+            }
+            if (credential != null) {
+                builder.header(config.credentialHeader(), credential.value());
             }
             request = builder.build();
         } catch (IllegalArgumentException e) {

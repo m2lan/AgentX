@@ -22,6 +22,10 @@ import java.util.Set;
  * placeholders or {@code bodyParameters} influence the upstream request, and
  * {@code bodyParameters} maps upstream JSON field name to declared input
  * property. {@code idempotencyHeader} is sent with the platform approval id.</p>
+ *
+ * <p>{@code credentialHeader} is the single header whose value is resolved per
+ * invocation from a host {@code DelegatedCredentialProvider}. It must not
+ * collide with static headers or the idempotency header.</p>
  */
 public record HttpWriteToolConfig(
     String name,
@@ -34,6 +38,7 @@ public record HttpWriteToolConfig(
     Map<String, String> bodyParameters,
     Map<String, String> headers,
     String idempotencyHeader,
+    String credentialHeader,
     Set<String> allowedTenants,
     Set<String> allowedWorkspaces,
     Set<String> allowedAgents,
@@ -59,6 +64,17 @@ public record HttpWriteToolConfig(
         headers = headers == null ? Map.of() : immutableStringMap(headers);
         idempotencyHeader = idempotencyHeader == null ? "Idempotency-Key" : idempotencyHeader.trim();
         HttpToolSupport.validateHeaderName(idempotencyHeader);
+        credentialHeader = credentialHeader == null ? null : credentialHeader.trim();
+        if (credentialHeader != null) {
+            if (credentialHeader.isEmpty()) {
+                throw new IllegalArgumentException("credentialHeader must not be blank");
+            }
+            HttpToolSupport.validateCredentialHeader(credentialHeader);
+            if (credentialHeader.equalsIgnoreCase(idempotencyHeader)) {
+                throw new IllegalArgumentException(
+                    "credentialHeader must not also be the idempotency header");
+            }
+        }
         boolean sendsBody = !"DELETE".equals(method);
         if (!sendsBody && !bodyParameters.isEmpty()) {
             throw new IllegalArgumentException("DELETE tools must not declare bodyParameters");
@@ -76,6 +92,11 @@ public record HttpWriteToolConfig(
             if (headerName != null && headerName.equalsIgnoreCase(idempotencyHeader)) {
                 throw new IllegalArgumentException(
                     "idempotencyHeader must not also be configured as a static header");
+            }
+            if (credentialHeader != null && headerName != null
+                && headerName.equalsIgnoreCase(credentialHeader)) {
+                throw new IllegalArgumentException(
+                    "credentialHeader must not also be configured as a static header");
             }
         }
         HttpToolSupport.validateHeaders(headers, null);
@@ -109,6 +130,36 @@ public record HttpWriteToolConfig(
             throw new IllegalArgumentException(
                 "maxResponseBytes must be between 1 and " + ToolResult.MAX_CONTENT_LENGTH);
         }
+    }
+
+    /**
+     * Compatibility constructor for callers that do not use delegated
+     * credentials.
+     */
+    public HttpWriteToolConfig(
+        String name,
+        String description,
+        String method,
+        URI baseUri,
+        String pathTemplate,
+        Map<String, Object> inputSchema,
+        Map<String, String> queryParameters,
+        Map<String, String> bodyParameters,
+        Map<String, String> headers,
+        String idempotencyHeader,
+        Set<String> allowedTenants,
+        Set<String> allowedWorkspaces,
+        Set<String> allowedAgents,
+        Set<String> allowedUsers,
+        Duration connectTimeout,
+        Duration requestTimeout,
+        int maxResponseBytes
+    ) {
+        this(
+            name, description, method, baseUri, pathTemplate, inputSchema, queryParameters,
+            bodyParameters, headers, idempotencyHeader, null,
+            allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
+            connectTimeout, requestTimeout, maxResponseBytes);
     }
 
     public boolean hasRequestBody() {

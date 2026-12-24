@@ -15,6 +15,8 @@ import java.util.Set;
  * Explicit configuration for one HTTP GET capability. The model only sees the
  * name, description and input schema; base URI, path template, query mapping
  * and headers are host configuration and cannot be overridden by arguments.
+ * When {@code credentialHeader} is set, its value is resolved per invocation
+ * from a host {@code DelegatedCredentialProvider} instead of static headers.
  */
 public record HttpReadOnlyToolConfig(
     String name,
@@ -24,6 +26,7 @@ public record HttpReadOnlyToolConfig(
     Map<String, Object> inputSchema,
     Map<String, String> queryParameters,
     Map<String, String> headers,
+    String credentialHeader,
     Set<String> allowedTenants,
     Set<String> allowedWorkspaces,
     Set<String> allowedAgents,
@@ -56,6 +59,19 @@ public record HttpReadOnlyToolConfig(
         inputSchema = inputSchema == null ? Map.of() : immutable(inputSchema);
         queryParameters = queryParameters == null ? Map.of() : immutableStringMap(queryParameters);
         headers = headers == null ? Map.of() : immutableStringMap(headers);
+        credentialHeader = credentialHeader == null ? null : credentialHeader.trim();
+        if (credentialHeader != null) {
+            if (credentialHeader.isEmpty()) {
+                throw new IllegalArgumentException("credentialHeader must not be blank");
+            }
+            HttpToolSupport.validateCredentialHeader(credentialHeader);
+            for (String headerName : headers.keySet()) {
+                if (headerName != null && headerName.equalsIgnoreCase(credentialHeader)) {
+                    throw new IllegalArgumentException(
+                        "credentialHeader must not also be configured as a static header");
+                }
+            }
+        }
         allowedTenants = immutableSet(allowedTenants);
         allowedWorkspaces = immutableSet(allowedWorkspaces);
         allowedAgents = immutableSet(allowedAgents);
@@ -81,6 +97,32 @@ public record HttpReadOnlyToolConfig(
             throw new IllegalArgumentException(
                 "maxResponseBytes must be between 1 and " + ToolResult.MAX_CONTENT_LENGTH);
         }
+    }
+
+    /**
+     * Compatibility constructor for callers that do not use delegated
+     * credentials.
+     */
+    public HttpReadOnlyToolConfig(
+        String name,
+        String description,
+        URI baseUri,
+        String pathTemplate,
+        Map<String, Object> inputSchema,
+        Map<String, String> queryParameters,
+        Map<String, String> headers,
+        Set<String> allowedTenants,
+        Set<String> allowedWorkspaces,
+        Set<String> allowedAgents,
+        Set<String> allowedUsers,
+        Duration connectTimeout,
+        Duration requestTimeout,
+        int maxResponseBytes
+    ) {
+        this(
+            name, description, baseUri, pathTemplate, inputSchema, queryParameters, headers, null,
+            allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
+            connectTimeout, requestTimeout, maxResponseBytes);
     }
 
     /**

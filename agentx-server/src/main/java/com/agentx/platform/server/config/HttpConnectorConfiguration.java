@@ -4,8 +4,10 @@ import com.agentx.platform.connector.http.HttpReadOnlyToolConfig;
 import com.agentx.platform.connector.http.HttpReadOnlyToolProvider;
 import com.agentx.platform.connector.http.HttpWriteToolConfig;
 import com.agentx.platform.connector.http.HttpWriteToolProvider;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -31,7 +33,17 @@ import java.util.Set;
 public class HttpConnectorConfiguration {
 
     @Bean
-    ReadOnlyToolProvider httpReadOnlyToolProvider(HttpConnectorProperties properties) {
+    ReadOnlyToolProvider httpReadOnlyToolProvider(
+        HttpConnectorProperties properties,
+        ObjectProvider<DelegatedCredentialProvider> credentialProviders
+    ) {
+        return buildReadOnlyToolProvider(properties, credentialProviders.getIfAvailable());
+    }
+
+    ReadOnlyToolProvider buildReadOnlyToolProvider(
+        HttpConnectorProperties properties,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         validateNonEmpty(properties);
         if (properties.getTools().isEmpty()) {
             return ReadOnlyToolProvider.none();
@@ -50,11 +62,23 @@ public class HttpConnectorConfiguration {
                 }
             })
             .toList();
-        return new HttpReadOnlyToolProvider(configs);
+        requireCredentialProvider(configs.stream().anyMatch(c -> c.credentialHeader() != null),
+            credentialProvider);
+        return new HttpReadOnlyToolProvider(configs, credentialProvider);
     }
 
     @Bean
-    WriteToolProvider httpWriteToolProvider(HttpConnectorProperties properties) {
+    WriteToolProvider httpWriteToolProvider(
+        HttpConnectorProperties properties,
+        ObjectProvider<DelegatedCredentialProvider> credentialProviders
+    ) {
+        return buildWriteToolProvider(properties, credentialProviders.getIfAvailable());
+    }
+
+    WriteToolProvider buildWriteToolProvider(
+        HttpConnectorProperties properties,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         validateNonEmpty(properties);
         if (properties.getWriteTools().isEmpty()) {
             return WriteToolProvider.none();
@@ -73,7 +97,20 @@ public class HttpConnectorConfiguration {
                 }
             })
             .toList();
-        return new HttpWriteToolProvider(configs);
+        requireCredentialProvider(configs.stream().anyMatch(c -> c.credentialHeader() != null),
+            credentialProvider);
+        return new HttpWriteToolProvider(configs, credentialProvider);
+    }
+
+    private static void requireCredentialProvider(
+        boolean delegationConfigured,
+        DelegatedCredentialProvider credentialProvider
+    ) {
+        if (delegationConfigured && credentialProvider == null) {
+            throw new IllegalStateException(
+                "agentx.connectors.http declares credential-header but no "
+                    + "DelegatedCredentialProvider bean is available");
+        }
     }
 
     private static void validateNonEmpty(HttpConnectorProperties properties) {
@@ -117,6 +154,7 @@ public class HttpConnectorConfiguration {
             tool.getInputSchema(),
             tool.getQuery(),
             tool.getHeaders(),
+            tool.getCredentialHeader(),
             set(tool.getAllowedTenants()),
             set(tool.getAllowedWorkspaces()),
             set(tool.getAllowedAgents()),
@@ -142,6 +180,7 @@ public class HttpConnectorConfiguration {
             tool.getBody(),
             tool.getHeaders(),
             tool.getIdempotencyHeader(),
+            tool.getCredentialHeader(),
             set(tool.getAllowedTenants()),
             set(tool.getAllowedWorkspaces()),
             set(tool.getAllowedAgents()),

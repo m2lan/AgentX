@@ -1,6 +1,7 @@
 package com.agentx.platform.connector.http;
 
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 
@@ -20,6 +21,13 @@ public final class HttpReadOnlyToolProvider implements ReadOnlyToolProvider {
     private final List<Binding> bindings;
 
     public HttpReadOnlyToolProvider(List<HttpReadOnlyToolConfig> configs) {
+        this(configs, null);
+    }
+
+    public HttpReadOnlyToolProvider(
+        List<HttpReadOnlyToolConfig> configs,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         Objects.requireNonNull(configs, "configs");
         Set<String> names = new HashSet<>();
         this.bindings = configs.stream()
@@ -29,7 +37,7 @@ public final class HttpReadOnlyToolProvider implements ReadOnlyToolProvider {
                 if (!names.add(normalizedName)) {
                     throw new IllegalArgumentException("Duplicate HTTP tool name: " + config.name());
                 }
-                return new Binding(new HttpReadOnlyTool(config), config);
+                return new Binding(new HttpReadOnlyTool(config, credentialProvider), config);
             })
             .toList();
     }

@@ -52,6 +52,7 @@ public class HttpConnectorProperties {
         private Map<String, Object> inputSchema = new LinkedHashMap<>();
         private Map<String, String> query = new LinkedHashMap<>();
         private Map<String, String> headers = new LinkedHashMap<>();
+        private String credentialHeader;
         private List<String> allowedTenants = new ArrayList<>();
         private List<String> allowedWorkspaces = new ArrayList<>();
         private List<String> allowedAgents = new ArrayList<>();
@@ -114,6 +115,14 @@ public class HttpConnectorProperties {
 
         public void setHeaders(Map<String, String> headers) {
             this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public String getCredentialHeader() {
+            return credentialHeader;
+        }
+
+        public void setCredentialHeader(String credentialHeader) {
+            this.credentialHeader = credentialHeader;
         }
 
         public List<String> getAllowedTenants() {
@@ -189,6 +198,7 @@ public class HttpConnectorProperties {
         private Map<String, String> body = new LinkedHashMap<>();
         private Map<String, String> headers = new LinkedHashMap<>();
         private String idempotencyHeader = "Idempotency-Key";
+        private String credentialHeader;
         private List<String> allowedTenants = new ArrayList<>();
         private List<String> allowedWorkspaces = new ArrayList<>();
         private List<String> allowedAgents = new ArrayList<>();
@@ -275,6 +285,14 @@ public class HttpConnectorProperties {
 
         public void setIdempotencyHeader(String idempotencyHeader) {
             this.idempotencyHeader = idempotencyHeader;
+        }
+
+        public String getCredentialHeader() {
+            return credentialHeader;
+        }
+
+        public void setCredentialHeader(String credentialHeader) {
+            this.credentialHeader = credentialHeader;
         }
 
         public List<String> getAllowedTenants() {

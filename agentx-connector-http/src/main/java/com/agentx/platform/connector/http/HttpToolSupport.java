@@ -1,5 +1,8 @@
 package com.agentx.platform.connector.http;
 
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
+import com.agentx.platform.core.tool.ToolInvocationContext;
 import com.agentx.platform.core.tool.ToolResult;
 import org.slf4j.Logger;
 
@@ -204,6 +207,39 @@ final class HttpToolSupport {
         if (name == null || !HEADER_NAME.matcher(name).matches()
             || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Idempotency header name is not allowed");
+        }
+    }
+
+    static void validateCredentialHeader(String name) {
+        if (name == null || !HEADER_NAME.matcher(name).matches()
+            || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("credential-header is not an allowed header name");
+        }
+    }
+
+    /**
+     * Resolves the per-caller credential without ever logging the credential,
+     * the provider exception message or the model arguments. A missing context
+     * or an absent/failed lookup returns {@code null}; callers must then fail
+     * the tool call without contacting the upstream system.
+     */
+    static DelegatedCredential resolveCredential(
+        DelegatedCredentialProvider provider,
+        ToolInvocationContext context,
+        Logger log,
+        String logLabel,
+        String toolName,
+        String runId
+    ) {
+        if (provider == null || context == null) {
+            return null;
+        }
+        try {
+            return provider.credentialFor(context, toolName).orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("{} {} could not resolve a delegated credential for run {} ({})",
+                logLabel, toolName, runId, e.getClass().getSimpleName());
+            return null;
         }
     }
 

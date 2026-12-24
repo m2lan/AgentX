@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.12（PostgreSQL 实库验收、取消传播、HTTP 写连接器与审批事件）**。OpenAPI/MCP、凭据委派/独立审批人角色和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.13（按用户委派的连接器凭据 SPI）**。OpenAPI/MCP、OAuth 授权流程与令牌管理、连接器级 RBAC、独立审批人角色和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -30,10 +30,11 @@
 - 写工具通过独立的 `WriteToolProvider` 授权，任何写调用都必须先由平台创建持久化审批，只有审批通过后才执行；同一 token 主体可通过审批 API 查看参数并批准/拒绝，拒绝、过期、取消或租约失效都不会执行写工具。
 - 内置可选 HTTP 写连接器（独立 `write-tools` 配置，支持 `POST`/`PUT`/`PATCH`/`DELETE`、显式 `body` 字段映射和幂等请求头），与只读 `tools` 配置分离；批准后以 `approvalId` 作为稳定幂等键透传给上游。
 - 审批状态变化会产生公开事件 `approval.requested` 和 `approval.decided`（只含 `approvalId`/`toolCallId`/`toolName`/`status`，不含参数）；终态审批参数超过保留期（默认 24h）自动原地脱敏为 `{}` 并保留审计行。
+- 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V4（当前 schema 版本 **4**），已有 v0.3–v0.11 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批等变更，重复启动不会重复执行。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **119 个测试**（115 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、会话历史、token 预算、写工具审批事件与参数保留期，以及写工具跨模块端到端闭环。
+- 共 **131 个测试**（127 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、按用户委派凭据、会话历史、token 预算、写工具审批事件与参数保留期，以及写工具跨模块端到端闭环。
 
 ## 当前边界
 
@@ -43,7 +44,7 @@
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
 - **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。没有价格表、账单、按用户/租户的配额或成本告警；run 预算只在该次调用的用量事件写入后才检查，不能阻止已经发生的模型费用。
 - **默认没有任何工具，连接器默认关闭**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` / `WriteToolProvider` 缺失时工具集为空。写连接器虽内置 `HttpWriteTool`，但必须由宿主在 `write-tools` 显式声明并通过审批后才执行；没有预置业务工具或业务写实现。
-- **HTTP 连接器的凭据是共享连接器身份**：静态请求头来自配置/环境变量，不会自动按用户委派，也没有 OAuth 刷新、密钥轮换或集中密钥管理。只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则一个共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
+- **连接器凭据是宿主实现的身份，不是平台令牌系统**：静态请求头来自配置/环境变量，是共享连接器身份，不会自动按用户委派。v0.13 提供的 `DelegatedCredentialProvider` 只是让宿主按已认证 run 上下文解析并按用户发送短时凭据的 SPI；平台不发起 OAuth 授权码流程、不刷新/撤销/轮换令牌、不缓存凭据，也没有连接器级 RBAC 或集中密钥管理。provider 由宿主实现，必须线程安全、不能串用用户凭据；只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批是同一用户确认，不是四眼审批**：使用的是 run 所属用户的 embed token；没有独立审批人角色、权限等级、双人复核、批量审批、条件批准或签名。审批等待期间 worker 线程仍阻塞占用并发槽位（尚未做释放槽位的持久化挂起/恢复）。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
@@ -94,7 +95,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.12.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.13.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -247,6 +248,37 @@ agentx:
 
 批准后平台以该审批的 `approvalId` 作为 `Idempotency-Key` 请求头传给上游；上游业务接口需按此键做唯一约束/去重（平台本身不能替上游保证 exactly-once 或补偿）。幂等头名可通过 `idempotency-header` 修改，不能与静态 `headers` 重名。详见 [ADR 0013](architecture/0013-http-write-connectors-and-idempotency.md)。
 
+### 按用户委派连接器凭据（可选）
+
+静态 `headers` 中的 token 是共享连接器身份，不是用户授权。v0.13 增加了按用户委派的凭据端口：
+
+1. 在只读或写工具配置里，把要发送凭据的 header 从 `headers` 移到 `credential-header`；它不能与静态 `headers` 或写工具的 `idempotency-header` 重名。
+2. 宿主提供一个 `DelegatedCredentialProvider` Bean，按服务端解析的 `ToolInvocationContext`（tenant、workspace、externalUserId、agent、run、session）和平台定义的工具名返回该用户当前的短时凭据；没有凭据时返回 `Optional.empty()`。
+3. 平台在每次工具调用时解析一次凭据，只写入配置的 header。凭据缺失、provider 抛异常或返回空时，工具以 `No delegated credential available` 安全失败且**不会联系上游**，不会回退到共享 token。
+
+```yaml
+agentx:
+  connectors:
+    http:
+      enabled: true
+      tools:
+        - name: lookup_customer
+          # base-url、path、input-schema、allowed-tenants 等与 ADR 0007 相同
+          credential-header: Authorization
+          # 不要同时把这个 header 放进 headers
+```
+
+```java
+@Bean
+DelegatedCredentialProvider delegatedCredentials(MyTokenStore tokens) {
+    return (context, toolName) -> tokens.findAccessToken(
+            context.tenantId(), context.workspaceId(), context.externalUserId(), toolName)
+        .map(token -> new DelegatedCredential("Bearer " + token));
+}
+```
+
+`toolName` 是配置或工具描述符中的平台定义名（不是模型参数），宿主可据此选择同一用户在不同上游系统的凭据。`DelegatedCredentialProvider` 可能被不同用户、不同 run 并发调用，实现必须线程安全且不能串用凭据；平台不缓存凭据，只解析并发送当前调用所需的单个值。宿主仍须让上游按该凭据做资源级授权；平台不管理 OAuth 授权码流程、令牌刷新/撤销/轮换，也不支持按用户动态改变 header 名。写工具仍必须先通过审批：凭据在审批通过后的 `invoke` 中解析，模型和审批人看不到凭据。详见 [ADR 0015](architecture/0015-delegated-connector-credentials.md)。
+
 ### 写工具与审批 API
 
 宿主既可用上面的 `write-tools` 声明 HTTP 写工具（产生 `HttpWriteToolProvider`），也可通过 `WriteToolProvider` Bean 提供自定义 `WriteTool`；两者会合并进 run 级写工具集（重名即失败）。只有 `agentx.runtime=agentscope` 会执行工具，每次写调用都会在 `tool.invoke` 之前经过 `ToolApprovalGate`，没有“跳过审批”的开关。
@@ -319,8 +351,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**115 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- 运行 `./scripts/verify-postgres.ps1`（或设置 `AGENTX_PG_TEST_URL` / `AGENTX_PG_TEST_USER` / `AGENTX_PG_TEST_PASSWORD` 后执行 `mvn test`）：**119 tests / 0 failures / 0 errors / 0 skipped**。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**127 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.13 不涉及 JDBC、迁移或并发改动，因此未重跑 PostgreSQL 实库验收；v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，本次新增的 12 个测试不依赖 PostgreSQL，合计 **131 个测试**。
 
 ## 设计起点
 
@@ -333,9 +365,9 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。后续按价值与风险排序：
+v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。后续按价值与风险排序：
 
-1. **凭据委派与权限**：每用户 OAuth/委托、密钥轮换、连接器级 RBAC 和审计；独立审批人/角色与可选四眼审批；避免把共享连接器 token 当作用户权限。
+1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、密钥轮换、连接器级 RBAC 和审计；独立审批人/角色与可选四眼审批。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，但宿主仍需实现授权与令牌生命周期。
 2. **连接器扩展与真实业务验收**：OpenAPI 受控导入（只注册显式允许的 operationId）、MCP 客户端（默认按写处理而非盲信 `readOnlyHint`），映射到现有只读/写端口；接真实业务系统做端到端验收。若提供 `DASHSCOPE_API_KEY`，同时补 AgentScope 真实模型在线冒烟与工具评测。
 3. **写操作强治理增强**：审批等待释放 worker 槽位的挂起/恢复、副作用分级、条件/批量批准与补偿对账工具；上游写幂等落实检查。
 4. **运行观测、配额与吞吐**：把用量接入价格表/成本估算、时间序列指标与告警；按租户/用户的配额与限流；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；备份/恢复与迁移回滚演练。
