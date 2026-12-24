@@ -4,6 +4,8 @@ import com.agentx.platform.connector.http.HttpReadOnlyToolConfig;
 import com.agentx.platform.connector.http.HttpReadOnlyToolProvider;
 import com.agentx.platform.connector.http.HttpWriteToolConfig;
 import com.agentx.platform.connector.http.HttpWriteToolProvider;
+import com.agentx.platform.connector.http.OpenApiReadOnlyImport;
+import com.agentx.platform.connector.http.OpenApiReadOnlyToolImporter;
 import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
@@ -12,14 +14,24 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -31,6 +43,8 @@ import java.util.Set;
 @ConditionalOnProperty(name = "agentx.connectors.http.enabled", havingValue = "true")
 @EnableConfigurationProperties(HttpConnectorProperties.class)
 public class HttpConnectorConfiguration {
+
+    private static final int MAX_OPENAPI_SPEC_BYTES = 2 * 1024 * 1024;
 
     @Bean
     ReadOnlyToolProvider httpReadOnlyToolProvider(
@@ -45,23 +59,23 @@ public class HttpConnectorConfiguration {
         DelegatedCredentialProvider credentialProvider
     ) {
         validateNonEmpty(properties);
-        if (properties.getTools().isEmpty()) {
+        Set<String> names = allNames(properties);
+        List<HttpReadOnlyToolConfig> configs = new ArrayList<>(
+            importedReadOnlyConfigs(properties, names));
+        for (HttpConnectorProperties.Tool tool : properties.getTools()) {
+            try {
+                HttpReadOnlyToolConfig config = toConfig(tool);
+                addName(names, config.name());
+                configs.add(config);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                    "Invalid agentx.connectors.http tool '" + tool.getName() + "': "
+                        + e.getMessage(), e);
+            }
+        }
+        if (configs.isEmpty()) {
             return ReadOnlyToolProvider.none();
         }
-        Set<String> names = allNames(properties);
-        List<HttpReadOnlyToolConfig> configs = properties.getTools().stream()
-            .map(tool -> {
-                try {
-                    HttpReadOnlyToolConfig config = toConfig(tool);
-                    addName(names, config.name());
-                    return config;
-                } catch (RuntimeException e) {
-                    throw new IllegalArgumentException(
-                        "Invalid agentx.connectors.http tool '" + tool.getName() + "': "
-                            + e.getMessage(), e);
-                }
-            })
-            .toList();
         requireCredentialProvider(configs.stream().anyMatch(c -> c.credentialHeader() != null),
             credentialProvider);
         return new HttpReadOnlyToolProvider(configs, credentialProvider);
@@ -114,9 +128,11 @@ public class HttpConnectorConfiguration {
     }
 
     private static void validateNonEmpty(HttpConnectorProperties properties) {
-        if (properties.getTools().isEmpty() && properties.getWriteTools().isEmpty()) {
+        if (properties.getTools().isEmpty() && properties.getWriteTools().isEmpty()
+            && properties.getOpenapi().isEmpty()) {
             throw new IllegalStateException(
-                "agentx.connectors.http.enabled=true requires at least one configured tool or write-tool");
+                "agentx.connectors.http.enabled=true requires at least one configured "
+                    + "tool, write-tool or openapi import");
         }
     }
 
@@ -132,7 +148,120 @@ public class HttpConnectorConfiguration {
         for (HttpConnectorProperties.WriteTool tool : properties.getWriteTools()) {
             addName(names, tool.getName());
         }
+        for (HttpConnectorProperties.OpenApi openApi : properties.getOpenapi()) {
+            if (openApi.getAllowedOperationIds() == null
+                || openApi.getAllowedOperationIds().isEmpty()) {
+                throw new IllegalArgumentException(
+                    "agentx.connectors.http openapi '" + openApiLabel(openApi)
+                        + "' must explicitly name at least one allowed-operation-id");
+            }
+            for (String operationId : openApi.getAllowedOperationIds()) {
+                addName(names, operationId);
+            }
+        }
         return new HashSet<>();
+    }
+
+    private List<HttpReadOnlyToolConfig> importedReadOnlyConfigs(
+        HttpConnectorProperties properties,
+        Set<String> names
+    ) {
+        if (properties.getOpenapi().isEmpty()) {
+            return List.of();
+        }
+        ResourceLoader loader = new DefaultResourceLoader();
+        List<HttpReadOnlyToolConfig> configs = new ArrayList<>();
+        for (HttpConnectorProperties.OpenApi openApi : properties.getOpenapi()) {
+            String label = openApiLabel(openApi);
+            try {
+                Map<String, Object> document =
+                    readOpenApiDocument(loader, openApi.getLocation());
+                List<HttpReadOnlyToolConfig> imported = OpenApiReadOnlyToolImporter.importTools(
+                    document, toImport(openApi, label));
+                for (HttpReadOnlyToolConfig config : imported) {
+                    addName(names, config.name());
+                    configs.add(config);
+                }
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                    "Invalid agentx.connectors.http openapi '" + label + "': "
+                        + e.getMessage(), e);
+            }
+        }
+        return configs;
+    }
+
+    private static OpenApiReadOnlyImport toImport(
+        HttpConnectorProperties.OpenApi openApi,
+        String label
+    ) {
+        URI baseUri = null;
+        if (openApi.getBaseUrl() != null && !openApi.getBaseUrl().isBlank()) {
+            try {
+                baseUri = URI.create(openApi.getBaseUrl().trim());
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("base-url is not a valid URI");
+            }
+        }
+        return new OpenApiReadOnlyImport(
+            label,
+            new LinkedHashSet<>(openApi.getAllowedOperationIds()),
+            baseUri,
+            openApi.getHeaders(),
+            openApi.getCredentialHeader(),
+            set(openApi.getAllowedTenants()),
+            set(openApi.getAllowedWorkspaces()),
+            set(openApi.getAllowedAgents()),
+            set(openApi.getAllowedUsers()),
+            set(openApi.getAllowedRoles()),
+            Duration.ofMillis(openApi.getConnectTimeoutMs()),
+            Duration.ofMillis(openApi.getRequestTimeoutMs()),
+            openApi.getMaxResponseBytes()
+        );
+    }
+
+    private static Map<String, Object> readOpenApiDocument(
+        ResourceLoader loader,
+        String location
+    ) {
+        if (location == null || location.isBlank()) {
+            throw new IllegalArgumentException("location must not be blank");
+        }
+        String trimmed = location.trim();
+        if (!trimmed.startsWith("classpath:") && !trimmed.startsWith("file:")) {
+            throw new IllegalArgumentException(
+                "location must be a classpath: or file: resource; remote specs are not fetched");
+        }
+        Resource resource = loader.getResource(trimmed);
+        if (!resource.exists()) {
+            throw new IllegalArgumentException("OpenAPI location does not exist: " + trimmed);
+        }
+        try (InputStream input = resource.getInputStream()) {
+            byte[] bytes = input.readNBytes(MAX_OPENAPI_SPEC_BYTES + 1);
+            if (bytes.length > MAX_OPENAPI_SPEC_BYTES) {
+                throw new IllegalArgumentException("OpenAPI document exceeds the size limit");
+            }
+            Map<String, Object> document;
+            try {
+                document = JsonMapper.builder().build().readValue(
+                    new String(bytes, StandardCharsets.UTF_8),
+                    new TypeReference<Map<String, Object>>() {
+                    });
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("OpenAPI document is not valid JSON");
+            }
+            if (document == null) {
+                throw new IllegalArgumentException("OpenAPI document must be a JSON object");
+            }
+            return document;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("OpenAPI location could not be read: " + trimmed);
+        }
+    }
+
+    private static String openApiLabel(HttpConnectorProperties.OpenApi openApi) {
+        return openApi.getName() == null || openApi.getName().isBlank()
+            ? String.valueOf(openApi.getLocation()) : openApi.getName();
     }
 
     private static void addName(Set<String> names, String name) {

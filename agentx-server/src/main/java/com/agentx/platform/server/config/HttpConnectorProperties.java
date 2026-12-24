@@ -18,6 +18,7 @@ public class HttpConnectorProperties {
     private boolean enabled;
     private List<Tool> tools = new ArrayList<>();
     private List<WriteTool> writeTools = new ArrayList<>();
+    private List<OpenApi> openapi = new ArrayList<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -41,6 +42,14 @@ public class HttpConnectorProperties {
 
     public void setWriteTools(List<WriteTool> writeTools) {
         this.writeTools = writeTools == null ? new ArrayList<>() : writeTools;
+    }
+
+    public List<OpenApi> getOpenapi() {
+        return openapi;
+    }
+
+    public void setOpenapi(List<OpenApi> openapi) {
+        this.openapi = openapi == null ? new ArrayList<>() : openapi;
     }
 
     public static class Tool {
@@ -319,6 +328,144 @@ public class HttpConnectorProperties {
 
         public void setAllowedWorkspaces(List<String> allowedWorkspaces) {
             this.allowedWorkspaces = allowedWorkspaces == null ? new ArrayList<>() : allowedWorkspaces;
+        }
+
+        public List<String> getAllowedAgents() {
+            return allowedAgents;
+        }
+
+        public void setAllowedAgents(List<String> allowedAgents) {
+            this.allowedAgents = allowedAgents == null ? new ArrayList<>() : allowedAgents;
+        }
+
+        public List<String> getAllowedUsers() {
+            return allowedUsers;
+        }
+
+        public void setAllowedUsers(List<String> allowedUsers) {
+            this.allowedUsers = allowedUsers == null ? new ArrayList<>() : allowedUsers;
+        }
+
+        public List<String> getAllowedRoles() {
+            return allowedRoles;
+        }
+
+        public void setAllowedRoles(List<String> allowedRoles) {
+            this.allowedRoles = allowedRoles == null ? new ArrayList<>() : allowedRoles;
+        }
+
+        public long getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(long connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public long getRequestTimeoutMs() {
+            return requestTimeoutMs;
+        }
+
+        public void setRequestTimeoutMs(long requestTimeoutMs) {
+            this.requestTimeoutMs = requestTimeoutMs;
+        }
+
+        public int getMaxResponseBytes() {
+            return maxResponseBytes;
+        }
+
+        public void setMaxResponseBytes(int maxResponseBytes) {
+            this.maxResponseBytes = maxResponseBytes;
+        }
+    }
+
+    /**
+     * Source-local OpenAPI JSON document and the explicit subset of GET
+     * operations that may be registered as read-only tools. Authentication,
+     * headers, timeouts and scopes are supplied here, never derived from the
+     * document's security schemes.
+     */
+    public static class OpenApi {
+
+        private String name;
+        private String location;
+        private List<String> allowedOperationIds = new ArrayList<>();
+        private String baseUrl;
+        private Map<String, String> headers = new LinkedHashMap<>();
+        private String credentialHeader;
+        private List<String> allowedTenants = new ArrayList<>();
+        private List<String> allowedWorkspaces = new ArrayList<>();
+        private List<String> allowedAgents = new ArrayList<>();
+        private List<String> allowedUsers = new ArrayList<>();
+        private List<String> allowedRoles = new ArrayList<>();
+        private long connectTimeoutMs = 3_000;
+        private long requestTimeoutMs = 5_000;
+        private int maxResponseBytes = 65_536;
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getLocation() {
+            return location;
+        }
+
+        public void setLocation(String location) {
+            this.location = location;
+        }
+
+        public List<String> getAllowedOperationIds() {
+            return allowedOperationIds;
+        }
+
+        public void setAllowedOperationIds(List<String> allowedOperationIds) {
+            this.allowedOperationIds = allowedOperationIds == null
+                ? new ArrayList<>() : allowedOperationIds;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public Map<String, String> getHeaders() {
+            return headers;
+        }
+
+        public void setHeaders(Map<String, String> headers) {
+            this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public String getCredentialHeader() {
+            return credentialHeader;
+        }
+
+        public void setCredentialHeader(String credentialHeader) {
+            this.credentialHeader = credentialHeader;
+        }
+
+        public List<String> getAllowedTenants() {
+            return allowedTenants;
+        }
+
+        public void setAllowedTenants(List<String> allowedTenants) {
+            this.allowedTenants = allowedTenants == null ? new ArrayList<>() : allowedTenants;
+        }
+
+        public List<String> getAllowedWorkspaces() {
+            return allowedWorkspaces;
+        }
+
+        public void setAllowedWorkspaces(List<String> allowedWorkspaces) {
+            this.allowedWorkspaces = allowedWorkspaces == null
+                ? new ArrayList<>() : allowedWorkspaces;
         }
 
         public List<String> getAllowedAgents() {

@@ -29,6 +29,7 @@
 - `ReadOnlyTool` 不得修改业务状态。不要绕过工具端口直接挂 AgentScope 工具；工具参数、原始结果和异常不得写入公共事件、日志或错误文案，公开工具事件只含 `toolCallId`/`toolName` 和稳定状态。
 - 新增工具事件必须经过 `RunService` 与 `RunStore` 的租约 fencing 和事务写入，不得从 AgentScope 回调线程直接写数据库。
 - HTTP 连接器每个工具必须显式声明 `allowed-tenants`；不要恢复全局工具可见性、跟随重定向、把上游错误正文回传模型，或在日志/异常中输出 header、URL query、参数或响应。
+- OpenAPI 只读导入（v0.23）：只能通过 `agentx.connectors.http.openapi` 的本地 `classpath:`/`file:` JSON 与显式 `allowed-operation-ids` 注册 `GET` 操作；只支持 path/query 标量参数并映射到现有 `HttpReadOnlyToolConfig` 的安全边界。不得导入写操作、header/cookie 参数、requestBody、外部/循环 `$ref`、operation/path-level servers、`allowReserved` 或非标量 schema，也不得根据 spec 的 security schemes 自动构造 header/凭据。base URL 只能来自 `base-url` 或具体 `servers[0].url`；静态 header、credential-header、timeout、max-response-bytes 与 allowed scopes 必须来自管理员配置，tenant 必须显式声明。导入工具必须与手写工具一起查重，继续使用固定 host/GET/无重定向/响应上限；错误启动时 fail-fast，不把 spec 内容或 header 值写入日志/错误。不要增加未经显式 allowlist 的全量操作/写操作导入或远程获取 spec 的路径。
 - 共享连接器 token 不是用户授权。provider 作用域只是第一层；对外工具必须依赖上游资源级权限，不能把共享 token 当成每用户身份。
 - 会话历史只从同一 session、当前 run 创建前已成功的 run 取用户输入和最终回复，必须经过 `ConversationHistoryPolicy` 的 run/字符预算；不要把 AgentScope Agent 实例或状态跨 run 复用，也不要把失败/取消/并发后续 run 或工具原始结果混进历史。
 - 模型用量只记录 provider 报告的数值和调用标识，不得把 prompt、回复、工具参数/结果或原始 SDK 对象写进 `model.usage`。预算在每次用量事件写入后累计；超限用固定 `"Run token budget exceeded"` 错误失败并保留已记录事件，但不要把它当调用前预估或用户授权。

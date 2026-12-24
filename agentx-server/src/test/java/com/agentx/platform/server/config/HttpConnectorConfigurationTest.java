@@ -267,6 +267,89 @@ class HttpConnectorConfigurationTest {
             request("tenant-a", "workspace-1", "alice", "agent-1")).size());
     }
 
+    @Test
+    void importsOnlyAllowedOpenApiGetOperationsWithExplicitScopes() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.openapi[0].name", "orders");
+        source.put("agentx.connectors.http.openapi[0].location", "classpath:openapi/orders.json");
+        source.put("agentx.connectors.http.openapi[0].allowed-operation-ids[0]", "getOrder");
+        source.put("agentx.connectors.http.openapi[0].allowed-tenants[0]", "tenant-a");
+        source.put("agentx.connectors.http.openapi[0].allowed-roles[0]", "finance");
+        source.put("agentx.connectors.http.openapi[0].headers.X-Api-Key",
+            "synthetic-import-config-key");
+        HttpConnectorProperties properties = new Binder(new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        ReadOnlyToolProvider provider =
+            configuration.buildReadOnlyToolProvider(properties, null);
+        var tools = provider.toolsFor(requestWithRoles(Set.of("finance")));
+
+        assertEquals(1, tools.size());
+        assertEquals("getOrder", tools.get(0).descriptor().name());
+        assertEquals("Get order", tools.get(0).descriptor().description());
+        assertTrue(tools.get(0).descriptor().inputSchema().toString().contains("orderId"));
+        assertTrue(provider.toolsFor(request("tenant-b", "workspace-1", "alice", "agent-1")).isEmpty());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of("ops"))).isEmpty());
+        assertTrue(configuration.buildWriteToolProvider(properties, null)
+            .toolsFor(requestWithRoles(Set.of("finance"))).isEmpty());
+    }
+
+    @Test
+    void openApiImportFailsFastForDuplicateNamesEmptyAllowlistAndMissingOperations() {
+        Map<String, Object> duplicateSource = new LinkedHashMap<>();
+        duplicateSource.put("agentx.connectors.http.enabled", "true");
+        duplicateSource.put("agentx.connectors.http.tools[0].name", "getOrder");
+        duplicateSource.put("agentx.connectors.http.openapi[0].name", "orders");
+        duplicateSource.put("agentx.connectors.http.openapi[0].location",
+            "classpath:openapi/orders.json");
+        duplicateSource.put("agentx.connectors.http.openapi[0].allowed-operation-ids[0]",
+            "getOrder");
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+        HttpConnectorProperties duplicate = new Binder(
+            new MapConfigurationPropertySource(duplicateSource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException duplicateError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildReadOnlyToolProvider(duplicate, null));
+        assertTrue(duplicateError.getMessage().contains("Duplicate HTTP tool name"),
+            duplicateError.getMessage());
+
+        Map<String, Object> emptySource = new LinkedHashMap<>();
+        emptySource.put("agentx.connectors.http.enabled", "true");
+        emptySource.put("agentx.connectors.http.openapi[0].name", "orders");
+        emptySource.put("agentx.connectors.http.openapi[0].location",
+            "classpath:openapi/orders.json");
+        HttpConnectorProperties empty = new Binder(new MapConfigurationPropertySource(emptySource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException emptyError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildReadOnlyToolProvider(empty, null));
+        assertTrue(emptyError.getMessage().contains("allowed-operation-id"),
+            emptyError.getMessage());
+
+        Map<String, Object> missingSource = new LinkedHashMap<>();
+        missingSource.put("agentx.connectors.http.enabled", "true");
+        missingSource.put("agentx.connectors.http.openapi[0].name", "orders");
+        missingSource.put("agentx.connectors.http.openapi[0].location",
+            "classpath:openapi/orders.json");
+        missingSource.put("agentx.connectors.http.openapi[0].allowed-operation-ids[0]",
+            "notThere");
+        missingSource.put("agentx.connectors.http.openapi[0].allowed-tenants[0]", "tenant-a");
+        HttpConnectorProperties missing = new Binder(
+            new MapConfigurationPropertySource(missingSource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException missingError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildReadOnlyToolProvider(missing, null));
+        assertTrue(missingError.getMessage().contains(
+            "Invalid agentx.connectors.http openapi 'orders'"), missingError.getMessage());
+        assertTrue(missingError.getMessage().contains("not found: notThere"),
+            missingError.getMessage());
+    }
+
     private static RuntimeRequest request(
         String tenantId,
         String workspaceId,
