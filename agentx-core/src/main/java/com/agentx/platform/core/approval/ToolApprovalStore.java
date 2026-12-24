@@ -35,13 +35,19 @@ public interface ToolApprovalStore {
     /**
      * Returns PENDING approvals for RUNNING runs in one tenant/workspace/agent
      * scope, excluding runs owned by {@code excludeExternalUserId}, oldest
-     * first. The limit is applied by the store.
+     * first by {@code (created_at, approval_id)}. The optional tool-name and
+     * request-owner filters only narrow that same queue; when {@code after} is
+     * present only rows strictly after that keyset position are returned. The
+     * limit is applied by the store.
      */
     List<ToolApproval> findPendingForApprover(
         String tenantId,
         String workspaceId,
         String agentId,
         String excludeExternalUserId,
+        String toolName,
+        String externalUserId,
+        PendingApprovalCursor after,
         int limit
     );
 

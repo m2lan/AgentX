@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.server.web.AuditController;
+import com.agentx.platform.server.web.ApprovalController;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,7 +33,9 @@ public class WebCorsConfiguration {
                     .allowedMethods("GET", "POST", "DELETE", "OPTIONS")
                     .allowedHeaders(
                         "Authorization", "Content-Type", "Idempotency-Key", "Accept", "Last-Event-ID")
-                    .exposedHeaders(AuditController.NEXT_CURSOR_HEADER)
+                    .exposedHeaders(
+                        AuditController.NEXT_CURSOR_HEADER,
+                        ApprovalController.NEXT_CURSOR_HEADER)
                     .allowCredentials(false)
                     .maxAge(600);
             }

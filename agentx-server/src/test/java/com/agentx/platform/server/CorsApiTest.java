@@ -70,7 +70,7 @@ class CorsApiTest {
     }
 
     @Test
-    void exposesTheAuditNextCursorHeaderToAllowedOrigins() throws Exception {
+    void exposesOnlyTheCursorResponseHeadersToAllowedOrigins() throws Exception {
         EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
         String auditor = tokens.issue("tenant-cors", "workspace-1", "auditor-1", "agent-1",
             120, List.of("auditor")).value();
@@ -88,6 +88,7 @@ class CorsApiTest {
         String exposed =
             response.headers().firstValue("Access-Control-Expose-Headers").orElse("").toLowerCase();
         assertTrue(exposed.contains("x-agentx-audit-next-cursor"), exposed);
+        assertTrue(exposed.contains("x-agentx-approval-next-cursor"), exposed);
         assertFalse(exposed.contains("authorization"), exposed);
         assertFalse(exposed.contains("*"), exposed);
     }

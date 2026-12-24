@@ -185,9 +185,16 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### GET /v1/approvals/pending
 
-跨 run 待审批队列（v0.16）。需要 embed bearer token 且 `roles` 含 `approver`，否则 `403 forbidden`。只返回**其他用户**在当前 token 的 tenant/workspace/agent 内、对应 run 为 `running` 的 `pending` 审批，按 `created_at, approvalId` 升序；自己 run 的审批不进入队列（owner 用 run 级列表或本 run 的 SSE）。
+跨 run 待审批队列（v0.16；v0.22 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `approver`，否则 `403 forbidden`。只返回**其他用户**在当前 token 的 tenant/workspace/agent 内、对应 run 为 `running` 的 `pending` 审批，按 `created_at`、`approval_id` 升序；自己 run 的审批不进入队列（owner 用 run 级列表或本 run 的 SSE）。
 
-查询参数 `limit` 可省略，默认 `50`，范围 `1–200`，越界或非法返回 `400 invalid_request`。返回 `ToolApprovalView[]`，结构与 `GET /v1/runs/{runId}/approvals` 相同，**包含 `arguments`**（只有 approver 角色可读取）；没有游标/翻页参数、过滤条件或推送。批准/拒绝仍调用下面的 run 级 approve/reject 接口，并由 `ApprovalAccessPolicy` 再次校验四眼规则。
+| 查询参数 | 含义 |
+|---|---|
+| `limit` | 可选，默认 50，范围 1–200；越界返回 `400 invalid_request`。 |
+| `toolName` | 可选，精确匹配工具名，1–128 字符。 |
+| `externalUserId` | 可选，精确匹配请求所属用户（run owner），1–128 字符。 |
+| `cursor` | 可选，上一页响应头 `X-AgentX-Approval-Next-Cursor` 的不透明值；非法游标返回 `400 invalid_request`。 |
+
+过滤值不能为空或超长，非法值返回 `400 invalid_request`；所有过滤条件都只在原队列内继续收窄，不能改变 tenant/workspace/agent 作用域、排除自己的 run、`running`/`pending` 条件或排序。返回 `ToolApprovalView[]`，结构与 `GET /v1/runs/{runId}/approvals` 相同，**包含 `arguments`**（只有 approver 角色可读取）；响应体形状保持旧客户端兼容。只要还有更多待办，响应头 `X-AgentX-Approval-Next-Cursor` 就返回游标，把该值原样作为下一次请求的 `cursor` 即可继续，最后一页不返回该头。游标只编码上一页最后一条的 `(createdAt, approvalId)` keyset 排序位置，不是授权凭证。没有推送；批准/拒绝仍调用下面的 run 级 approve/reject 接口，并由 `ApprovalAccessPolicy` 再次校验四眼规则。
 
 ```json
 [

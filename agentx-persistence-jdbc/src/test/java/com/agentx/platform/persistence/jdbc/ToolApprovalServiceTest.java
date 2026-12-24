@@ -3,6 +3,9 @@ package com.agentx.platform.persistence.jdbc;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.approval.PendingApprovalCursor;
+import com.agentx.platform.core.approval.PendingApprovalPage;
+import com.agentx.platform.core.approval.PendingApprovalQuery;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
@@ -22,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -175,7 +180,7 @@ class ToolApprovalServiceTest {
             "tenant-a", "workspace-1", "alice", "agent-1", "embed",
             now.plusSeconds(60), Set.of());
 
-        List<ToolApproval> queue = service.pendingForApprover(bobApprover, null);
+        List<ToolApproval> queue = service.pendingForApprover(bobApprover, (Integer) null);
         assertEquals(
             List.of("apr_queue_a1", "apr_queue_a2"),
             queue.stream().map(ToolApproval::approvalId).toList());
@@ -185,13 +190,95 @@ class ToolApprovalServiceTest {
                 .map(ToolApproval::approvalId).toList());
 
         PlatformException forbidden = assertThrows(PlatformException.class,
-            () -> service.pendingForApprover(aliceWithoutRole, null));
+            () -> service.pendingForApprover(aliceWithoutRole, (Integer) null));
         assertEquals(PlatformException.Code.FORBIDDEN, forbidden.code());
         PlatformException invalid = assertThrows(PlatformException.class,
             () -> service.pendingForApprover(bobApprover, 0));
         assertEquals(PlatformException.Code.INVALID_REQUEST, invalid.code());
         assertThrows(PlatformException.class,
             () -> service.pendingForApprover(bobApprover, 201));
+    }
+
+    @Test
+    void approverPendingQueueFiltersAndUsesKeysetCursorPagination() {
+        CreatedRun aliceRun = runningRunFor("alice");
+        CreatedRun carolRun = runningRunFor("carol");
+        Instant base = Clock.systemUTC().instant().truncatedTo(ChronoUnit.MILLIS);
+        createPending("apr_q_a1", aliceRun.run().runId(), "call_a1", "create_refund", base);
+        createPending("apr_q_a2", aliceRun.run().runId(), "call_a2", "create_note", base);
+        createPending("apr_q_c1", carolRun.run().runId(), "call_c1", "create_refund", base);
+        createPending("apr_q_c2", carolRun.run().runId(), "call_c2", "create_refund",
+            base.plusMillis(1));
+        Principal bobApprover = new Principal(
+            "tenant-a", "workspace-1", "bob", "agent-1", "embed",
+            base.plusSeconds(60), Set.of("approver"));
+
+        PendingApprovalPage first = service.pendingForApprover(
+            bobApprover, new PendingApprovalQuery(null, null, null, 2));
+        assertEquals(List.of("apr_q_a1", "apr_q_a2"), pendingIds(first));
+        PendingApprovalCursor after = PendingApprovalCursor.decode(first.nextCursor());
+        assertEquals(base, after.createdAt());
+        assertEquals("apr_q_a2", after.approvalId());
+
+        PendingApprovalPage second = service.pendingForApprover(
+            bobApprover, new PendingApprovalQuery(null, null, first.nextCursor(), 2));
+        assertEquals(List.of("apr_q_c1", "apr_q_c2"), pendingIds(second));
+        assertNull(second.nextCursor());
+
+        assertEquals(List.of("apr_q_a1", "apr_q_c1", "apr_q_c2"),
+            pendingIds(service.pendingForApprover(bobApprover,
+                new PendingApprovalQuery("create_refund", null, null, 20))));
+        assertEquals(List.of("apr_q_c1", "apr_q_c2"),
+            pendingIds(service.pendingForApprover(bobApprover,
+                new PendingApprovalQuery(null, "carol", null, 20))));
+        assertEquals(List.of("apr_q_c1", "apr_q_c2"),
+            pendingIds(service.pendingForApprover(bobApprover,
+                new PendingApprovalQuery("create_refund", "carol", null, 20))));
+        assertEquals(List.of(),
+            pendingIds(service.pendingForApprover(bobApprover,
+                new PendingApprovalQuery("missing_tool", null, null, 20))));
+
+        Principal otherTenant = new Principal(
+            "tenant-b", "workspace-1", "bob", "agent-1", "embed",
+            base.plusSeconds(60), Set.of("approver"));
+        assertEquals(List.of(), pendingIds(service.pendingForApprover(
+            otherTenant, new PendingApprovalQuery(null, null, null, 20))));
+
+        Principal aliceWithoutRole = new Principal(
+            "tenant-a", "workspace-1", "alice", "agent-1", "embed",
+            base.plusSeconds(60), Set.of());
+        assertEquals(PlatformException.Code.FORBIDDEN, assertThrows(PlatformException.class,
+            () -> service.pendingForApprover(aliceWithoutRole,
+                new PendingApprovalQuery(null, null, null, 20))).code());
+        for (PendingApprovalQuery invalid : List.of(
+            new PendingApprovalQuery(null, null, null, 0),
+            new PendingApprovalQuery(null, null, null, 201),
+            new PendingApprovalQuery(" ", null, null, 20),
+            new PendingApprovalQuery("t".repeat(129), null, null, 20),
+            new PendingApprovalQuery(null, "u".repeat(129), null, 20),
+            new PendingApprovalQuery(null, null, "not-a-cursor", 20),
+            new PendingApprovalQuery(null, null, "x".repeat(513), 20)
+        )) {
+            assertEquals(PlatformException.Code.INVALID_REQUEST,
+                assertThrows(PlatformException.class,
+                    () -> service.pendingForApprover(bobApprover, invalid)).code());
+        }
+    }
+
+    private void createPending(
+        String approvalId,
+        String runId,
+        String callId,
+        String toolName,
+        Instant createdAt
+    ) {
+        approvals.createPending(new ToolApproval(
+            approvalId, runId, callId, toolName, Map.of("orderId", "o-1"),
+            ToolApprovalStatus.PENDING, createdAt, null, null, null, null), createdAt);
+    }
+
+    private static List<String> pendingIds(PendingApprovalPage page) {
+        return page.items().stream().map(ToolApproval::approvalId).toList();
     }
 
     private ToolApproval awaitPending(String runId) throws Exception {

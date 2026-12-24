@@ -3,6 +3,7 @@ package com.agentx.platform.persistence.jdbc;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
+import com.agentx.platform.core.approval.PendingApprovalCursor;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.protocol.RunEventTypes;
@@ -16,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -110,9 +112,12 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
         String workspaceId,
         String agentId,
         String excludeExternalUserId,
+        String toolName,
+        String externalUserId,
+        PendingApprovalCursor after,
         int limit
     ) {
-        return jdbc.query(
+        StringBuilder sql = new StringBuilder(
             """
                 SELECT a.*
                 FROM agentx_tool_approval a
@@ -123,11 +128,31 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                   AND r.workspace_id = ?
                   AND r.agent_id = ?
                   AND r.external_user_id <> ?
-                ORDER BY a.created_at, a.approval_id
-                LIMIT ?
-                """,
-            mapper, tenantId, workspaceId, agentId, excludeExternalUserId, limit
-        );
+                """);
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(tenantId);
+        arguments.add(workspaceId);
+        arguments.add(agentId);
+        arguments.add(excludeExternalUserId);
+        if (toolName != null) {
+            sql.append(" AND a.tool_name = ?");
+            arguments.add(toolName);
+        }
+        if (externalUserId != null) {
+            sql.append(" AND r.external_user_id = ?");
+            arguments.add(externalUserId);
+        }
+        if (after != null) {
+            sql.append(
+                " AND (a.created_at > ? OR (a.created_at = ? AND a.approval_id > ?))");
+            long createdAt = after.createdAt().toEpochMilli();
+            arguments.add(createdAt);
+            arguments.add(createdAt);
+            arguments.add(after.approvalId());
+        }
+        sql.append(" ORDER BY a.created_at, a.approval_id LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), mapper, arguments.toArray());
     }
 
     @Override

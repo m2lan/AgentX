@@ -8,6 +8,7 @@ import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.session.SessionService;
+import com.agentx.platform.server.web.ApprovalController;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -174,6 +177,99 @@ class ApprovalFourEyesApiTest {
             bobToken).statusCode());
         assertEquals(200, send("POST", runPath + "/apr_four_1/approve", bobToken).statusCode());
         assertEquals(409, send("POST", runPath + "/apr_four_1/reject", bobToken).statusCode());
+    }
+
+    @Test
+    void pendingQueueSupportsScopedFiltersAndKeysetCursorPagination() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        String tenant = "tenant-queue-page";
+        String aliceToken = tokens.issue(tenant, "workspace-1", "alice", "agent-1", 120).value();
+        String carolToken = tokens.issue(tenant, "workspace-1", "carol", "agent-1", 120).value();
+        String bobApproverToken = tokens.issue(
+            tenant, "workspace-1", "bob", "agent-1", 120, List.of("approver")).value();
+        String otherTenantApproverToken = tokens.issue(
+            "tenant-queue-other", "workspace-1", "bob", "agent-1", 120,
+            List.of("approver")).value();
+        Principal alice = tokens.verify(aliceToken);
+        Principal carol = tokens.verify(carolToken);
+        SessionService sessions = context.getBean(SessionService.class);
+        RunService runs = context.getBean(RunService.class);
+        ToolApprovalStore approvals = context.getBean(ToolApprovalStore.class);
+        AgentRun aliceRun = runs.start(alice,
+            sessions.create(alice, "queue page alice", null).sessionId(), "a", "queue-page-a").run();
+        runs.claimForExecution(aliceRun.runId(), "queue-page-worker",
+            Instant.now().plusSeconds(60));
+        AgentRun carolRun = runs.start(carol,
+            sessions.create(carol, "queue page carol", null).sessionId(), "c", "queue-page-c").run();
+        runs.claimForExecution(carolRun.runId(), "queue-page-worker",
+            Instant.now().plusSeconds(60));
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        createPending(approvals, "apr_qp_a1", aliceRun.runId(), "call_a1", "create_refund", base);
+        createPending(approvals, "apr_qp_a2", aliceRun.runId(), "call_a2", "create_note", base);
+        createPending(approvals, "apr_qp_c1", carolRun.runId(), "call_c1", "create_refund", base);
+        createPending(approvals, "apr_qp_c2", carolRun.runId(), "call_c2", "create_refund",
+            base.plusMillis(1));
+
+        HttpResponse<String> first =
+            send("GET", "/v1/approvals/pending?limit=2", bobApproverToken);
+        assertEquals(List.of("apr_qp_a1", "apr_qp_a2"), approvalIds(first));
+        assertTrue(first.body().contains("\"arguments\""), first.body());
+        String cursor = first.headers()
+            .firstValue(ApprovalController.NEXT_CURSOR_HEADER).orElseThrow();
+        HttpResponse<String> second = send(
+            "GET", "/v1/approvals/pending?limit=2&cursor=" + cursor, bobApproverToken);
+        assertEquals(List.of("apr_qp_c1", "apr_qp_c2"), approvalIds(second));
+        assertTrue(second.headers()
+            .firstValue(ApprovalController.NEXT_CURSOR_HEADER).isEmpty());
+
+        assertEquals(List.of("apr_qp_a1", "apr_qp_c1", "apr_qp_c2"), approvalIds(
+            send("GET", "/v1/approvals/pending?toolName=create_refund", bobApproverToken)));
+        assertEquals(List.of("apr_qp_c1", "apr_qp_c2"), approvalIds(
+            send("GET", "/v1/approvals/pending?externalUserId=carol", bobApproverToken)));
+        assertEquals(List.of("apr_qp_c1", "apr_qp_c2"), approvalIds(send(
+            "GET", "/v1/approvals/pending?toolName=create_refund&externalUserId=carol",
+            bobApproverToken)));
+        assertEquals(List.of(), approvalIds(
+            send("GET", "/v1/approvals/pending?toolName=missing_tool", bobApproverToken)));
+        assertEquals(List.of(), approvalIds(
+            send("GET", "/v1/approvals/pending", otherTenantApproverToken)));
+        assertEquals(403,
+            send("GET", "/v1/approvals/pending", aliceToken).statusCode());
+
+        for (String invalidQuery : List.of(
+            "cursor=not-a-cursor",
+            "toolName=",
+            "toolName=" + "t".repeat(129),
+            "externalUserId=" + "u".repeat(129),
+            "limit=0",
+            "limit=201"
+        )) {
+            assertEquals(400,
+                send("GET", "/v1/approvals/pending?" + invalidQuery, bobApproverToken).statusCode(),
+                invalidQuery);
+        }
+    }
+
+    private static void createPending(
+        ToolApprovalStore approvals,
+        String approvalId,
+        String runId,
+        String callId,
+        String toolName,
+        Instant createdAt
+    ) {
+        approvals.createPending(new ToolApproval(
+            approvalId, runId, callId, toolName, Map.of("orderId", "o-1", "amount", 42),
+            ToolApprovalStatus.PENDING, createdAt, null, null, null, null), createdAt);
+    }
+
+    private List<String> approvalIds(HttpResponse<String> response) throws Exception {
+        assertEquals(200, response.statusCode(), response.body());
+        List<String> ids = new ArrayList<>();
+        for (JsonNode item : json.readTree(response.body())) {
+            ids.add(item.get("approvalId").asString());
+        }
+        return ids;
     }
 
     private HttpResponse<String> send(String method, String path, String token) throws Exception {

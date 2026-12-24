@@ -25,6 +25,12 @@ import java.util.UUID;
  */
 public final class ToolApprovalService implements ToolApprovalGate {
 
+    public static final int DEFAULT_PENDING_LIMIT = 50;
+    public static final int MAX_PENDING_LIMIT = 200;
+
+    private static final int MAX_PENDING_FILTER_LENGTH = 128;
+    private static final int MAX_CURSOR_LENGTH = 512;
+
     private final RunStore runs;
     private final ToolApprovalStore approvals;
     private final Clock clock;
@@ -174,17 +180,70 @@ public final class ToolApprovalService implements ToolApprovalGate {
      * request as review work.
      */
     public List<ToolApproval> pendingForApprover(Principal actor, Integer requestedLimit) {
+        return pendingForApprover(actor, PendingApprovalQuery.firstPage(requestedLimit)).items();
+    }
+
+    /**
+     * Returns one page of the scoped approver queue after applying optional
+     * narrowing filters and a keyset cursor, still restricted to other users'
+     * PENDING approvals on RUNNING runs.
+     */
+    public PendingApprovalPage pendingForApprover(
+        Principal actor,
+        PendingApprovalQuery query
+    ) {
         Objects.requireNonNull(actor, "actor");
+        Objects.requireNonNull(query, "query");
         if (!accessPolicy.hasApproverRole(actor)) {
             throw new PlatformException(
                 PlatformException.Code.FORBIDDEN, "The approver role is required");
         }
-        int limit = requestedLimit == null ? 50 : requestedLimit;
-        if (limit < 1 || limit > 200) {
-            throw PlatformException.invalid("limit must be between 1 and 200");
+        int limit = query.limit() == null ? DEFAULT_PENDING_LIMIT : query.limit();
+        if (limit < 1 || limit > MAX_PENDING_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_PENDING_LIMIT);
         }
-        return approvals.findPendingForApprover(
-            actor.tenantId(), actor.workspaceId(), actor.agentId(), actor.externalUserId(), limit);
+        requirePendingFilterBounded("toolName", query.toolName());
+        requirePendingFilterBounded("externalUserId", query.externalUserId());
+        PendingApprovalCursor after = query.cursor() == null
+            ? null
+            : decodePendingCursor(query.cursor());
+        List<ToolApproval> rows = approvals.findPendingForApprover(
+            actor.tenantId(),
+            actor.workspaceId(),
+            actor.agentId(),
+            actor.externalUserId(),
+            query.toolName(),
+            query.externalUserId(),
+            after,
+            limit + 1
+        );
+        if (rows.size() <= limit) {
+            return new PendingApprovalPage(rows, null);
+        }
+        List<ToolApproval> items = List.copyOf(rows.subList(0, limit));
+        ToolApproval last = items.get(items.size() - 1);
+        String nextCursor = new PendingApprovalCursor(
+            last.createdAt(), last.approvalId()).encode();
+        return new PendingApprovalPage(items, nextCursor);
+    }
+
+    private static PendingApprovalCursor decodePendingCursor(String cursor) {
+        if (cursor.length() > MAX_CURSOR_LENGTH) {
+            throw PlatformException.invalid("cursor is invalid");
+        }
+        try {
+            return PendingApprovalCursor.decode(cursor);
+        } catch (IllegalArgumentException exception) {
+            throw PlatformException.invalid("cursor is invalid");
+        }
+    }
+
+    private static void requirePendingFilterBounded(String name, String value) {
+        if (value != null && (value.isBlank() || value.length() > MAX_PENDING_FILTER_LENGTH)) {
+            throw PlatformException.invalid(
+                name + " must be between 1 and " + MAX_PENDING_FILTER_LENGTH + " characters");
+        }
     }
 
     private AgentRun requireViewableRun(Principal actor, String runId) {

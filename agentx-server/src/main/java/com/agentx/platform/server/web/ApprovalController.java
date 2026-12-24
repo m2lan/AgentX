@@ -2,9 +2,12 @@ package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.approval.PendingApprovalPage;
+import com.agentx.platform.core.approval.PendingApprovalQuery;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.server.security.RequestAuthentication;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +28,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1")
 public class ApprovalController {
+
+    public static final String NEXT_CURSOR_HEADER = "X-AgentX-Approval-Next-Cursor";
 
     private final RequestAuthentication authentication;
     private final ToolApprovalService approvals;
@@ -52,15 +57,25 @@ public class ApprovalController {
      * tenant/workspace/agent scope.
      */
     @GetMapping("/approvals/pending")
-    public List<ToolApprovalView> pending(
+    public ResponseEntity<List<ToolApprovalView>> pending(
         @RequestHeader(name = "Authorization", required = false) String authorization,
-        @RequestParam(name = "limit", required = false) Integer limit
+        @RequestParam(name = "limit", required = false) Integer limit,
+        @RequestParam(name = "toolName", required = false) String toolName,
+        @RequestParam(name = "externalUserId", required = false) String externalUserId,
+        @RequestParam(name = "cursor", required = false) String cursor
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.pendingForApprover(principal, limit)
+        PendingApprovalPage page = approvals.pendingForApprover(
+            principal,
+            new PendingApprovalQuery(toolName, externalUserId, cursor, limit));
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items()
             .stream()
             .map(ApiViews::approval)
-            .toList();
+            .toList());
     }
 
     @PostMapping("/runs/{runId}/approvals/{approvalId}/approve")
