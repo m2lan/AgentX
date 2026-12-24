@@ -5,6 +5,8 @@ import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
+import com.agentx.platform.core.audit.AuditStore;
+import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.run.ConversationHistoryPolicy;
@@ -12,6 +14,7 @@ import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
+import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
@@ -80,6 +83,17 @@ public class PlatformConfiguration {
         ObjectMapper json
     ) {
         return new JdbcRunStore(jdbc, new TransactionTemplate(transactions), json);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    AuditStore auditStore(JdbcTemplate jdbc, ObjectMapper json) {
+        return new JdbcAuditStore(jdbc, json);
+    }
+
+    @Bean
+    ToolCallAuditService toolCallAuditService(AuditStore audit) {
+        return new ToolCallAuditService(audit);
     }
 
     @Bean

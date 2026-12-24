@@ -2,10 +2,12 @@ package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.SessionView;
 import com.agentx.platform.protocol.ToolApprovalView;
+import com.agentx.platform.protocol.ToolCallAuditView;
 
 import java.util.Locale;
 
@@ -53,6 +55,18 @@ final class ApiViews {
             approval.decidedBy(),
             approval.completedAt(),
             approval.error()
+        );
+    }
+
+    static ToolCallAuditView toolCallAudit(ToolCallAudit audit) {
+        return new ToolCallAuditView(
+            audit.runId(),
+            audit.externalUserId(),
+            audit.toolCallId(),
+            audit.toolName(),
+            audit.eventType(),
+            audit.sequence(),
+            audit.occurredAt()
         );
     }
 }

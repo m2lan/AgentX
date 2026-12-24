@@ -38,7 +38,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 `ttlSeconds` 可省略，默认 900，范围 30–3600。ID 允许字母数字开头，由字母数字及 `._:@+~-` 组成，最多 128 个字符。
 
-`roles` 可省略，是宿主后端才能签发的角色声明；最多 16 个，名字须匹配 `[A-Za-z][A-Za-z0-9_.:-]{0,63}`，重复项会去重、顺序会规范化。`approver` 用于独立审批（v0.15）；其他角色可由 HTTP 工具的 `allowed-roles` 用作连接器工具门（v0.17），未命中的角色不授予连接器可见性。旧 token 没有角色。角色不单独回显在响应中；它由签名保护并解析到服务端的 `Principal.roles()`，客户端不能修改。
+`roles` 可省略，是宿主后端才能签发的角色声明；最多 16 个，名字须匹配 `[A-Za-z][A-Za-z0-9_.:-]{0,63}`，重复项会去重、顺序会规范化。`approver` 用于独立审批（v0.15），`auditor` 用于只读工具调用审计（v0.18）；其他角色可由 HTTP 工具的 `allowed-roles` 用作连接器工具门（v0.17），未命中的角色不授予连接器可见性。旧 token 没有角色。角色不单独回显在响应中；它由签名保护并解析到服务端的 `Principal.roles()`，客户端不能修改。
 
 创建 run 时平台把 `roles` 写入该 run 的角色快照（schema V5 的 `agentx_run.roles_json`）；之后 token 过期不会改变已创建 run 的角色，同一 session 的新 run 按新 token 重新快照。升级前旧 run 的角色快照为空，因此看不到声明了 `allowed-roles` 的工具。角色快照不进入 `RunView` 或公共事件。
 
@@ -217,13 +217,33 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 写幂等（v0.12）：审批通过后，平台把该审批的 `approvalId` 作为幂等键传给 `WriteTool`（`ToolInvocation.idempotencyKey()`）。内置 HTTP 写连接器自动把它放进配置的幂等请求头（默认 `Idempotency-Key`），上游系统可据此去重；但平台不保证上游已实现幂等，也不提供补偿或撤销。
 
+### GET /v1/audit/tool-calls
+
+只读连接器工具调用审计（v0.18）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，最新在前（`occurred_at`、`sequence`、`run_id` 降序）；不按 run owner 过滤，包含 auditor 自己的 run。
+
+查询参数 `limit` 可省略，默认 100，范围 1–500，越界或非法返回 `400 invalid_request`。响应 `ToolCallAuditView[]` 只含 `runId`、`externalUserId`、`toolCallId`、`toolName`、`eventType`、`sequence`、`occurredAt`；**不含**工具参数、结果、错误文案、模型文本或审批细节。不提供分页游标、时间/工具过滤、导出或推送。
+
+```json
+[
+  {
+    "runId": "run_...",
+    "externalUserId": "alice",
+    "toolCallId": "call_...",
+    "toolName": "lookup_customer",
+    "eventType": "tool.call.started",
+    "sequence": 12,
+    "occurredAt": "2026-12-24T08:00:00Z"
+  }
+]
+```
+
 ## 错误语义
 
 | HTTP | code | 含义 |
 |---|---|---|
 | 400 | `invalid_request` | 字段格式、长度、ttl 或请求体无效 |
 | 401 | `unauthenticated` | 缺少/无效/过期 token，或管理员密钥不对 |
-| 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批，或访问审批队列但无 `approver` 角色） |
+| 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批、无 `approver` 角色访问审批队列、无 `auditor` 角色访问审计） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
 | 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
 | 500 | `internal_error` | 未预期错误 |

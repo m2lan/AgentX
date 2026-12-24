@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
@@ -356,6 +357,37 @@ class JdbcPersistenceTest {
         assertEquals(Set.of("finance", "approver"),
             runs.findById(queued.runId()).orElseThrow().roles());
         assertTrue(newRun("run_no_roles", session, NOW).roles().isEmpty());
+    }
+
+    @Test
+    void auditStoreReadsOnlyScopedToolCallEventsNewestFirst() {
+        AgentSession session = createSession("sess_audit");
+        AgentRun run = newRun("run_audit", session, NOW);
+        runs.create(run, null);
+        runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        runs.appendToolEvent(run.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_a", "lookup_customer", null, NOW.plusSeconds(2));
+        runs.appendToolEvent(run.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_a", "lookup_customer", null, NOW.plusSeconds(3));
+        runs.appendToolEvent(run.runId(), WORKER, RunEventTypes.TOOL_CALL_FAILED,
+            "call_b", "create_note", "safe failure", NOW.plusSeconds(4));
+        runs.appendMessageDelta(run.runId(), WORKER, "secret reply", NOW.plusSeconds(5));
+
+        JdbcAuditStore audit = new JdbcAuditStore(jdbc, JsonMapper.builder().build());
+        List<ToolCallAudit> events =
+            audit.findToolCalls("tenant-a", "workspace-1", "agent-1", 10);
+
+        assertEquals(List.of("call_b", "call_a", "call_a"),
+            events.stream().map(ToolCallAudit::toolCallId).toList());
+        assertEquals(RunEventTypes.TOOL_CALL_FAILED, events.get(0).eventType());
+        assertEquals("create_note", events.get(0).toolName());
+        assertEquals("alice", events.get(0).externalUserId());
+        assertEquals(1, audit.findToolCalls("tenant-a", "workspace-1", "agent-1", 1).size());
+        assertTrue(audit.findToolCalls("tenant-b", "workspace-1", "agent-1", 10).isEmpty());
+        assertTrue(audit.findToolCalls("tenant-a", "workspace-2", "agent-1", 10).isEmpty());
+        assertTrue(audit.findToolCalls("tenant-a", "workspace-1", "agent-2", 10).isEmpty());
+        assertFalse(events.toString().contains("secret"), "audit must not contain reply text");
+        assertFalse(events.toString().contains("safe failure"), "audit must not contain tool errors");
     }
 
     private AgentSession createSession(String sessionId) {
