@@ -33,7 +33,8 @@
 - 会话历史只从同一 session、当前 run 创建前已成功的 run 取用户输入和最终回复，必须经过 `ConversationHistoryPolicy` 的 run/字符预算；不要把 AgentScope Agent 实例或状态跨 run 复用，也不要把失败/取消/并发后续 run 或工具原始结果混进历史。
 - 模型用量只记录 provider 报告的数值和调用标识，不得把 prompt、回复、工具参数/结果或原始 SDK 对象写进 `model.usage`。预算在每次用量事件写入后累计；超限用固定 `"Run token budget exceeded"` 错误失败并保留已记录事件，但不要把它当调用前预估或用户授权。
 - 数据库结构变更只能追加 `db/migration/V<n>__*.sql` 并在 `JdbcSchemaMigrator` 登记，绝不修改/重排已发布迁移；新迁移同时验证全新库与最近旧 schema 的升级。不要再恢复 `schema.sql` 或 `spring.sql.init` 并行建表，不要绕过迁移锁改 schema 版本。
-- 写工具只能经 `WriteToolProvider` 进入 run，任何执行前都必须通过 `ToolApprovalGate` 返回 APPROVED；拒绝/过期/取消/审批不可用都不得调用写工具。不要把审批参数或批准细节写进公共事件；审批查询只对 run owner。
+- 写工具只能经 `WriteToolProvider` 进入 run，任何执行前都必须通过 `ToolApprovalGate` 返回 APPROVED；拒绝/过期/取消/审批不可用都不得调用写工具。不要把审批参数或批准细节写进公共事件；审批查询/决定只对 run owner 或同 tenant/workspace/agent 且带服务端签名 `approver` 角色的主体（角色来自 admin 签发的 token，不能来自请求体/模型参数）。`require-independent-approver=true` 时 owner 即使带 `approver` 也不得自批（403）；无角色或跨作用域统一 404。四眼只表示发起人 ≠ 批准人，不是双人多级审批。
+- 角色声明（v0.15 当前仅 `approver` 有语义）只能由宿主后端的 embed token 签发 API 写入；最多 16 个、按固定字符集校验并去重排序，新 token 用 `v3` payload 携带，旧 v1/v2 token 解析为空角色。不要把角色当作连接器级 RBAC 或放宽既有资源归属检查。
 - 不要把审批通过当成写操作幂等或补偿；宿主工具仍须实现副作用幂等。取消/租约过期只取消 PENDING，任何已 APPROVED/已开始的写入都按可能发生处理，不可自动重试。
 - 取消传播：运行中的 run 靠 `RunService.cancelSignal`（`takeUntilOther` + `cancelCheckInterval`）和 `AgentRuntime.interrupt` 取消上游 Flux 并中断工具线程；不要在 Controller 或 SSE 线程直接调用 runtime，也不要承诺外部已发出的写可回滚。工具包装必须保持可中断（`interruptibleCall` 的 `FutureTask.cancel(true)`），HTTP 连接器必须用可取消的 `sendAsync` 并在 `InterruptedException` 时取消 future。
 - HTTP 写连接器幂等：`AgentScopeRuntime` 只在审批 APPROVED 后把 `approvalId` 作为 `ToolInvocation.idempotencyKey` 传给 `WriteTool`；`HttpWriteTool` 的幂等 header 值只能是安全字符集内的平台键或 SHA-256 fallback，不得把模型原始 `callId` 直接写入请求头。

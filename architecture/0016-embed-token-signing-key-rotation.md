@@ -4,6 +4,8 @@
 - 日期：2026-12-24
 - 前置：[ADR 0001](0001-foundation.md)（embed token 与服务端主体）
 
+> v0.15 更新：新签发 token 改为 `v3.<keyId>.<payload>.<signature>`，payload 追加角色字段，见 [ADR 0017](0017-independent-approver-role-and-four-eyes.md)。`v2` token 仍按本文规则验证；key ring 与轮换流程不变。
+
 ## 背景
 
 `EmbedTokenService` 原先只有一个 `signing-secret`，token 格式是 `v1.<payload>.<signature>`。更换 secret 会让所有尚未过期的 token（最长 TTL 3600 秒）立即失效；不换又无法在轮换后拒绝旧密钥签发的 token。上一版凭据委派解决了“凭据按用户取”，这一版补齐同一安全面里的签名密钥轮换。

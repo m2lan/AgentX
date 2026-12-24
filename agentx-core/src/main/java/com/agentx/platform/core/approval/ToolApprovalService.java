@@ -1,6 +1,7 @@
 package com.agentx.platform.core.approval;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
@@ -29,6 +30,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
     private final Clock clock;
     private final Duration ttl;
     private final Duration pollInterval;
+    private final ApprovalAccessPolicy accessPolicy;
 
     public ToolApprovalService(
         RunStore runs,
@@ -36,6 +38,17 @@ public final class ToolApprovalService implements ToolApprovalGate {
         Clock clock,
         Duration ttl,
         Duration pollInterval
+    ) {
+        this(runs, approvals, clock, ttl, pollInterval, new ApprovalAccessPolicy(false));
+    }
+
+    public ToolApprovalService(
+        RunStore runs,
+        ToolApprovalStore approvals,
+        Clock clock,
+        Duration ttl,
+        Duration pollInterval,
+        ApprovalAccessPolicy accessPolicy
     ) {
         this.runs = Objects.requireNonNull(runs, "runs");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
@@ -48,6 +61,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
         }
         this.ttl = ttl;
         this.pollInterval = pollInterval;
+        this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy");
     }
 
     @Override
@@ -119,6 +133,51 @@ public final class ToolApprovalService implements ToolApprovalGate {
             }
         }
         return approvals.findByRun(runId);
+    }
+
+    /**
+     * Lists approvals only when the authenticated caller is the run owner or a
+     * scoped {@code approver}. Unknown and out-of-scope runs look the same.
+     */
+    public List<ToolApproval> list(Principal actor, String runId) {
+        requireViewableRun(actor, runId);
+        return list(runId);
+    }
+
+    /**
+     * Decides an approval with caller authorization. Under independent approval,
+     * the owner can still view the request but receives {@code 403 forbidden}
+     * when trying to decide; a different same-scope approver is required.
+     */
+    public ToolApproval decide(
+        Principal actor,
+        String runId,
+        String approvalId,
+        boolean approve
+    ) {
+        AgentRun run = requireViewableRun(actor, runId);
+        approvals.findById(approvalId)
+            .filter(found -> found.runId().equals(runId))
+            .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+        if (!accessPolicy.mayDecide(actor, run)) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN,
+                "An independent approver is required to decide this approval");
+        }
+        return decide(runId, approvalId, approve, actor.externalUserId());
+    }
+
+    private AgentRun requireViewableRun(Principal actor, String runId) {
+        Objects.requireNonNull(actor, "actor");
+        if (runId == null || runId.isBlank()) {
+            throw PlatformException.notFound("Run not found");
+        }
+        AgentRun run = runs.findById(runId)
+            .orElseThrow(() -> PlatformException.notFound("Run not found"));
+        if (!accessPolicy.mayView(actor, run)) {
+            throw PlatformException.notFound("Run not found");
+        }
+        return run;
     }
 
     /**

@@ -56,7 +56,7 @@ class EmbedTokenRotationConfigurationTest {
         String newToken = service
             .issue("tenant-a", "workspace-1", "alice", "agent-1", null)
             .value();
-        assertTrue(newToken.startsWith("v2.k2."));
+        assertTrue(newToken.startsWith("v3.k2."));
 
         properties.getVerificationKeys().clear();
         EmbedTokenService afterOldKeyRemoval = configuration.embedTokenService(properties, clock);
@@ -77,7 +77,7 @@ class EmbedTokenRotationConfigurationTest {
         EmbedTokenService service = new PlatformConfiguration().embedTokenService(
             properties, Clock.fixed(NOW, ZoneOffset.UTC));
         String token = service.issue("tenant-a", "workspace-1", "alice", "agent-1", null).value();
-        assertTrue(token.startsWith("v2.k1."));
+        assertTrue(token.startsWith("v3.k1."));
         assertEquals("alice", service.verify(token).externalUserId());
     }
 }

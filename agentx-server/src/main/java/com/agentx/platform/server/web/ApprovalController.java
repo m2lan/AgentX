@@ -3,7 +3,6 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.auth.Principal;
-import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.server.security.RequestAuthentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,25 +15,24 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Human confirmation endpoints for write-tool requests. The same authenticated
- * run owner is allowed to decide in this baseline; independent approver roles
- * are not implemented yet.
+ * Human confirmation endpoints for write-tool requests. Authorization is
+ * enforced inside {@link ToolApprovalService}: the run owner can inspect
+ * approvals, and a same-scope principal with the {@code approver} role can
+ * inspect and decide them. The optional independent-approver mode forbids the
+ * run owner from deciding.
  */
 @RestController
 @RequestMapping("/v1")
 public class ApprovalController {
 
     private final RequestAuthentication authentication;
-    private final RunService runs;
     private final ToolApprovalService approvals;
 
     public ApprovalController(
         RequestAuthentication authentication,
-        RunService runs,
         ToolApprovalService approvals
     ) {
         this.authentication = authentication;
-        this.runs = runs;
         this.approvals = approvals;
     }
 
@@ -44,8 +42,7 @@ public class ApprovalController {
         @PathVariable String runId
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        runs.requireOwned(principal, runId);
-        return approvals.list(runId).stream().map(ApiViews::approval).toList();
+        return approvals.list(principal, runId).stream().map(ApiViews::approval).toList();
     }
 
     @PostMapping("/runs/{runId}/approvals/{approvalId}/approve")
@@ -73,9 +70,8 @@ public class ApprovalController {
         boolean approve
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        runs.requireOwned(principal, runId);
         ToolApproval approval = approvals.decide(
-            runId, approvalId, approve, principal.externalUserId());
+            principal, runId, approvalId, approve);
         return ApiViews.approval(approval);
     }
 }

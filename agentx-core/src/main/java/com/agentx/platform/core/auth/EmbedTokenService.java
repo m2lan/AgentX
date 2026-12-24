@@ -11,9 +11,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -22,20 +25,23 @@ import java.util.regex.Pattern;
  * <p>The token format is private to the platform. Hosts must treat the value as
  * opaque and must obtain it from their own backend using the admin key.</p>
  *
- * <p>New tokens are signed with the active key and carry its public key id so a
- * rotation can keep the previous key available for verification until all old
- * tokens have expired. Legacy tokens without a key id are verified against the
- * whole configured key ring.</p>
+ * <p>New tokens are signed with the active key, carry its public key id and a
+ * bounded set of host-issued roles so a rotation can keep the previous key
+ * available for verification until all old tokens have expired. Legacy v2
+ * tokens without roles and v1 tokens without a key id remain verifiable.</p>
  */
 public final class EmbedTokenService {
 
     private static final String VERSION_V1 = "v1";
     private static final String VERSION_V2 = "v2";
+    private static final String VERSION_V3 = "v3";
     private static final String EMBED_SCOPE = "embed";
     private static final int DEFAULT_TTL_SECONDS = 900;
     private static final int MIN_TTL_SECONDS = 30;
     private static final int MAX_TTL_SECONDS = 3600;
+    private static final int MAX_ROLES = 16;
     private static final Pattern SAFE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._:@+~-]{0,127}$");
+    private static final Pattern SAFE_ROLE = Pattern.compile("^[A-Za-z][A-Za-z0-9_.:-]{0,63}$");
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
@@ -83,6 +89,17 @@ public final class EmbedTokenService {
         String agentId,
         Integer requestedTtlSeconds
     ) {
+        return issue(tenantId, workspaceId, externalUserId, agentId, requestedTtlSeconds, List.of());
+    }
+
+    public IssuedToken issue(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Integer requestedTtlSeconds,
+        List<String> roles
+    ) {
         validateId("tenantId", tenantId);
         validateId("workspaceId", workspaceId);
         validateId("externalUserId", externalUserId);
@@ -97,6 +114,7 @@ public final class EmbedTokenService {
         Instant issuedAt = clock.instant();
         long issuedEpoch = issuedAt.getEpochSecond();
         long expiresEpoch = issuedEpoch + ttlSeconds;
+        List<String> normalizedRoles = normalizeRoles(roles);
         String payload = String.join("\n",
             tenantId,
             workspaceId,
@@ -104,10 +122,11 @@ public final class EmbedTokenService {
             agentId,
             EMBED_SCOPE,
             Long.toString(issuedEpoch),
-            Long.toString(expiresEpoch)
+            Long.toString(expiresEpoch),
+            String.join(",", normalizedRoles)
         );
         String encodedPayload = ENCODER.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
-        String signedPart = VERSION_V2 + "." + activeKey.keyId() + "." + encodedPayload;
+        String signedPart = VERSION_V3 + "." + activeKey.keyId() + "." + encodedPayload;
         String encodedSignature = ENCODER.encodeToString(sign(activeKey, signedPart));
         return new IssuedToken(signedPart + "." + encodedSignature, Instant.ofEpochSecond(expiresEpoch));
     }
@@ -119,20 +138,23 @@ public final class EmbedTokenService {
             }
             String[] parts = token.split("\\.", -1);
             String payload;
-            if (parts.length == 4 && VERSION_V2.equals(parts[0])) {
+            boolean roleAware = VERSION_V3.equals(parts[0]);
+            if (parts.length == 4
+                && (VERSION_V2.equals(parts[0]) || VERSION_V3.equals(parts[0]))) {
                 SigningKey key = keysById.get(parts[1]);
                 if (key == null) {
                     throw invalidToken();
                 }
                 verifySignature(key, parts[0] + "." + parts[1] + "." + parts[2], parts[3]);
                 payload = decodePayload(parts[2]);
+                return parsePrincipal(payload, roleAware);
             } else if (parts.length == 3 && VERSION_V1.equals(parts[0])) {
                 verifyLegacySignature(parts[0] + "." + parts[1], parts[2]);
                 payload = decodePayload(parts[1]);
             } else {
                 throw invalidToken();
             }
-            return parsePrincipal(payload);
+            return parsePrincipal(payload, false);
         } catch (PlatformException e) {
             if (e.code() == PlatformException.Code.UNAUTHENTICATED) {
                 throw e;
@@ -169,9 +191,9 @@ public final class EmbedTokenService {
         return new String(DECODER.decode(encodedPayload), StandardCharsets.UTF_8);
     }
 
-    private Principal parsePrincipal(String payload) {
+    private Principal parsePrincipal(String payload, boolean roleAware) {
         String[] fields = payload.split("\n", -1);
-        if (fields.length != 7 || !EMBED_SCOPE.equals(fields[4])) {
+        if (fields.length != (roleAware ? 8 : 7) || !EMBED_SCOPE.equals(fields[4])) {
             throw invalidToken();
         }
         validateId("tenantId", fields[0]);
@@ -185,14 +207,53 @@ public final class EmbedTokenService {
         if (expiresAt <= now.getEpochSecond() || issuedAt > now.getEpochSecond() + 60) {
             throw invalidToken();
         }
+        Set<String> roles = roleAware ? decodeRoles(fields[7]) : Set.of();
         return new Principal(
             fields[0],
             fields[1],
             fields[2],
             fields[3],
             fields[4],
-            Instant.ofEpochSecond(expiresAt)
+            Instant.ofEpochSecond(expiresAt),
+            roles
         );
+    }
+
+    private static List<String> normalizeRoles(List<String> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return List.of();
+        }
+        TreeSet<String> normalized = new TreeSet<>();
+        for (String role : roles) {
+            if (role == null || !SAFE_ROLE.matcher(role).matches()) {
+                throw PlatformException.invalid(
+                    "roles must be names starting with a letter and containing at most 64 "
+                        + "characters from [A-Za-z0-9_.:-]");
+            }
+            normalized.add(role);
+            if (normalized.size() > MAX_ROLES) {
+                throw PlatformException.invalid("roles must contain at most " + MAX_ROLES + " entries");
+            }
+        }
+        return List.copyOf(normalized);
+    }
+
+    private static Set<String> decodeRoles(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        String[] entries = raw.split(",", -1);
+        if (entries.length > MAX_ROLES) {
+            throw invalidToken();
+        }
+        Set<String> roles = new LinkedHashSet<>();
+        for (String role : entries) {
+            if (!SAFE_ROLE.matcher(role).matches()) {
+                throw invalidToken();
+            }
+            roles.add(role);
+        }
+        return Set.copyOf(roles);
     }
 
     private byte[] sign(SigningKey key, String value) {

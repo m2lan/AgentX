@@ -33,7 +33,8 @@ public class EmbedTokenController {
             request.workspaceId(),
             request.externalUserId(),
             request.agentId(),
-            request.ttlSeconds()
+            request.ttlSeconds(),
+            request.roles()
         );
         return new EmbedTokenResponse(issued.value(), "Bearer", issued.expiresAt());
     }

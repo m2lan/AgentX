@@ -23,6 +23,7 @@ agentx:
   approval:
     ttl-ms: ${AGENTX_APPROVAL_TTL_MS:120000}
     poll-interval-ms: ${AGENTX_APPROVAL_POLL_INTERVAL_MS:100}
+    require-independent-approver: ${AGENTX_APPROVAL_REQUIRE_INDEPENDENT_APPROVER:false}
     retention-enabled: ${AGENTX_APPROVAL_RETENTION_ENABLED:true}
     retention-ms: ${AGENTX_APPROVAL_RETENTION_MS:86400000}
     retention-check-interval-ms: ${AGENTX_APPROVAL_RETENTION_CHECK_INTERVAL_MS:60000}

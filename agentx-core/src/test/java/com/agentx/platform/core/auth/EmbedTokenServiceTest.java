@@ -38,6 +38,7 @@ class EmbedTokenServiceTest {
         assertEquals("embed", principal.scope());
         assertEquals(issued.expiresAt(), principal.expiresAt());
         assertEquals(NOW.plusSeconds(900), issued.expiresAt());
+        assertTrue(principal.roles().isEmpty());
     }
 
     @Test
@@ -102,7 +103,7 @@ class EmbedTokenServiceTest {
 
         String newToken = rotated
             .issue("tenant-a", "workspace-1", "user-1", "agent-1", null).value();
-        assertTrue(newToken.startsWith("v2.k1."));
+        assertTrue(newToken.startsWith("v3.k1."));
         assertThrows(PlatformException.class, () -> oldService.verify(newToken));
 
         EmbedTokenService afterCleanup = new EmbedTokenService(
@@ -155,6 +156,54 @@ class EmbedTokenServiceTest {
         assertFalse(new SigningKey("k1", SECRET).toString().contains("signing"));
     }
 
+    @Test
+    void rolesRoundTripSortedAndDeduplicatedAndRoleLessTokensHaveNoRoles() {
+        EmbedTokenService service = serviceAt(NOW, SECRET);
+
+        String token = service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null,
+            List.of("approver", "ops", "approver")).value();
+        Principal principal = service.verify(token);
+
+        assertEquals(java.util.Set.of("approver", "ops"), principal.roles());
+        assertTrue(token.startsWith("v3.k1."));
+        Principal withoutRoles = service.verify(service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null).value());
+        assertTrue(withoutRoles.roles().isEmpty());
+    }
+
+    @Test
+    void invalidRolesAreRejectedAtIssueTime() {
+        EmbedTokenService service = serviceAt(NOW, SECRET);
+
+        assertThrows(PlatformException.class, () -> service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null, List.of("approver", "bad role")));
+        assertThrows(PlatformException.class, () -> service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null, List.of("1approver")));
+        assertThrows(PlatformException.class, () -> service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null, List.of("a".repeat(65))));
+        assertThrows(PlatformException.class, () -> service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null,
+            List.of("r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7",
+                "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "r16")));
+        assertThrows(PlatformException.class, () -> service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null,
+            java.util.Arrays.asList("approver", null)));
+        assertTrue(service.verify(service.issue(
+            "tenant-a", "workspace-1", "user-1", "agent-1", null, null).value()).roles().isEmpty());
+    }
+
+    @Test
+    void legacyV2TokenWithoutRolesStillVerifiesAndCarriesNoRoles() throws Exception {
+        String legacyV2 = legacyV2Token(NOW, SECRET, "k1");
+        EmbedTokenService service = serviceAt(NOW, SECRET);
+
+        Principal principal = service.verify(legacyV2);
+
+        assertEquals("user-v2", principal.externalUserId());
+        assertTrue(principal.roles().isEmpty());
+    }
+
     private static Clock clock(Instant instant) {
         return Clock.fixed(instant, ZoneOffset.UTC);
     }
@@ -168,6 +217,21 @@ class EmbedTokenServiceTest {
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
         String encodedPayload = encoder.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         String signedPart = "v1." + encodedPayload;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = encoder.encodeToString(mac.doFinal(signedPart.getBytes(StandardCharsets.UTF_8)));
+        return signedPart + "." + signature;
+    }
+
+    private static String legacyV2Token(Instant now, String secret, String keyId) throws Exception {
+        long issued = now.getEpochSecond();
+        long expires = issued + 900;
+        String payload = String.join("\n",
+            "tenant-a", "workspace-1", "user-v2", "agent-1", "embed",
+            Long.toString(issued), Long.toString(expires));
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        String encodedPayload = encoder.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        String signedPart = "v2." + keyId + "." + encodedPayload;
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String signature = encoder.encodeToString(mac.doFinal(signedPart.getBytes(StandardCharsets.UTF_8)));

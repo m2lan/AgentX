@@ -13,7 +13,7 @@
 3. 嵌入端用 `Authorization: Bearer <token>` 调会话和运行接口。
 4. token 的租户、工作区、外部用户、Agent 由签名保护，请求体不能再改这些字段。
 
-浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色、自动化密钥管理与独立审批人属于后续身份系统。
+浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色管理、自动化密钥管理属于后续身份系统。宿主可以在 embed token 上签发 `approver` 角色，用于独立审批（v0.15）。
 
 ## 持久化与异步语义（v0.3）
 
@@ -31,11 +31,14 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
   "workspaceId": "workspace-1",
   "externalUserId": "alice",
   "agentId": "agent-1",
-  "ttlSeconds": 900
+  "ttlSeconds": 900,
+  "roles": ["approver"]
 }
 ```
 
 `ttlSeconds` 可省略，默认 900，范围 30–3600。ID 允许字母数字开头，由字母数字及 `._:@+~-` 组成，最多 128 个字符。
+
+`roles` 可省略，是宿主后端才能签发的角色声明；最多 16 个，名字须匹配 `[A-Za-z][A-Za-z0-9_.:-]{0,63}`，重复项会去重、顺序会规范化。v0.15 只有 `approver` 有语义，其他角色不授予权限。旧 token 没有角色。角色不单独回显在响应中；它由签名保护并解析到服务端的 `Principal.roles()`，客户端不能修改。
 
 响应：
 
@@ -47,7 +50,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 }
 ```
 
-`token` 对客户端不透明。服务端可以用 `signing-key-id` 与 `verification-keys` 轮换签名密钥；轮换期间未过期的旧 token 继续有效，移除旧验证 key 后旧 token 失效，API 字段不变。见 [ADR 0016](0016-embed-token-signing-key-rotation.md)。
+`token` 对客户端不透明。v0.15 起新 token 为 `v3` 格式（带角色声明），`v1`/`v2` 旧 token 仍验证并解析为空角色。服务端可以用 `signing-key-id` 与 `verification-keys` 轮换签名密钥；轮换期间未过期的旧 token 继续有效，移除旧验证 key 后旧 token 失效，API 字段不变。见 [ADR 0016](0016-embed-token-signing-key-rotation.md) 和 [ADR 0017](0017-independent-approver-role-and-four-eyes.md)。
 
 ### POST /v1/sessions
 
@@ -150,7 +153,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### GET /v1/runs/{runId}/approvals
 
-返回 run 的所有写工具审批记录，按创建时间排序。只有 run 所属用户可访问，其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner 用于决定；它不出现在 SSE 或普通 run 事件中。
+返回 run 的所有写工具审批记录，按创建时间排序。run owner 可访问；同 tenant/workspace/agent 且 embed token 带 `approver` 角色的主体也可访问（v0.15）。其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner/审批人用于决定；它不出现在 SSE 或普通 run 事件中。
 
 推荐交互：客户端订阅 SSE，收到 `approval.requested`（`data.approvalId`）后调用本接口获取 `arguments` 并展示确认框，批准后调用下面的 approve/reject，随后会收到 `approval.decided`；也可在 `tool.call.started` 后主动查询作为兜底。
 
@@ -180,9 +183,11 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### POST /v1/runs/{runId}/approvals/{approvalId}/reject
 
-无请求体，返回更新后的 `ToolApprovalView`。只有 run owner 可以决定；重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
+无请求体，返回更新后的 `ToolApprovalView`。默认由 run owner 决定；同 tenant/workspace/agent 且带 `approver` 角色的主体也可决定。重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`，无权限主体也返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
 
-写审批是与 run 同一用户的显式确认，不是独立审批人/四眼权限。审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。
+启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；目前没有跨 run 待审批列表，审批人需要宿主提供 runId。
+
+审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。
 
 写幂等（v0.12）：审批通过后，平台把该审批的 `approvalId` 作为幂等键传给 `WriteTool`（`ToolInvocation.idempotencyKey()`）。内置 HTTP 写连接器自动把它放进配置的幂等请求头（默认 `Idempotency-Key`），上游系统可据此去重；但平台不保证上游已实现幂等，也不提供补偿或撤销。
 
@@ -192,7 +197,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 |---|---|---|
 | 400 | `invalid_request` | 字段格式、长度、ttl 或请求体无效 |
 | 401 | `unauthenticated` | 缺少/无效/过期 token，或管理员密钥不对 |
-| 403 | `forbidden` | 身份有效但缺少动作权限（预留给工具/管理面） |
+| 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
 | 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
 | 500 | `internal_error` | 未预期错误 |
@@ -201,7 +206,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ## 下一步协议扩展
 
-- 独立审批人/角色、四眼审批和写操作补偿。
+- 跨 run 审批待办队列、双人/多级审批、审批条件和写操作补偿。
 - OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
 - CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
 

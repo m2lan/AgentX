@@ -4,6 +4,7 @@ import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStore;
+import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.run.ConversationHistoryPolicy;
@@ -92,9 +93,17 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    ApprovalAccessPolicy approvalAccessPolicy(
+        @Value("${agentx.approval.require-independent-approver:false}") boolean requireIndependentApprover
+    ) {
+        return new ApprovalAccessPolicy(requireIndependentApprover);
+    }
+
+    @Bean
     ToolApprovalService toolApprovalService(
         RunStore runs,
         ToolApprovalStore approvals,
+        ApprovalAccessPolicy accessPolicy,
         Clock clock,
         @Value("${agentx.approval.ttl-ms:120000}") long ttlMs,
         @Value("${agentx.approval.poll-interval-ms:100}") long pollIntervalMs
@@ -104,7 +113,8 @@ public class PlatformConfiguration {
             approvals,
             clock,
             Duration.ofMillis(ttlMs),
-            Duration.ofMillis(pollIntervalMs)
+            Duration.ofMillis(pollIntervalMs),
+            accessPolicy
         );
     }
 
