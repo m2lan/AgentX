@@ -8,9 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -18,10 +21,16 @@ import java.util.regex.Pattern;
  *
  * <p>The token format is private to the platform. Hosts must treat the value as
  * opaque and must obtain it from their own backend using the admin key.</p>
+ *
+ * <p>New tokens are signed with the active key and carry its public key id so a
+ * rotation can keep the previous key available for verification until all old
+ * tokens have expired. Legacy tokens without a key id are verified against the
+ * whole configured key ring.</p>
  */
 public final class EmbedTokenService {
 
-    private static final String VERSION = "v1";
+    private static final String VERSION_V1 = "v1";
+    private static final String VERSION_V2 = "v2";
     private static final String EMBED_SCOPE = "embed";
     private static final int DEFAULT_TTL_SECONDS = 900;
     private static final int MIN_TTL_SECONDS = 30;
@@ -30,15 +39,41 @@ public final class EmbedTokenService {
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
-    private final byte[] secret;
+    private final SigningKey activeKey;
+    private final Map<String, SigningKey> keysById;
+    private final List<SigningKey> verificationRing;
     private final Clock clock;
 
+    /**
+     * Compatibility constructor with one active key ({@code k1}) and no
+     * previous verification keys.
+     */
     public EmbedTokenService(String signingSecret, Clock clock) {
-        if (signingSecret == null || signingSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalArgumentException("agentx.security.signing-secret must contain at least 32 UTF-8 bytes");
+        this(new SigningKey("k1", signingSecret), List.of(), clock);
+    }
+
+    /**
+     * @param activeKey key used to sign every newly issued token
+     * @param verificationKeys additional keys that may verify existing tokens;
+     *     never used to issue new tokens
+     */
+    public EmbedTokenService(
+        SigningKey activeKey,
+        List<SigningKey> verificationKeys,
+        Clock clock
+    ) {
+        this.activeKey = Objects.requireNonNull(activeKey, "activeKey");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        Map<String, SigningKey> ring = new LinkedHashMap<>();
+        ring.put(activeKey.keyId(), activeKey);
+        for (SigningKey key : verificationKeys == null ? List.<SigningKey>of() : verificationKeys) {
+            Objects.requireNonNull(key, "verificationKey");
+            if (ring.putIfAbsent(key.keyId(), key) != null) {
+                throw new IllegalArgumentException("signing key id must be unique: " + key.keyId());
+            }
         }
-        this.secret = signingSecret.getBytes(StandardCharsets.UTF_8);
-        this.clock = clock;
+        this.keysById = Map.copyOf(ring);
+        this.verificationRing = List.copyOf(ring.values());
     }
 
     public IssuedToken issue(
@@ -72,8 +107,8 @@ public final class EmbedTokenService {
             Long.toString(expiresEpoch)
         );
         String encodedPayload = ENCODER.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
-        String signedPart = VERSION + "." + encodedPayload;
-        String encodedSignature = ENCODER.encodeToString(sign(signedPart));
+        String signedPart = VERSION_V2 + "." + activeKey.keyId() + "." + encodedPayload;
+        String encodedSignature = ENCODER.encodeToString(sign(activeKey, signedPart));
         return new IssuedToken(signedPart + "." + encodedSignature, Instant.ofEpochSecond(expiresEpoch));
     }
 
@@ -83,39 +118,21 @@ public final class EmbedTokenService {
                 throw invalidToken();
             }
             String[] parts = token.split("\\.", -1);
-            if (parts.length != 3 || !VERSION.equals(parts[0])) {
+            String payload;
+            if (parts.length == 4 && VERSION_V2.equals(parts[0])) {
+                SigningKey key = keysById.get(parts[1]);
+                if (key == null) {
+                    throw invalidToken();
+                }
+                verifySignature(key, parts[0] + "." + parts[1] + "." + parts[2], parts[3]);
+                payload = decodePayload(parts[2]);
+            } else if (parts.length == 3 && VERSION_V1.equals(parts[0])) {
+                verifyLegacySignature(parts[0] + "." + parts[1], parts[2]);
+                payload = decodePayload(parts[1]);
+            } else {
                 throw invalidToken();
             }
-            byte[] suppliedSignature = DECODER.decode(parts[2]);
-            byte[] expectedSignature = sign(parts[0] + "." + parts[1]);
-            if (!MessageDigest.isEqual(expectedSignature, suppliedSignature)) {
-                throw invalidToken();
-            }
-
-            String payload = new String(DECODER.decode(parts[1]), StandardCharsets.UTF_8);
-            String[] fields = payload.split("\n", -1);
-            if (fields.length != 7 || !EMBED_SCOPE.equals(fields[4])) {
-                throw invalidToken();
-            }
-            validateId("tenantId", fields[0]);
-            validateId("workspaceId", fields[1]);
-            validateId("externalUserId", fields[2]);
-            validateId("agentId", fields[3]);
-
-            long issuedAt = Long.parseLong(fields[5]);
-            long expiresAt = Long.parseLong(fields[6]);
-            Instant now = clock.instant();
-            if (expiresAt <= now.getEpochSecond() || issuedAt > now.getEpochSecond() + 60) {
-                throw invalidToken();
-            }
-            return new Principal(
-                fields[0],
-                fields[1],
-                fields[2],
-                fields[3],
-                fields[4],
-                Instant.ofEpochSecond(expiresAt)
-            );
+            return parsePrincipal(payload);
         } catch (PlatformException e) {
             if (e.code() == PlatformException.Code.UNAUTHENTICATED) {
                 throw e;
@@ -126,10 +143,62 @@ public final class EmbedTokenService {
         }
     }
 
-    private byte[] sign(String value) {
+    private void verifySignature(SigningKey key, String signedPart, String encodedSignature) {
+        byte[] suppliedSignature = DECODER.decode(encodedSignature);
+        if (!MessageDigest.isEqual(sign(key, signedPart), suppliedSignature)) {
+            throw invalidToken();
+        }
+    }
+
+    /**
+     * Tokens issued before key ids existed carry no key id. Try every configured
+     * key so an in-flight token survives an upgrade and one rotation; removing
+     * the old verification key revokes those tokens.
+     */
+    private void verifyLegacySignature(String signedPart, String encodedSignature) {
+        byte[] suppliedSignature = DECODER.decode(encodedSignature);
+        for (SigningKey key : verificationRing) {
+            if (MessageDigest.isEqual(sign(key, signedPart), suppliedSignature)) {
+                return;
+            }
+        }
+        throw invalidToken();
+    }
+
+    private static String decodePayload(String encodedPayload) {
+        return new String(DECODER.decode(encodedPayload), StandardCharsets.UTF_8);
+    }
+
+    private Principal parsePrincipal(String payload) {
+        String[] fields = payload.split("\n", -1);
+        if (fields.length != 7 || !EMBED_SCOPE.equals(fields[4])) {
+            throw invalidToken();
+        }
+        validateId("tenantId", fields[0]);
+        validateId("workspaceId", fields[1]);
+        validateId("externalUserId", fields[2]);
+        validateId("agentId", fields[3]);
+
+        long issuedAt = Long.parseLong(fields[5]);
+        long expiresAt = Long.parseLong(fields[6]);
+        Instant now = clock.instant();
+        if (expiresAt <= now.getEpochSecond() || issuedAt > now.getEpochSecond() + 60) {
+            throw invalidToken();
+        }
+        return new Principal(
+            fields[0],
+            fields[1],
+            fields[2],
+            fields[3],
+            fields[4],
+            Instant.ofEpochSecond(expiresAt)
+        );
+    }
+
+    private byte[] sign(SigningKey key, String value) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            mac.init(new SecretKeySpec(key.secretBytes(), "HmacSHA256"));
             return mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
         } catch (GeneralSecurityException e) {
             throw PlatformException.internal("HMAC-SHA256 is not available", e);

@@ -3,16 +3,25 @@ package com.agentx.platform.core.auth;
 import com.agentx.platform.core.error.PlatformException;
 import org.junit.jupiter.api.Test;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EmbedTokenServiceTest {
 
     private static final String SECRET = String.join("-", "unit", "test", "signing", "secret", "0123456789", "abcdef");
+    private static final String NEW_SECRET =
+        String.join("-", "unit", "test", "rotated", "signing", "secret", "9876543210", "fedcba");
     private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
 
     @Test
@@ -74,6 +83,95 @@ class EmbedTokenServiceTest {
     @Test
     void shortSigningSecretIsRejectedAtConstruction() {
         assertThrows(IllegalArgumentException.class, () -> serviceAt(NOW, "too-short"));
+    }
+
+    @Test
+    void rotatedServiceAcceptsExistingTokenUntilOldVerificationKeyIsRemoved() {
+        EmbedTokenService oldService = new EmbedTokenService(
+            new SigningKey("k0", SECRET), List.of(), clock(NOW));
+        String oldToken = oldService
+            .issue("tenant-a", "workspace-1", "user-1", "agent-1", null).value();
+        EmbedTokenService rotated = new EmbedTokenService(
+            new SigningKey("k1", NEW_SECRET),
+            List.of(new SigningKey("k0", SECRET)),
+            clock(NOW));
+
+        Principal fromOldKey = rotated.verify(oldToken);
+        assertEquals("tenant-a", fromOldKey.tenantId());
+        assertEquals("user-1", fromOldKey.externalUserId());
+
+        String newToken = rotated
+            .issue("tenant-a", "workspace-1", "user-1", "agent-1", null).value();
+        assertTrue(newToken.startsWith("v2.k1."));
+        assertThrows(PlatformException.class, () -> oldService.verify(newToken));
+
+        EmbedTokenService afterCleanup = new EmbedTokenService(
+            new SigningKey("k1", NEW_SECRET), List.of(), clock(NOW));
+        assertThrows(PlatformException.class, () -> afterCleanup.verify(oldToken));
+        assertEquals("user-1",
+            afterCleanup.verify(newToken).externalUserId());
+    }
+
+    @Test
+    void legacyTokensWithoutKeyIdStillVerifyAgainstTheConfiguredKeyRing() throws Exception {
+        String legacy = legacyV1Token(NOW, SECRET);
+        EmbedTokenService rotated = new EmbedTokenService(
+            new SigningKey("k1", NEW_SECRET),
+            List.of(new SigningKey("k0", SECRET)),
+            clock(NOW));
+        EmbedTokenService activeOnly = new EmbedTokenService(
+            new SigningKey("k0", SECRET), List.of(), clock(NOW));
+        EmbedTokenService withoutOldKey = new EmbedTokenService(
+            new SigningKey("k1", NEW_SECRET), List.of(), clock(NOW));
+
+        assertEquals("user-legacy", rotated.verify(legacy).externalUserId());
+        assertEquals("user-legacy", activeOnly.verify(legacy).externalUserId());
+        assertThrows(PlatformException.class, () -> withoutOldKey.verify(legacy));
+    }
+
+    @Test
+    void tokenWithUnknownKeyIdIsRejected() {
+        EmbedTokenService issuer = new EmbedTokenService(
+            new SigningKey("k2", NEW_SECRET), List.of(), clock(NOW));
+        String token = issuer
+            .issue("tenant-a", "workspace-1", "user-1", "agent-1", null).value();
+        EmbedTokenService verifier = new EmbedTokenService(
+            new SigningKey("k1", SECRET), List.of(), clock(NOW));
+
+        assertThrows(PlatformException.class, () -> verifier.verify(token));
+    }
+
+    @Test
+    void duplicateKeyIdsInvalidKeyIdsAndShortSecretsAreRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new EmbedTokenService(
+            new SigningKey("k1", SECRET),
+            List.of(new SigningKey("k1", NEW_SECRET)),
+            clock(NOW)));
+        assertThrows(IllegalArgumentException.class, () -> new SigningKey("bad.id", SECRET));
+        assertThrows(IllegalArgumentException.class, () -> new SigningKey("", SECRET));
+        assertThrows(IllegalArgumentException.class, () -> new SigningKey("k1", "too-short"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new SigningKey("k".repeat(33), SECRET));
+        assertFalse(new SigningKey("k1", SECRET).toString().contains("signing"));
+    }
+
+    private static Clock clock(Instant instant) {
+        return Clock.fixed(instant, ZoneOffset.UTC);
+    }
+
+    private static String legacyV1Token(Instant now, String secret) throws Exception {
+        long issued = now.getEpochSecond();
+        long expires = issued + 900;
+        String payload = String.join("\n",
+            "tenant-a", "workspace-1", "user-legacy", "agent-1", "embed",
+            Long.toString(issued), Long.toString(expires));
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        String encodedPayload = encoder.encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        String signedPart = "v1." + encodedPayload;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = encoder.encodeToString(mac.doFinal(signedPart.getBytes(StandardCharsets.UTF_8)));
+        return signedPart + "." + signature;
     }
 
     private static EmbedTokenService serviceAt(Instant instant, String secret) {

@@ -13,7 +13,7 @@
 3. 嵌入端用 `Authorization: Bearer <token>` 调会话和运行接口。
 4. token 的租户、工作区、外部用户、Agent 由签名保护，请求体不能再改这些字段。
 
-浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色/轮换属于后续身份系统。
+浏览器不能持有管理员密钥。当前管理员接口是引导能力；账户/角色、自动化密钥管理与独立审批人属于后续身份系统。
 
 ## 持久化与异步语义（v0.3）
 
@@ -46,6 +46,8 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
   "expiresAt": "2026-12-23T04:15:00Z"
 }
 ```
+
+`token` 对客户端不透明。服务端可以用 `signing-key-id` 与 `verification-keys` 轮换签名密钥；轮换期间未过期的旧 token 继续有效，移除旧验证 key 后旧 token 失效，API 字段不变。见 [ADR 0016](0016-embed-token-signing-key-rotation.md)。
 
 ### POST /v1/sessions
 

@@ -38,6 +38,7 @@
 - 取消传播：运行中的 run 靠 `RunService.cancelSignal`（`takeUntilOther` + `cancelCheckInterval`）和 `AgentRuntime.interrupt` 取消上游 Flux 并中断工具线程；不要在 Controller 或 SSE 线程直接调用 runtime，也不要承诺外部已发出的写可回滚。工具包装必须保持可中断（`interruptibleCall` 的 `FutureTask.cancel(true)`），HTTP 连接器必须用可取消的 `sendAsync` 并在 `InterruptedException` 时取消 future。
 - HTTP 写连接器幂等：`AgentScopeRuntime` 只在审批 APPROVED 后把 `approvalId` 作为 `ToolInvocation.idempotencyKey` 传给 `WriteTool`；`HttpWriteTool` 的幂等 header 值只能是安全字符集内的平台键或 SHA-256 fallback，不得把模型原始 `callId` 直接写入请求头。
 - 按用户委派的连接器凭据只能经 `DelegatedCredentialProvider` 返回，并且只按服务端解析的 `ToolInvocationContext` 查找；不得用模型参数查凭据、不得在凭据缺失/为空/提供方异常时回退到共享 token 或继续联系上游。凭据值不得进入日志、事件、错误文案或持久化；`credential-header` 必须是合法 header 名、不能与静态 `headers`/`idempotency-header` 重名；provider 必须线程安全，平台不缓存凭据。写工具仍在审批通过后的 `invoke` 中解析凭据，provider 不能替代上游资源级授权。
+- embed token 签名密钥轮换：新 token 必须由唯一 active key 签发并带 key id；`verification-keys` 只用于验证。未知 key id 直接拒绝，不得回退尝试整个 key ring；只有无 key id 的历史 `v1` token 才可尝试环内所有 key。key id 唯一、secret 至少 32 UTF-8 字节，secret 不得出现在 `toString`、日志或异常中；删除旧验证 key 即撤销旧 token，不做自动重跑或 token 撤销列表。
 - 审批公开事件：只有 `approval.requested`（PENDING 创建）和 `approval.decided`（PENDING 实际迁出到 APPROVED/REJECTED/EXPIRED/CANCELLED，含 run 终结导致的 CANCELLED）可写公共事件，`data` 只允许 `approvalId`、`toolCallId`、`toolName`、`status` 四个字段，绝不写参数或 `decidedBy`。所有审批事件与状态迁移同事务写入，且 JDBC 审批存储必须先锁 `agentx_run` 行再更新审批行（保持 run → approval 加锁顺序，防死锁并串行化事件序号）。
 - 参数保留期：脱敏只能作用于非 PENDING/非 APPROVED 的终态审批（`REJECTED/CANCELLED/EXPIRED/EXECUTED/FAILED`），只把 `arguments_json` 清空为 `{}`、保留审计行；不得自动删除或修改 PENDING/APPROVED 参数。
 

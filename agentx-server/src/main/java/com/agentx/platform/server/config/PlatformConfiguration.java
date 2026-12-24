@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.run.RunService;
@@ -14,6 +15,7 @@ import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
@@ -27,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 
 @Configuration
+@EnableConfigurationProperties(SecurityProperties.class)
 public class PlatformConfiguration {
 
     @Bean
@@ -48,11 +51,13 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    EmbedTokenService embedTokenService(
-        @Value("${agentx.security.signing-secret}") String signingSecret,
-        Clock clock
-    ) {
-        return new EmbedTokenService(signingSecret, clock);
+    EmbedTokenService embedTokenService(SecurityProperties security, Clock clock) {
+        return new EmbedTokenService(
+            new SigningKey(security.getSigningKeyId(), security.getSigningSecret()),
+            security.getVerificationKeys().stream()
+                .map(key -> new SigningKey(key.getId(), key.getSecret()))
+                .toList(),
+            clock);
     }
 
     @Bean
