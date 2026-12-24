@@ -19,9 +19,13 @@ agentx:
   run:
     max-total-tokens: ${AGENTX_RUN_MAX_TOTAL_TOKENS:0}
     timeout-ms: ${AGENTX_RUN_TIMEOUT_MS:300000}
+    cancel-check-interval-ms: ${AGENTX_RUN_CANCEL_CHECK_INTERVAL_MS:250}
   approval:
     ttl-ms: ${AGENTX_APPROVAL_TTL_MS:120000}
     poll-interval-ms: ${AGENTX_APPROVAL_POLL_INTERVAL_MS:100}
+    retention-enabled: ${AGENTX_APPROVAL_RETENTION_ENABLED:true}
+    retention-ms: ${AGENTX_APPROVAL_RETENTION_MS:86400000}
+    retention-check-interval-ms: ${AGENTX_APPROVAL_RETENTION_CHECK_INTERVAL_MS:60000}
   agentscope:
     api-key: ${DASHSCOPE_API_KEY:}
     model: ${AGENTX_AGENTSCOPE_MODEL:qwen-plus}

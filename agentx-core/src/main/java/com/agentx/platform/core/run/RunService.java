@@ -12,6 +12,8 @@ import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -34,6 +36,7 @@ import java.util.regex.Pattern;
 public final class RunService {
 
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration DEFAULT_CANCEL_CHECK_INTERVAL = Duration.ofMillis(250);
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
@@ -45,6 +48,7 @@ public final class RunService {
     private final Duration runtimeTimeout;
     private final ConversationHistoryPolicy historyPolicy;
     private final long maxTotalTokens;
+    private final Duration cancelCheckInterval;
 
     public RunService(
         SessionService sessions,
@@ -108,6 +112,20 @@ public final class RunService {
         ConversationHistoryPolicy historyPolicy,
         long maxTotalTokens
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, historyPolicy, maxTotalTokens,
+            DEFAULT_CANCEL_CHECK_INTERVAL);
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens,
+        Duration cancelCheckInterval
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
@@ -117,7 +135,12 @@ public final class RunService {
         if (maxTotalTokens < 0) {
             throw new IllegalArgumentException("maxTotalTokens must not be negative");
         }
+        if (cancelCheckInterval == null || cancelCheckInterval.isZero()
+            || cancelCheckInterval.isNegative()) {
+            throw new IllegalArgumentException("cancelCheckInterval must be positive");
+        }
         this.maxTotalTokens = maxTotalTokens;
+        this.cancelCheckInterval = cancelCheckInterval;
     }
 
     public RunStartResult start(
@@ -198,6 +221,7 @@ public final class RunService {
         AtomicLong usedTokens = new AtomicLong();
         try {
             runtime.stream(request)
+                .takeUntilOther(cancelSignal(running.runId()))
                 .timeout(runtimeTimeout)
                 .doOnNext(output -> {
                     if (output instanceof RuntimeOutput.TextDelta delta
@@ -236,7 +260,7 @@ public final class RunService {
             return failIfStillRunning(running, workerId, reply.toString(), "Agent runtime failed");
         }
 
-        if (isCancelled(running.runId())) {
+        if (current(running).status() != RunStatus.RUNNING) {
             return current(running);
         }
         if (reply.isEmpty()) {
@@ -384,6 +408,35 @@ public final class RunService {
         return runs.findById(runId)
             .map(run -> run.status() == RunStatus.CANCELLED)
             .orElse(false);
+    }
+
+    /**
+     * Emits once when the persisted run leaves RUNNING (cancelled, failed by
+     * lease expiry, or terminated). Cancelling the downstream Flux via
+     * takeUntilOther disposes the runtime subscription and its model stream.
+     */
+    private Flux<Long> cancelSignal(String runId) {
+        return Flux.interval(cancelCheckInterval, cancelCheckInterval)
+            .publishOn(Schedulers.boundedElastic())
+            .filter(tick -> !isRunRunning(runId))
+            .take(1)
+            .doOnNext(tick -> safeInterrupt(runId));
+    }
+
+    private boolean isRunRunning(String runId) {
+        try {
+            return runs.findById(runId).map(run -> run.status() == RunStatus.RUNNING).orElse(false);
+        } catch (RuntimeException failure) {
+            return true;
+        }
+    }
+
+    private void safeInterrupt(String runId) {
+        try {
+            runtime.interrupt(runId);
+        } catch (RuntimeException ignored) {
+            // Interrupt is best-effort; cancelling the Flux already disposes the subscription.
+        }
     }
 
     private static void validateMessage(String message) {

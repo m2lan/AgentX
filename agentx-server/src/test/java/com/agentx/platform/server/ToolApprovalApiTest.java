@@ -115,6 +115,27 @@ class ToolApprovalApiTest {
         assertTrue(afterCancel.body().contains("\"status\":\"cancelled\""), afterCancel.body());
         assertEquals(409, send("POST", runPath + "/apr_api_2/approve", aliceToken).statusCode());
         assertFalse(afterCancel.body().contains("\"status\":\"pending\""), afterCancel.body());
+
+        // Public run events carry approval.requested / approval.decided without arguments.
+        HttpResponse<String> events = send("GET", "/v1/runs/" + queued.runId() + "/events", aliceToken);
+        assertEquals(200, events.statusCode(), events.body());
+        assertTrue(events.body().contains("\"type\":\"approval.requested\""), events.body());
+        assertTrue(events.body().contains("\"type\":\"approval.decided\""), events.body());
+        assertTrue(events.body().contains("\"status\":\"approved\""), events.body());
+        assertTrue(events.body().contains("\"status\":\"cancelled\""), events.body());
+        assertFalse(events.body().contains("o-1"), "approval arguments must never enter public events");
+        assertFalse(events.body().contains("o-2"), "approval arguments must never enter public events");
+        assertEquals(404, send("GET", "/v1/runs/" + queued.runId() + "/events", bobToken).statusCode());
+
+        // Retention redacts terminal arguments while keeping the approval rows.
+        approvals.complete("apr_api_1", true, Instant.now());
+        assertEquals(2, context.getBean(
+            com.agentx.platform.core.approval.ToolApprovalService.class)
+            .redactTerminalArgumentsBefore(Instant.now().plusSeconds(1)));
+        HttpResponse<String> redacted = send("GET", runPath, aliceToken);
+        assertEquals(200, redacted.statusCode());
+        assertFalse(redacted.body().contains("amount"), redacted.body());
+        assertTrue(redacted.body().contains("\"arguments\":{}"), redacted.body());
     }
 
     private HttpResponse<String> send(String method, String path, String token) throws Exception {

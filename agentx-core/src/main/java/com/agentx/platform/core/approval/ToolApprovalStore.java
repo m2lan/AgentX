@@ -11,6 +11,14 @@ import java.util.Optional;
  * transition does not apply because another actor changed the row first, the
  * methods return the current row so callers can report an idempotent result or
  * a conflict without a lost-update race.</p>
+ *
+ * <p>Implementations must persist the corresponding public run events in the
+ * same transaction as a state change that actually occurred:
+ * {@code approval.requested} for a newly created PENDING row, and
+ * {@code approval.decided} (including cancellations caused by run termination)
+ * whenever PENDING moves to another status. Event payloads carry identifiers,
+ * tool name and status only, never arguments. Conditional no-ops must not emit
+ * duplicate events.</p>
  */
 public interface ToolApprovalStore {
 
@@ -36,4 +44,15 @@ public interface ToolApprovalStore {
     ToolApproval cancel(String approvalId, Instant cancelledAt);
 
     ToolApproval complete(String approvalId, boolean success, Instant completedAt);
+
+    /**
+     * Redacts {@code arguments} of terminal approvals (never PENDING or
+     * APPROVED) whose terminal timestamp is older than {@code cutoff}. The audit
+     * row itself is retained and returned with an empty argument map.
+     *
+     * @return number of approval rows redacted
+     */
+    default int redactTerminalArgumentsBefore(Instant cutoff) {
+        return 0;
+    }
 }

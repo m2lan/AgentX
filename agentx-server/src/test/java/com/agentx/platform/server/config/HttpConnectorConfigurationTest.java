@@ -2,6 +2,7 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.WriteToolProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -52,6 +53,96 @@ class HttpConnectorConfigurationTest {
             request("tenant-a", "workspace-1", "alice", "agent-1")).get(0).descriptor().name());
         assertTrue(properties.getTools().get(0).getQuery().containsKey("updatedSince"));
         assertTrue(properties.getTools().get(0).getHeaders().containsKey("X-Custom-Header"));
+    }
+
+    @Test
+    void bindsWriteToolsSeparatelyAndScopesThemByTenant() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.write-tools[0].name", "create_refund");
+        source.put("agentx.connectors.http.write-tools[0].description", "Create a refund");
+        source.put("agentx.connectors.http.write-tools[0].method", "POST");
+        source.put("agentx.connectors.http.write-tools[0].base-url", "http://127.0.0.1:1");
+        source.put("agentx.connectors.http.write-tools[0].path", "/refunds/{orderId}");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.type", "object");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.properties.orderId.type", "string");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.properties.amount.type", "integer");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.required[0]", "orderId");
+        source.put("agentx.connectors.http.write-tools[0].input-schema.required[1]", "amount");
+        source.put("agentx.connectors.http.write-tools[0].body.amount", "amount");
+        source.put("agentx.connectors.http.write-tools[0].idempotency-header", "X-Idempotency-Key");
+        source.put("agentx.connectors.http.write-tools[0].allowed-tenants[0]", "tenant-a");
+        source.put("agentx.connectors.http.write-tools[0].allowed-users[0]", "alice");
+
+        HttpConnectorProperties properties = new Binder(new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+        WriteToolProvider writeProvider = configuration.httpWriteToolProvider(properties);
+        ReadOnlyToolProvider readProvider = configuration.httpReadOnlyToolProvider(properties);
+
+        assertEquals(1, writeProvider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).size());
+        assertEquals(0, writeProvider.toolsFor(request("tenant-a", "workspace-1", "bob", "agent-1")).size());
+        assertEquals(0, writeProvider.toolsFor(request("tenant-b", "workspace-1", "alice", "agent-1")).size());
+        assertEquals(0, readProvider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).size());
+        assertEquals("create_refund", writeProvider.toolsFor(
+            request("tenant-a", "workspace-1", "alice", "agent-1")).get(0).descriptor().name());
+    }
+
+    @Test
+    void writeToolConfigRejectsGetMethodDuplicateNamesAndMissingTenantScope() {
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        HttpConnectorProperties wrongMethod = new HttpConnectorProperties();
+        wrongMethod.setEnabled(true);
+        HttpConnectorProperties.WriteTool w1 = new HttpConnectorProperties.WriteTool();
+        w1.setName("bad_write");
+        w1.setDescription("desc");
+        w1.setMethod("GET");
+        w1.setBaseUrl("http://127.0.0.1:1");
+        w1.setPath("/x");
+        w1.setBody(Map.of("a", "a"));
+        w1.setAllowedTenants(new java.util.ArrayList<>(java.util.List.of("tenant-a")));
+        wrongMethod.getWriteTools().add(w1);
+        assertThrows(IllegalArgumentException.class,
+            () -> configuration.httpWriteToolProvider(wrongMethod));
+
+        HttpConnectorProperties noTenant = new HttpConnectorProperties();
+        noTenant.setEnabled(true);
+        HttpConnectorProperties.WriteTool w2 = new HttpConnectorProperties.WriteTool();
+        w2.setName("no_tenant");
+        w2.setDescription("desc");
+        w2.setMethod("POST");
+        w2.setBaseUrl("http://127.0.0.1:1");
+        w2.setPath("/x");
+        w2.setBody(Map.of("a", "a"));
+        w2.setInputSchema(Map.of("type", "object", "properties", Map.of("a", Map.of("type", "string"))));
+        noTenant.getWriteTools().add(w2);
+        assertThrows(IllegalArgumentException.class,
+            () -> configuration.httpWriteToolProvider(noTenant));
+
+        HttpConnectorProperties duplicate = new HttpConnectorProperties();
+        duplicate.setEnabled(true);
+        HttpConnectorProperties.Tool r = new HttpConnectorProperties.Tool();
+        r.setName("same_name");
+        r.setDescription("read");
+        r.setBaseUrl("http://127.0.0.1:1");
+        r.setPath("/r");
+        r.setAllowedTenants(new java.util.ArrayList<>(java.util.List.of("tenant-a")));
+        HttpConnectorProperties.WriteTool w3 = new HttpConnectorProperties.WriteTool();
+        w3.setName("SAME_name");
+        w3.setDescription("write");
+        w3.setMethod("POST");
+        w3.setBaseUrl("http://127.0.0.1:1");
+        w3.setPath("/w");
+        w3.setBody(Map.of("a", "a"));
+        w3.setAllowedTenants(new java.util.ArrayList<>(java.util.List.of("tenant-a")));
+        duplicate.getTools().add(r);
+        duplicate.getWriteTools().add(w3);
+        assertThrows(IllegalArgumentException.class,
+            () -> configuration.httpReadOnlyToolProvider(duplicate));
+        assertThrows(IllegalArgumentException.class,
+            () -> configuration.httpWriteToolProvider(duplicate));
     }
 
     @Test

@@ -39,6 +39,7 @@ import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -50,6 +51,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -74,6 +78,7 @@ public final class AgentScopeRuntime implements AgentRuntime {
     private final ReadOnlyToolProvider tools;
     private final WriteToolProvider writeTools;
     private final ToolApprovalGate approvals;
+    private final Map<String, ActiveCall> activeCalls = new ConcurrentHashMap<>();
 
     public AgentScopeRuntime(Model model, String systemPrompt, int maxIters) {
         this(model, systemPrompt, maxIters, 1);
@@ -219,9 +224,39 @@ public final class AgentScopeRuntime implements AgentRuntime {
                     ? Flux.empty()
                     : Flux.just(new RuntimeOutput.TextDelta(text));
             });
-            return events.concatWith(fallback)
-                .doFinally(signal -> agent.close());
+            ActiveCall active = new ActiveCall(agent, context);
+            return Flux.<RuntimeOutput>defer(() -> {
+                    if (activeCalls.putIfAbsent(request.runId(), active) != null) {
+                        return Flux.error(new IllegalStateException("Run is already active in this runtime"));
+                    }
+                    return events.concatWith(fallback);
+                })
+                .doFinally(signal -> {
+                    activeCalls.remove(request.runId(), active);
+                    agent.close();
+                });
         });
+    }
+
+    /**
+     * Signals AgentScope's per-session InterruptControl in addition to Reactor
+     * subscription disposal, so non-streaming inner loops also stop promptly.
+     */
+    @Override
+    public void interrupt(String runId) {
+        ActiveCall active = activeCalls.get(runId);
+        if (active == null) {
+            return;
+        }
+        try {
+            active.agent().interrupt(active.context());
+        } catch (RuntimeException failure) {
+            log.warn("AgentScope interrupt failed for run {} ({})",
+                runId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private record ActiveCall(ReActAgent agent, RuntimeContext context) {
     }
 
     private ToolSetup toolSetup(
@@ -309,8 +344,7 @@ public final class AgentScopeRuntime implements AgentRuntime {
                     arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
                     invocationContext
                 );
-                return Mono.fromCallable(() -> invoke(tool, invocation))
-                    .subscribeOn(Schedulers.boundedElastic());
+                return interruptibleCall(() -> invoke(tool, invocation));
             }
         };
     }
@@ -360,10 +394,33 @@ public final class AgentScopeRuntime implements AgentRuntime {
                     arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
                     invocationContext
                 );
-                return Mono.fromCallable(() -> invokeWrite(tool, invocation))
-                    .subscribeOn(Schedulers.boundedElastic());
+                return interruptibleCall(() -> invokeWrite(tool, invocation));
             }
         };
+    }
+
+    /**
+     * Runs blocking tool work on boundedElastic while linking Reactor
+     * cancellation to FutureTask cancellation, so disposing the subscription
+     * interrupts the thread executing the tool instead of merely dropping its
+     * eventual result.
+     */
+    private <T> Mono<T> interruptibleCall(Callable<T> work) {
+        return Mono.create(sink -> {
+            FutureTask<Void> task = new FutureTask<>(() -> {
+                try {
+                    sink.success(work.call());
+                } catch (Exception failure) {
+                    sink.error(failure);
+                }
+                return null;
+            });
+            Disposable scheduled = Schedulers.boundedElastic().schedule(task);
+            sink.onDispose(() -> {
+                task.cancel(true);
+                scheduled.dispose();
+            });
+        });
     }
 
     private ToolResultBlock invoke(ReadOnlyTool tool, ToolInvocation invocation) {
@@ -401,9 +458,17 @@ public final class AgentScopeRuntime implements AgentRuntime {
             return resultBlock(invocation, ToolResult.failure(message));
         }
 
+        if (Thread.currentThread().isInterrupted()) {
+            // Approved but not started: leave APPROVED for reconciliation rather
+            // than recording FAILED (which implies execution was attempted).
+            return resultBlock(invocation, ToolResult.failure(
+                "Write tool was cancelled before it started."));
+        }
+
         ToolResult result;
+        ToolInvocation approvedInvocation = invocation.withIdempotencyKey(approval.approvalId());
         try {
-            result = tool.invoke(invocation);
+            result = tool.invoke(approvedInvocation);
             if (result == null) {
                 log.warn("Write tool {} returned null for run {}",
                     invocation.toolName(), invocation.context().runId());

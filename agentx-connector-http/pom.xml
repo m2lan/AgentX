@@ -7,13 +7,13 @@
     <parent>
         <groupId>com.agentx</groupId>
         <artifactId>agentx-platform-parent</artifactId>
-        <version>0.11.0-SNAPSHOT</version>
+        <version>0.12.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
     <artifactId>agentx-connector-http</artifactId>
-    <name>AgentX HTTP Read-only Connector</name>
-    <description>Explicitly configured, allowlisted HTTP GET tools for AgentX Platform.</description>
+    <name>AgentX HTTP Connector</name>
+    <description>Explicitly configured, allowlisted HTTP GET and approval-gated write tools for AgentX Platform.</description>
 
     <dependencies>
         <dependency>
@@ -24,6 +24,10 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

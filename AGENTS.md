@@ -9,7 +9,7 @@
 - `agentx-server`：HTTP 适配器和开发用实现；业务规则不要写进 Controller。
 - `agentx-persistence-jdbc`：数据库适配器；状态迁移与事件的原子性在这个模块内完成，不要拆回服务层各自写库。
 - `agentx-runtime-agentscope`：只把 AgentScope 事件适配成 `AgentRuntime`/`RuntimeOutput`。AgentScope、Spring 类型不得进入核心或协议；每轮运行创建新 `ReActAgent`，不要跨租户或跨 run 共享携带会话状态的 Agent 实例。
-- `agentx-connector-http`：只做配置驱动的 HTTP GET，不依赖 Spring/AgentScope。不要给模型可控制 host、method、任意 header、重定向或响应正文大小的入口；写操作必须走独立审批设计。
+- `agentx-connector-http`：配置驱动的 HTTP 连接器（只读 `HttpReadOnlyTool` 仅 GET；写工具 `HttpWriteTool` 实现 `WriteTool`，支持显式 POST/PUT/PATCH/DELETE），不依赖 Spring/AgentScope。不要给模型可控制 host、method、任意 header、重定向或响应正文大小的入口；只读配置禁止加 `method` 开关，写操作走独立的 `HttpWriteToolConfig`（显式 `body` 字段映射与 `allowed-tenants`）和平台审批门禁。
 - 后续可增加 `agentx-connector-sdk`、运行时适配器、嵌入 SDK；它们依赖协议/核心，反向依赖禁止。
 
 ## 不可违背的边界
@@ -35,6 +35,10 @@
 - 数据库结构变更只能追加 `db/migration/V<n>__*.sql` 并在 `JdbcSchemaMigrator` 登记，绝不修改/重排已发布迁移；新迁移同时验证全新库与最近旧 schema 的升级。不要再恢复 `schema.sql` 或 `spring.sql.init` 并行建表，不要绕过迁移锁改 schema 版本。
 - 写工具只能经 `WriteToolProvider` 进入 run，任何执行前都必须通过 `ToolApprovalGate` 返回 APPROVED；拒绝/过期/取消/审批不可用都不得调用写工具。不要把审批参数或批准细节写进公共事件；审批查询只对 run owner。
 - 不要把审批通过当成写操作幂等或补偿；宿主工具仍须实现副作用幂等。取消/租约过期只取消 PENDING，任何已 APPROVED/已开始的写入都按可能发生处理，不可自动重试。
+- 取消传播：运行中的 run 靠 `RunService.cancelSignal`（`takeUntilOther` + `cancelCheckInterval`）和 `AgentRuntime.interrupt` 取消上游 Flux 并中断工具线程；不要在 Controller 或 SSE 线程直接调用 runtime，也不要承诺外部已发出的写可回滚。工具包装必须保持可中断（`interruptibleCall` 的 `FutureTask.cancel(true)`），HTTP 连接器必须用可取消的 `sendAsync` 并在 `InterruptedException` 时取消 future。
+- HTTP 写连接器幂等：`AgentScopeRuntime` 只在审批 APPROVED 后把 `approvalId` 作为 `ToolInvocation.idempotencyKey` 传给 `WriteTool`；`HttpWriteTool` 的幂等 header 值只能是安全字符集内的平台键或 SHA-256 fallback，不得把模型原始 `callId` 直接写入请求头。
+- 审批公开事件：只有 `approval.requested`（PENDING 创建）和 `approval.decided`（PENDING 实际迁出到 APPROVED/REJECTED/EXPIRED/CANCELLED，含 run 终结导致的 CANCELLED）可写公共事件，`data` 只允许 `approvalId`、`toolCallId`、`toolName`、`status` 四个字段，绝不写参数或 `decidedBy`。所有审批事件与状态迁移同事务写入，且 JDBC 审批存储必须先锁 `agentx_run` 行再更新审批行（保持 run → approval 加锁顺序，防死锁并串行化事件序号）。
+- 参数保留期：脱敏只能作用于非 PENDING/非 APPROVED 的终态审批（`REJECTED/CANCELLED/EXPIRED/EXECUTED/FAILED`），只把 `arguments_json` 清空为 `{}`、保留审计行；不得自动删除或修改 PENDING/APPROVED 参数。
 
 ## 验证
 
@@ -44,3 +48,5 @@ mvn -pl agentx-core -am test
 ```
 
 当前测试通过直接启动 Spring 应用和 JDK HttpClient 做端到端验证；这是为了避开本机 JUnit 6 launcher 缓存缺失，不改变生产代码。新增测试应优先覆盖多租户越权、状态迁移和失败恢复，而不仅是正常回复。
+
+PostgreSQL 实库验收测试（`PostgresJdbcAcceptanceTest` / `PostgresServerApiAcceptanceTest`）默认在缺少 `AGENTX_PG_TEST_URL` 时跳过；提交涉及 JDBC、迁移或并发改动的代码前应运行 `./scripts/verify-postgres.ps1`（脚本默认启动一次性 Docker PostgreSQL 16 并在结束后清理；也可用 `-JdbcUrl` 指向已有实例）。若本机默认 `localRepository` 在仓库外不可写，可传 `-MavenRepoLocal <绝对路径>`。

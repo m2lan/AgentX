@@ -13,7 +13,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
@@ -45,8 +44,6 @@ public final class JdbcRunStore implements RunStore {
     private final ObjectMapper json;
     private final RowMapper<AgentRun> runMapper = this::mapRun;
     private final RowMapper<RunEvent> eventMapper = this::mapEvent;
-    private static final TypeReference<Map<String, Object>> DATA_TYPE = new TypeReference<>() {
-    };
 
     public JdbcRunStore(JdbcTemplate jdbc, TransactionTemplate transactions, ObjectMapper json) {
         this.jdbc = jdbc;
@@ -453,7 +450,27 @@ public final class JdbcRunStore implements RunStore {
         });
     }
 
+    /**
+     * Called only after this transaction has locked the run row with an UPDATE.
+     * Reads the PENDING rows first so exactly the transitioned rows receive a
+     * matching public approval.decided event in the same commit.
+     */
     private void cancelPendingApprovals(String runId, Instant at) {
+        List<PendingApprovalRow> pending = jdbc.query(
+            """
+                SELECT approval_id, tool_call_id, tool_name
+                FROM agentx_tool_approval
+                WHERE run_id = ? AND status = ?
+                ORDER BY created_at, approval_id
+                """,
+            (resultSet, rowNumber) -> new PendingApprovalRow(
+                resultSet.getString(1), resultSet.getString(2), resultSet.getString(3)),
+            runId,
+            ToolApprovalStatus.PENDING.name()
+        );
+        if (pending.isEmpty()) {
+            return;
+        }
         jdbc.update(
             """
                 UPDATE agentx_tool_approval
@@ -463,6 +480,14 @@ public final class JdbcRunStore implements RunStore {
             ToolApprovalStatus.CANCELLED.name(), JdbcValues.timestamp(at), runId,
             ToolApprovalStatus.PENDING.name()
         );
+        for (PendingApprovalRow row : pending) {
+            JdbcRunEvents.appendApproval(
+                jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                row.approvalId(), row.toolCallId(), row.toolName(), "cancelled", at);
+        }
+    }
+
+    private record PendingApprovalRow(String approvalId, String toolCallId, String toolName) {
     }
 
     private PlatformException transitionLost(String runId, String message) {
@@ -503,19 +528,7 @@ public final class JdbcRunStore implements RunStore {
         String error,
         Map<String, Object> data
     ) {
-        Long sequence = jdbc.queryForObject(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM agentx_run_event WHERE run_id = ?",
-            Long.class,
-            runId
-        );
-        jdbc.update(
-            """
-                INSERT INTO agentx_run_event
-                    (run_id, sequence, type, occurred_at, text, error, data_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-            runId, sequence, type, JdbcValues.timestamp(occurredAt), text, error, writeData(data)
-        );
+        JdbcRunEvents.append(jdbc, json, runId, type, occurredAt, text, error, data);
     }
 
     private AgentRun mapRun(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -559,14 +572,7 @@ public final class JdbcRunStore implements RunStore {
     }
 
     private Map<String, Object> readData(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            return json.readValue(value, DATA_TYPE);
-        } catch (Exception e) {
-            throw new IllegalStateException("Stored run event data is not valid JSON", e);
-        }
+        return JdbcRunEvents.readData(json, value);
     }
 
     private static PlatformException conflict(String message) {

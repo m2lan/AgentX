@@ -68,6 +68,8 @@ class AgentScopeRuntimeWriteToolTest {
         assertEquals(1, invocations.get());
         assertEquals(ARGUMENTS, received.get().arguments());
         assertEquals("alice", received.get().context().externalUserId());
+        assertEquals("apr_test", received.get().idempotencyKey(),
+            "approved write invocations carry the durable approval id as idempotency key");
         assertEquals("apr_test", gate.requestedApprovalId.get());
         assertEquals("apr_test:true", gate.completed.get());
         assertTrue(outputs.stream().anyMatch(RuntimeOutput.ToolCallStarted.class::isInstance));

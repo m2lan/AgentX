@@ -78,8 +78,12 @@ public class PlatformConfiguration {
 
     @Bean
     @DependsOn("schemaMigrator")
-    ToolApprovalStore toolApprovalStore(JdbcTemplate jdbc, ObjectMapper json) {
-        return new JdbcToolApprovalStore(jdbc, json);
+    ToolApprovalStore toolApprovalStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        ObjectMapper json
+    ) {
+        return new JdbcToolApprovalStore(jdbc, new TransactionTemplate(transactions), json);
     }
 
     @Bean
@@ -108,7 +112,8 @@ public class PlatformConfiguration {
         @Value("${agentx.history.max-runs:10}") int maxHistoryRuns,
         @Value("${agentx.history.max-chars:32000}") int maxHistoryChars,
         @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens,
-        @Value("${agentx.run.timeout-ms:300000}") long timeoutMs
+        @Value("${agentx.run.timeout-ms:300000}") long timeoutMs,
+        @Value("${agentx.run.cancel-check-interval-ms:250}") long cancelCheckIntervalMs
     ) {
         return new RunService(
             sessions,
@@ -117,7 +122,8 @@ public class PlatformConfiguration {
             clock,
             Duration.ofMillis(timeoutMs),
             new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars),
-            maxTotalTokens
+            maxTotalTokens,
+            Duration.ofMillis(cancelCheckIntervalMs)
         );
     }
 }

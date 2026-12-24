@@ -17,6 +17,7 @@ public class HttpConnectorProperties {
 
     private boolean enabled;
     private List<Tool> tools = new ArrayList<>();
+    private List<WriteTool> writeTools = new ArrayList<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -32,6 +33,14 @@ public class HttpConnectorProperties {
 
     public void setTools(List<Tool> tools) {
         this.tools = tools == null ? new ArrayList<>() : tools;
+    }
+
+    public List<WriteTool> getWriteTools() {
+        return writeTools;
+    }
+
+    public void setWriteTools(List<WriteTool> writeTools) {
+        this.writeTools = writeTools == null ? new ArrayList<>() : writeTools;
     }
 
     public static class Tool {
@@ -105,6 +114,167 @@ public class HttpConnectorProperties {
 
         public void setHeaders(Map<String, String> headers) {
             this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public List<String> getAllowedTenants() {
+            return allowedTenants;
+        }
+
+        public void setAllowedTenants(List<String> allowedTenants) {
+            this.allowedTenants = allowedTenants == null ? new ArrayList<>() : allowedTenants;
+        }
+
+        public List<String> getAllowedWorkspaces() {
+            return allowedWorkspaces;
+        }
+
+        public void setAllowedWorkspaces(List<String> allowedWorkspaces) {
+            this.allowedWorkspaces = allowedWorkspaces == null ? new ArrayList<>() : allowedWorkspaces;
+        }
+
+        public List<String> getAllowedAgents() {
+            return allowedAgents;
+        }
+
+        public void setAllowedAgents(List<String> allowedAgents) {
+            this.allowedAgents = allowedAgents == null ? new ArrayList<>() : allowedAgents;
+        }
+
+        public List<String> getAllowedUsers() {
+            return allowedUsers;
+        }
+
+        public void setAllowedUsers(List<String> allowedUsers) {
+            this.allowedUsers = allowedUsers == null ? new ArrayList<>() : allowedUsers;
+        }
+
+        public long getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(long connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public long getRequestTimeoutMs() {
+            return requestTimeoutMs;
+        }
+
+        public void setRequestTimeoutMs(long requestTimeoutMs) {
+            this.requestTimeoutMs = requestTimeoutMs;
+        }
+
+        public int getMaxResponseBytes() {
+            return maxResponseBytes;
+        }
+
+        public void setMaxResponseBytes(int maxResponseBytes) {
+            this.maxResponseBytes = maxResponseBytes;
+        }
+    }
+
+    /**
+     * Explicit write tool configuration. Separate from {@link Tool} so a
+     * read-only tool can never be converted to a write method by setting a field.
+     */
+    public static class WriteTool {
+
+        private String name;
+        private String description;
+        private String method;
+        private String baseUrl;
+        private String path;
+        private Map<String, Object> inputSchema = new LinkedHashMap<>();
+        private Map<String, String> query = new LinkedHashMap<>();
+        private Map<String, String> body = new LinkedHashMap<>();
+        private Map<String, String> headers = new LinkedHashMap<>();
+        private String idempotencyHeader = "Idempotency-Key";
+        private List<String> allowedTenants = new ArrayList<>();
+        private List<String> allowedWorkspaces = new ArrayList<>();
+        private List<String> allowedAgents = new ArrayList<>();
+        private List<String> allowedUsers = new ArrayList<>();
+        private long connectTimeoutMs = 3_000;
+        private long requestTimeoutMs = 5_000;
+        private int maxResponseBytes = 65_536;
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public String getMethod() {
+            return method;
+        }
+
+        public void setMethod(String method) {
+            this.method = method;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+
+        public Map<String, Object> getInputSchema() {
+            return inputSchema;
+        }
+
+        public void setInputSchema(Map<String, Object> inputSchema) {
+            this.inputSchema = inputSchema == null ? new LinkedHashMap<>() : inputSchema;
+        }
+
+        public Map<String, String> getQuery() {
+            return query;
+        }
+
+        public void setQuery(Map<String, String> query) {
+            this.query = query == null ? new LinkedHashMap<>() : query;
+        }
+
+        public Map<String, String> getBody() {
+            return body;
+        }
+
+        public void setBody(Map<String, String> body) {
+            this.body = body == null ? new LinkedHashMap<>() : body;
+        }
+
+        public Map<String, String> getHeaders() {
+            return headers;
+        }
+
+        public void setHeaders(Map<String, String> headers) {
+            this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public String getIdempotencyHeader() {
+            return idempotencyHeader;
+        }
+
+        public void setIdempotencyHeader(String idempotencyHeader) {
+            this.idempotencyHeader = idempotencyHeader;
         }
 
         public List<String> getAllowedTenants() {

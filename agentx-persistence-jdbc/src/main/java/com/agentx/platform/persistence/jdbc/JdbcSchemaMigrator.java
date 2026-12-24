@@ -100,16 +100,46 @@ public final class JdbcSchemaMigrator {
     }
 
     private void ensureVersionTable() {
-        jdbc.execute(
-            """
-                CREATE TABLE IF NOT EXISTS agentx_schema_version (
-                    id           INT          NOT NULL PRIMARY KEY,
-                    version      INT          NOT NULL,
-                    updated_at   BIGINT       NOT NULL,
-                    locked_by    VARCHAR(128),
-                    locked_until BIGINT
-                )
-                """);
+        try {
+            jdbc.execute(
+                """
+                    CREATE TABLE IF NOT EXISTS agentx_schema_version (
+                        id           INT          NOT NULL PRIMARY KEY,
+                        version      INT          NOT NULL,
+                        updated_at   BIGINT       NOT NULL,
+                        locked_by    VARCHAR(128),
+                        locked_until BIGINT
+                    )
+                    """);
+        } catch (DataIntegrityViolationException concurrentCreate) {
+            // PostgreSQL's CREATE TABLE IF NOT EXISTS is not atomic against a
+            // concurrent creator on a fresh database: the loser can fail with a
+            // duplicate key on pg_type_typname_nsp_index. Once the winner's DDL
+            // commits, the table is visible and safe to use.
+            awaitVersionTableVisible(concurrentCreate);
+        }
+    }
+
+    private void awaitVersionTableVisible(DataIntegrityViolationException cause) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (true) {
+            try {
+                jdbc.query("SELECT version FROM agentx_schema_version LIMIT 1",
+                    (resultSet, rowNumber) -> resultSet.getInt(1));
+                return;
+            } catch (RuntimeException stillNotVisible) {
+                if (System.nanoTime() >= deadline) {
+                    throw new IllegalStateException(
+                        "Concurrent schema version table creation did not become visible", cause);
+                }
+                try {
+                    Thread.sleep(25);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted awaiting schema version table", cause);
+                }
+            }
+        }
     }
 
     private void ensureVersionRow() {

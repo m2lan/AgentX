@@ -90,4 +90,13 @@ WHERE id = 1 AND (locked_by IS NULL OR locked_until <= ?)
 3. 版本表创建和初始版本行插入没有外部迁移锁保护；多副本在同一瞬间首次初始化极少数竞态仍依赖数据库 DDL 约束。取得行锁后的迁移已串行化，但未在真实 PostgreSQL 上压测并发启动。
 4. 同步启动迁移会延长启动时间并可能阻塞业务；没有在线 DDL 或蓝绿切换。
 5. 锁租约与锁等待依赖应用时钟和 30 秒常量；时钟漂移或多实例长时间 DDL 可能需要调整。
-6. 只有 H2/SQLite 的迁移测试，没有 PostgreSQL 的真实类型、DDL 锁和事务行为验收。
+6. ~~只有 H2/SQLite 的迁移测试~~（已在 v0.12 于 PostgreSQL 16 实库验收，见下）。
+
+## 补充：PostgreSQL 16 实库验收（v0.12，2026-12-24）
+
+在真实 `postgres:16-alpine`（16.16）容器中验证了全新 V1→V4 建库、v0.3（仅 V1）库原地升级到 V4 且数据保留、重复启动幂等，以及 4 线程在**空库上同时调用 `migrate()`**。实测发现并修复了 H2 未暴露的问题：
+
+- PostgreSQL 的 `CREATE TABLE IF NOT EXISTS` 在多连接并发执行时并非原子：落败方会收到 `DuplicateKeyException`（`pg_type_typname_nsp_index` 唯一约束冲突）。`ensureVersionTable()` 现在捕获该异常并轮询确认 `agentx_schema_version` 可读后继续；之后的 V1–V4 仍只在条件 UPDATE 取得的版本行迁移锁内串行执行。
+- 4 个并发迁移器在空库上全部成功返回版本 4，`agentx_schema_version` 保持单行，`locked_by` 全部释放。
+
+同时 `PostgresServerApiAcceptanceTest` 用真实 HikariCP + PostgreSQL 驱动 + 后台 worker 跑通了完整 HTTP 流程。复现方式：`./scripts/verify-postgres.ps1`。schema 版本仍为 4（本轮无表结构变更）。

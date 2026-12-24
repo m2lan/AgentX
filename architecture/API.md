@@ -111,6 +111,13 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 `model.usage` 是每次模型调用结束后的平台用量事件，`data` 字段全部是数值计量或非敏感的调用标识：`modelCallId`、`modelName`、`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`totalTokens`、`timeSeconds`。数值由模型供应商报告，缓存/推理等可能是子集；`timeSeconds` 是 provider 自报耗时，不是平台延迟指标。prompt、回复文本、工具参数与原始响应不进入该事件。
 
+审批相关公共事件（v0.12）：
+
+- `approval.requested`：写工具 PENDING 审批创建成功时产生。`data` 只有 `{"approvalId":"apr_...","toolCallId":"call_...","toolName":"create_refund","status":"pending"}`。
+- `approval.decided`：PENDING 实际迁移到 `approved`、`rejected`、`expired` 或 `cancelled` 之一时产生。`data` 结构相同，`status` 为对应小写值。run 被取消/失败/租约过期回收导致 PENDING 批量取消时，每个被取消的审批各产生一条 `status=cancelled` 的 `approval.decided`，与 run 终态事件同事务提交。
+
+`approval.*` 事件永不包含工具参数、`decidedBy` 或上游/内部错误细节；重复提交相同审批决定不会重复写事件。`APPROVED → EXECUTED/FAILED` 的结果由后续 `tool.call.completed` / `tool.call.failed` 表示。
+
 服务端可选配置 `agentx.run.max-total-tokens`（默认 `0`，不限制）。把同一次 run 的 `totalTokens` 累加，超过上限时 run 的事件中已经留下触发的 `model.usage`，之后追加 `run.failed`，`error="Run token budget exceeded"`，已产生的回复保留为部分回复。检查发生在模型调用完成之后，不能阻止这一笔已经产生的模型用量。
 
 ### GET /v1/runs/{runId}/events/stream
@@ -135,11 +142,17 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 取消 `queued` 或 `running` 的 run。成功返回 run 视图（`status=cancelled`、`completedAt` 非空）并追加 `run.cancelled` 事件；重复取消同一个已取消 run 仍返回 200 且不重复写事件。已成功/失败的 run 返回 `409 conflict`；不属于当前主体返回 `404`。
 
-取消是协作式的：排队 run 不会被执行；运行中的 run 在下一次事件写入时停止。长时间没有输出的模型调用或已经开始的外部只读工具请求不保证被立即中断。
+取消语义：排队 run 不会被执行；运行中的 run 立即在数据库转为 `cancelled` 并释放租约。后台执行器以 `agentx.run.cancel-check-interval-ms`（默认 250ms，`AGENTX_RUN_CANCEL_CHECK_INTERVAL_MS`）检测持久化状态离开 `running`：一旦检测到，取消运行时上游 Reactor 订阅（停止模型流并触发 `agent.close()`）、调用 `AgentRuntime.interrupt`（AgentScope 下调用 `agent.interrupt(context)`）并中断正在执行工具的线程；HTTP 连接器会取消底层 HTTP 请求。开始审批等待的工具会取消 PENDING 审批并退出。
+
+仍是协作式取消：跨实例取消依赖共享数据库可见性（约一个检查间隔内生效）；**已经通过审批并发送到上游的写操作不会被回滚**，结果未知的 APPROVED/EXECUTED 记录需人工对账。
 
 ### GET /v1/runs/{runId}/approvals
 
-返回 run 的所有写工具审批记录，按创建时间排序。只有 run 所属用户可访问，其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner 用于决定；它不出现在 SSE 或普通 run 事件中。当前没有审批专用 SSE 事件，客户端在看到 `tool.call.started` 后轮询该接口。
+返回 run 的所有写工具审批记录，按创建时间排序。只有 run 所属用户可访问，其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner 用于决定；它不出现在 SSE 或普通 run 事件中。
+
+推荐交互：客户端订阅 SSE，收到 `approval.requested`（`data.approvalId`）后调用本接口获取 `arguments` 并展示确认框，批准后调用下面的 approve/reject，随后会收到 `approval.decided`；也可在 `tool.call.started` 后主动查询作为兜底。
+
+**参数保留期**：终态审批（`rejected`/`cancelled`/`expired`/`executed`/`failed`）的参数超过 `AGENTX_APPROVAL_RETENTION_MS`（默认 24 小时）后会被后台清理为 `{}`（审批行与状态/时间戳保留）；`pending` 和 `approved` 状态的参数不会被清理。脱敏后本接口对这些记录返回 `"arguments": {}`。
 
 ```json
 [
@@ -167,7 +180,9 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 无请求体，返回更新后的 `ToolApprovalView`。只有 run owner 可以决定；重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
 
-写审批是与 run 同一用户的显式确认，不是独立审批人/四眼权限。审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。写工具仍未提供幂等、补偿或撤销保证。
+写审批是与 run 同一用户的显式确认，不是独立审批人/四眼权限。审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。
+
+写幂等（v0.12）：审批通过后，平台把该审批的 `approvalId` 作为幂等键传给 `WriteTool`（`ToolInvocation.idempotencyKey()`）。内置 HTTP 写连接器自动把它放进配置的幂等请求头（默认 `Idempotency-Key`），上游系统可据此去重；但平台不保证上游已实现幂等，也不提供补偿或撤销。
 
 ## 错误语义
 
@@ -184,8 +199,8 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ## 下一步协议扩展
 
-- 审批 SSE 事件、独立审批人/角色和写操作幂等。
-- 连接器、Agent 配置、模型配置与评测 API。
+- 独立审批人/角色、四眼审批和写操作补偿。
+- OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
 - CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

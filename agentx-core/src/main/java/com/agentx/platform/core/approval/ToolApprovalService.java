@@ -73,6 +73,9 @@ public final class ToolApprovalService implements ToolApprovalGate {
         approvals.createPending(pending, now);
         Instant deadline = now.plus(ttl);
         while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                return approvals.cancel(approvalId, clock.instant());
+            }
             ToolApproval current = approvals.findById(approvalId)
                 .orElseThrow(() -> PlatformException.notFound("Approval not found"));
             if (current.status() != ToolApprovalStatus.PENDING) {
@@ -151,6 +154,14 @@ public final class ToolApprovalService implements ToolApprovalGate {
             throw conflict("Run is no longer running; approval cannot be decided");
         }
         throw conflict("Approval is already " + updated.status().name().toLowerCase());
+    }
+
+    /**
+     * Redacts arguments of terminal approval records older than {@code cutoff}.
+     */
+    public int redactTerminalArgumentsBefore(Instant cutoff) {
+        Objects.requireNonNull(cutoff, "cutoff");
+        return approvals.redactTerminalArgumentsBefore(cutoff);
     }
 
     private static PlatformException conflict(String message) {
