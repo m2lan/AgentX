@@ -37,6 +37,7 @@ agentx:
 - `allowCredentials(false)`：使用 `Authorization: Bearer`，不使用 cookie；响应不会授予浏览器凭据共享。
 - 预检缓存 `maxAge(600)` 秒。
 - **不**允许 `X-AgentX-Admin-Key`；管理员接口应继续由宿主后端调用。即使浏览器发送该 header 预检，也会被 CORS 拒绝。
+- 响应头：v0.20 起只额外暴露 `X-AgentX-Audit-Next-Cursor`，让白名单 origin 的浏览器能读取审计翻页游标；不使用 `*`，也不暴露 `Authorization`。
 
 `/v1/**` 中现有控制器的认证和 scope 校验完全不变：CORS 允许的是浏览器读取响应的前提，不是授权；没有有效 embed token 仍返回 `401`，资源归属仍按 token 主体校验（跨租户/用户 `404` 或审批场景的既有规则）。
 
@@ -58,4 +59,5 @@ agentx:
 
 - `CorsPropertiesTest`（3 个）：规范化/小写/去重/忽略空白；拒绝 `*`、子域通配符、路径、非 http、userinfo、query；逗号分隔属性形式的绑定。
 - `CorsApiTest`（1 个，真实 Spring HTTP）：允许的 origin 的 OPTIONS 预检返回 `Access-Control-Allow-Origin`，允许 POST 和 `Authorization`/`Content-Type`/`Idempotency-Key`；非白名单 origin 与请求 `X-AgentX-Admin-Key` 的预检返回 `403`；不返回 `Access-Control-Allow-Credentials`。
+- v0.20 为 `CorsApiTest` 增加 1 个用例：白名单 origin 携带 auditor token 的 GET 响应只暴露 `X-AgentX-Audit-Next-Cursor`，不暴露 `Authorization` 或 `*`。
 - 全量：**159 个测试，155 通过 / 0 失败 / 4 skipped**；本改动无数据库迁移，不影响之前的 V5 schema。

@@ -2,11 +2,15 @@ package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAudit;
+import com.agentx.platform.core.audit.ToolCallAuditCursor;
+import com.agentx.platform.core.audit.ToolCallAuditFilter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -30,9 +34,11 @@ public final class JdbcAuditStore implements AuditStore {
         String tenantId,
         String workspaceId,
         String agentId,
+        ToolCallAuditFilter filter,
+        ToolCallAuditCursor after,
         int limit
     ) {
-        return jdbc.query(
+        StringBuilder sql = new StringBuilder(
             """
                 SELECT e.run_id, e.sequence, e.type, e.occurred_at, e.data_json,
                        r.external_user_id
@@ -42,12 +48,78 @@ public final class JdbcAuditStore implements AuditStore {
                   AND r.tenant_id = ?
                   AND r.workspace_id = ?
                   AND r.agent_id = ?
-                ORDER BY e.occurred_at DESC, e.sequence DESC, e.run_id DESC
-                LIMIT ?
-                """,
-            this::map,
-            tenantId, workspaceId, agentId, limit
+                """);
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(tenantId);
+        arguments.add(workspaceId);
+        arguments.add(agentId);
+        if (filter.eventType() != null) {
+            sql.append(" AND e.type = ?");
+            arguments.add(filter.eventType());
+        }
+        if (filter.runId() != null) {
+            sql.append(" AND e.run_id = ?");
+            arguments.add(filter.runId());
+        }
+        if (filter.externalUserId() != null) {
+            sql.append(" AND r.external_user_id = ?");
+            arguments.add(filter.externalUserId());
+        }
+        if (filter.from() != null) {
+            sql.append(" AND e.occurred_at >= ?");
+            arguments.add(millis(filter.from()));
+        }
+        if (filter.to() != null) {
+            sql.append(" AND e.occurred_at < ?");
+            arguments.add(millis(filter.to()));
+        }
+        if (after != null) {
+            sql.append(
+                """
+                     AND (e.occurred_at < ?
+                          OR (e.occurred_at = ? AND e.sequence < ?)
+                          OR (e.occurred_at = ? AND e.sequence = ? AND e.run_id < ?))
+                """);
+            long occurredAtMillis = after.occurredAt().toEpochMilli();
+            arguments.add(occurredAtMillis);
+            arguments.add(occurredAtMillis);
+            arguments.add(after.sequence());
+            arguments.add(occurredAtMillis);
+            arguments.add(after.sequence());
+            arguments.add(after.runId());
+        }
+        sql.append(" ORDER BY e.occurred_at DESC, e.sequence DESC, e.run_id DESC");
+        if (filter.toolName() == null) {
+            sql.append(" LIMIT ?");
+            arguments.add(limit);
+            return jdbc.query(sql.toString(), this::map, arguments.toArray());
+        }
+        // toolName lives in the structured JSON payload. Filter it while
+        // scanning the already narrowed, stably ordered rows, and stop early
+        // once limit matches have been collected.
+        return jdbc.query(
+            sql.toString(),
+            resultSet -> {
+                List<ToolCallAudit> matches = new ArrayList<>();
+                while (matches.size() < limit && resultSet.next()) {
+                    ToolCallAudit audit = map(resultSet, matches.size());
+                    if (filter.toolName().equals(audit.toolName())) {
+                        matches.add(audit);
+                    }
+                }
+                return matches;
+            },
+            arguments.toArray()
         );
+    }
+
+    /**
+     * Event times are persisted as epoch milliseconds. Bounds are compared
+     * against that stored millisecond value, so {@code from} is inclusive and
+     * {@code to} is exclusive at the event's persisted precision.
+     */
+    private static long millis(Instant instant) {
+        return instant.toEpochMilli();
     }
 
     private ToolCallAudit map(ResultSet resultSet, int rowNumber) throws SQLException {

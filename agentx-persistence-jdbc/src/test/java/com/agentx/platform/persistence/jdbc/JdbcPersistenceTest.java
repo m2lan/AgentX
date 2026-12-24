@@ -2,6 +2,8 @@ package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.audit.ToolCallAudit;
+import com.agentx.platform.core.audit.ToolCallAuditCursor;
+import com.agentx.platform.core.audit.ToolCallAuditFilter;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
@@ -41,6 +43,8 @@ class JdbcPersistenceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-23T04:00:00Z");
     private static final String WORKER = "worker-jdbc-test";
+    private static final ToolCallAuditFilter ALL_AUDIT =
+        new ToolCallAuditFilter(null, null, null, null, null, null);
 
     private JdbcSessionRepository sessions;
     private JdbcRunStore runs;
@@ -375,19 +379,116 @@ class JdbcPersistenceTest {
 
         JdbcAuditStore audit = new JdbcAuditStore(jdbc, JsonMapper.builder().build());
         List<ToolCallAudit> events =
-            audit.findToolCalls("tenant-a", "workspace-1", "agent-1", 10);
+            audit.findToolCalls("tenant-a", "workspace-1", "agent-1", ALL_AUDIT, null, 10);
 
         assertEquals(List.of("call_b", "call_a", "call_a"),
             events.stream().map(ToolCallAudit::toolCallId).toList());
         assertEquals(RunEventTypes.TOOL_CALL_FAILED, events.get(0).eventType());
         assertEquals("create_note", events.get(0).toolName());
         assertEquals("alice", events.get(0).externalUserId());
-        assertEquals(1, audit.findToolCalls("tenant-a", "workspace-1", "agent-1", 1).size());
-        assertTrue(audit.findToolCalls("tenant-b", "workspace-1", "agent-1", 10).isEmpty());
-        assertTrue(audit.findToolCalls("tenant-a", "workspace-2", "agent-1", 10).isEmpty());
-        assertTrue(audit.findToolCalls("tenant-a", "workspace-1", "agent-2", 10).isEmpty());
+        assertEquals(1, audit.findToolCalls(
+            "tenant-a", "workspace-1", "agent-1", ALL_AUDIT, null, 1).size());
+        assertTrue(audit.findToolCalls(
+            "tenant-b", "workspace-1", "agent-1", ALL_AUDIT, null, 10).isEmpty());
+        assertTrue(audit.findToolCalls(
+            "tenant-a", "workspace-2", "agent-1", ALL_AUDIT, null, 10).isEmpty());
+        assertTrue(audit.findToolCalls(
+            "tenant-a", "workspace-1", "agent-2", ALL_AUDIT, null, 10).isEmpty());
         assertFalse(events.toString().contains("secret"), "audit must not contain reply text");
         assertFalse(events.toString().contains("safe failure"), "audit must not contain tool errors");
+    }
+
+    @Test
+    void auditStoreFiltersWithinScopeAndPaginatesWithStableKeysetCursor() {
+        AgentSession aliceSession = createSession("sess_audit_filter");
+        AgentSession bobSession = sessions.create(new AgentSession(
+            "sess_audit_filter_bob", "tenant-a", "workspace-1", "bob", "agent-1",
+            "test", Map.of(), NOW, NOW));
+        AgentRun runA = newRun("run_audit_a", aliceSession, NOW);
+        AgentRun runB = newRun("run_audit_b", bobSession, NOW);
+        for (AgentRun run : List.of(runA, runB)) {
+            runs.create(run, null);
+            runs.markRunning(run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        }
+        Instant t11 = NOW.plusSeconds(11);
+        Instant t12 = NOW.plusSeconds(12);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_a1", "lookup_customer", null, t11);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_a2", "lookup_customer", null, t12);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_FAILED,
+            "call_a3", "lookup_customer", "safe failure", t12);
+        runs.appendToolEvent(runB.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_b1", "create_note", null, t11);
+        runs.appendToolEvent(runB.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_b2", "create_note", null, t12);
+        JdbcAuditStore audit = new JdbcAuditStore(jdbc, JsonMapper.builder().build());
+        String tenant = "tenant-a";
+        String workspace = "workspace-1";
+        String agent = "agent-1";
+
+        // Newest first, then sequence, then run id. The limit probe asks for
+        // one extra row just like ToolCallAuditService does.
+        List<ToolCallAudit> first = audit.findToolCalls(
+            tenant, workspace, agent, ALL_AUDIT, null, 3);
+        assertEquals(List.of("call_a3", "call_b2"), first.subList(0, 2).stream()
+            .map(ToolCallAudit::toolCallId).toList());
+        List<String> seen = new ArrayList<>();
+        List<ToolCallAudit> page = first;
+        ToolCallAuditCursor after = null;
+        while (true) {
+            List<ToolCallAudit> items = page.stream().limit(2).toList();
+            seen.addAll(items.stream().map(ToolCallAudit::toolCallId).toList());
+            ToolCallAudit last = items.get(items.size() - 1);
+            after = ToolCallAuditCursor.decode(new ToolCallAuditCursor(
+                last.occurredAt(), last.sequence(), last.runId()).encode());
+            if (page.size() <= 2) {
+                break;
+            }
+            page = audit.findToolCalls(tenant, workspace, agent, ALL_AUDIT, after, 3);
+        }
+        assertEquals(List.of("call_a3", "call_b2", "call_a2", "call_b1", "call_a1"), seen);
+        assertTrue(audit.findToolCalls(
+            tenant, workspace, agent, ALL_AUDIT, after, 3).isEmpty());
+
+        assertEquals(List.of("call_b2", "call_a2"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, null, RunEventTypes.TOOL_CALL_COMPLETED,
+                null, null),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        assertEquals(List.of("call_b2", "call_b1"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, "bob", null, null, null, null),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        assertEquals(List.of("call_a3", "call_a2", "call_a1"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter("run_audit_a", null, null, null, null, null),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        // toolName filtering is applied while scanning; only the limited
+        // matches are returned even though other rows are newer.
+        assertEquals(List.of("call_a3"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, "lookup_customer", null, null, null),
+            null, 1).stream().map(ToolCallAudit::toolCallId).toList());
+        assertEquals(List.of("call_b2", "call_b1"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, "create_note", null, null, null),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        // from is inclusive, to is exclusive and both use millisecond event time.
+        assertEquals(List.of("call_b1", "call_a1"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, null, null, t11, t12),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        assertEquals(List.of("call_a2"), audit.findToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, "lookup_customer",
+                RunEventTypes.TOOL_CALL_COMPLETED, t12, t12.plusSeconds(1)),
+            null, 10).stream().map(ToolCallAudit::toolCallId).toList());
+        // A filter cannot widen the token scope.
+        assertTrue(audit.findToolCalls(
+            "tenant-b", workspace, agent,
+            new ToolCallAuditFilter("run_audit_a", null, null, null, null, null),
+            null, 10).isEmpty());
     }
 
     private AgentSession createSession(String sessionId) {

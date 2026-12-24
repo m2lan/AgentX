@@ -221,9 +221,23 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### GET /v1/audit/tool-calls
 
-只读连接器工具调用审计（v0.18）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，最新在前（`occurred_at`、`sequence`、`run_id` 降序）；不按 run owner 过滤，包含 auditor 自己的 run。
+只读连接器工具调用审计（v0.18；v0.20 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，按 `occurred_at`、`sequence`、`run_id` 降序（最新在前）；不按 run owner 过滤，包含 auditor 自己的 run。所有过滤条件都只在 token 作用域内继续收窄，不能改变作用域。
 
-查询参数 `limit` 可省略，默认 100，范围 1–500，越界或非法返回 `400 invalid_request`。响应 `ToolCallAuditView[]` 只含 `runId`、`externalUserId`、`toolCallId`、`toolName`、`eventType`、`sequence`、`occurredAt`；**不含**工具参数、结果、错误文案、模型文本或审批细节。不提供分页游标、时间/工具过滤、导出或推送。
+| 查询参数 | 含义 |
+|---|---|
+| `limit` | 可选，默认 100，范围 1–500；越界返回 `400 invalid_request`。 |
+| `runId` | 可选，精确匹配 run id，1–80 字符。 |
+| `externalUserId` | 可选，精确匹配 run owner，1–128 字符。 |
+| `toolName` | 可选，精确匹配工具名，1–128 字符。 |
+| `eventType` | 可选，只允许 `tool.call.started`、`tool.call.completed`、`tool.call.failed`。 |
+| `from` / `to` | 可选，带 offset 的 ISO-8601 时间（例如 `2026-12-24T08:00:00Z`）。`from` 含、`to` 不含，按持久化的事件毫秒时间比较；`from` 晚于 `to` 返回 400。 |
+| `cursor` | 可选，上一页响应头 `X-AgentX-Audit-Next-Cursor` 的不透明值；非法游标返回 `400 invalid_request`。 |
+
+过滤值不能为空或超过上述长度；`eventType` 不在允许集合、时间无法解析或 `from` 晚于 `to` 均返回 `400 invalid_request`。过滤按精确匹配，不修改数据、不产生审计事件。
+
+响应体仍是 `ToolCallAuditView[]`（兼容旧客户端），字段固定为 `runId`、`externalUserId`、`toolCallId`、`toolName`、`eventType`、`sequence`、`occurredAt`；**不含**工具参数、结果、错误文案、模型文本或审批细节。只要还有下一页，响应头 `X-AgentX-Audit-Next-Cursor` 就返回游标；最后一页不返回该头。翻页时把该值原样放入下一次请求的 `cursor`。游标只编码上一页最后一条的 `(occurredAt, sequence, runId)` 排序位置，不是授权凭证；即使被篡改，也仍受 token 的 auditor 角色与 tenant/workspace/agent 作用域限制。CORS 白名单 origin 的浏览器可以读取该响应头。
+
+示例：`GET /v1/audit/tool-calls?toolName=lookup_customer&eventType=tool.call.completed&from=2026-12-24T00:00:00Z&limit=100`
 
 ```json
 [
@@ -252,10 +266,12 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
 
+当前审计查询没有导出、聚合统计、保留期配置、SIEM 推送或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
+
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
 - OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
-- CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
+- OpenID Connect / 宿主令牌交换、配额、审计导出。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

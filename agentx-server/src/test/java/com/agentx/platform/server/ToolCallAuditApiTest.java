@@ -7,21 +7,30 @@ import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.RunEventTypes;
+import com.agentx.platform.server.web.AuditController;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ToolCallAuditApiTest {
@@ -33,6 +42,7 @@ class ToolCallAuditApiTest {
     private static ConfigurableApplicationContext context;
     private static int port;
     private final HttpClient http = HttpClient.newHttpClient();
+    private final JsonMapper json = JsonMapper.builder().build();
 
     @BeforeAll
     static void startPlatform() {
@@ -100,6 +110,118 @@ class ToolCallAuditApiTest {
         HttpResponse<String> otherScope = send("/v1/audit/tool-calls", otherTenantAuditor);
         assertEquals(200, otherScope.statusCode(), otherScope.body());
         assertFalse(otherScope.body().contains(queued.runId()), otherScope.body());
+    }
+
+    @Test
+    void filtersNarrowTheTokenScopeAndCursorPagesWithoutSkipsOrDuplicates() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        String tenant = "tenant-audit-query";
+        String aliceToken = tokens.issue(tenant, "workspace-1", "alice", "agent-1", 120).value();
+        String bobToken = tokens.issue(tenant, "workspace-1", "bob", "agent-1", 120).value();
+        String auditorToken = tokens.issue(
+            tenant, "workspace-1", "auditor-1", "agent-1", 120, List.of("auditor")).value();
+        String otherWorkspaceAuditor = tokens.issue(
+            tenant, "workspace-2", "auditor-1", "agent-1", 120, List.of("auditor")).value();
+        Principal alice = tokens.verify(aliceToken);
+        Principal bob = tokens.verify(bobToken);
+        SessionService sessions = context.getBean(SessionService.class);
+        RunService runService = context.getBean(RunService.class);
+        RunStore runStore = context.getBean(RunStore.class);
+
+        AgentRun aliceRun = runService.start(alice,
+            sessions.create(alice, "audit query a", null).sessionId(), "a", "audit-query-a").run();
+        AgentRun bobRun = runService.start(bob,
+            sessions.create(bob, "audit query b", null).sessionId(), "b", "audit-query-b").run();
+        runService.claimForExecution(
+            aliceRun.runId(), "audit-query-worker", Instant.now().plusSeconds(60));
+        runService.claimForExecution(
+            bobRun.runId(), "audit-query-worker", Instant.now().plusSeconds(60));
+        Instant t0 = Instant.now().minusSeconds(30);
+        Instant t1 = t0.plusSeconds(1);
+        Instant t2 = t0.plusSeconds(2);
+        Instant t3 = t0.plusSeconds(3);
+        Instant t4 = t0.plusSeconds(4);
+        runStore.appendToolEvent(aliceRun.runId(), "audit-query-worker",
+            RunEventTypes.TOOL_CALL_STARTED, "call_a1", "lookup_customer", null, t0);
+        runStore.appendToolEvent(aliceRun.runId(), "audit-query-worker",
+            RunEventTypes.TOOL_CALL_COMPLETED, "call_a2", "lookup_customer", null, t1);
+        runStore.appendToolEvent(aliceRun.runId(), "audit-query-worker",
+            RunEventTypes.TOOL_CALL_FAILED, "call_a3", "lookup_customer", "safe failure", t2);
+        runStore.appendToolEvent(bobRun.runId(), "audit-query-worker",
+            RunEventTypes.TOOL_CALL_STARTED, "call_b1", "create_note", null, t3);
+        runStore.appendToolEvent(bobRun.runId(), "audit-query-worker",
+            RunEventTypes.TOOL_CALL_COMPLETED, "call_b2", "create_note", null, t4);
+
+        HttpResponse<String> first = send("/v1/audit/tool-calls?limit=2", auditorToken);
+        assertEquals(200, first.statusCode(), first.body());
+        assertTrue(json.readTree(first.body()).isArray(), first.body());
+        assertEquals(List.of("call_b2", "call_b1"), callIds(first));
+        String cursor = first.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElseThrow();
+        HttpResponse<String> second = send(
+            "/v1/audit/tool-calls?limit=2&cursor=" + cursor, auditorToken);
+        assertEquals(List.of("call_a3", "call_a2"), callIds(second));
+        String cursor2 = second.headers()
+            .firstValue(AuditController.NEXT_CURSOR_HEADER).orElseThrow();
+        HttpResponse<String> third = send(
+            "/v1/audit/tool-calls?limit=2&cursor=" + cursor2, auditorToken);
+        assertEquals(200, third.statusCode(), third.body());
+        assertEquals(List.of("call_a1"), callIds(third));
+        assertNull(third.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElse(null));
+
+        assertEquals(List.of("call_b2", "call_a2"), callIds(
+            send("/v1/audit/tool-calls?eventType=tool.call.completed", auditorToken)));
+        HttpResponse<String> byTool = send(
+            "/v1/audit/tool-calls?toolName=lookup_customer&limit=2", auditorToken);
+        assertEquals(List.of("call_a3", "call_a2"), callIds(byTool));
+        String toolCursor =
+            byTool.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElseThrow();
+        assertEquals(List.of("call_a1"), callIds(send(
+            "/v1/audit/tool-calls?toolName=lookup_customer&limit=2&cursor=" + toolCursor,
+            auditorToken)));
+        assertEquals(List.of("call_b2", "call_b1"), callIds(
+            send("/v1/audit/tool-calls?externalUserId=bob", auditorToken)));
+        assertEquals(List.of("call_a3", "call_a2", "call_a1"), callIds(
+            send("/v1/audit/tool-calls?runId=" + aliceRun.runId(), auditorToken)));
+        assertEquals(List.of("call_a3", "call_a2"), callIds(
+            send("/v1/audit/tool-calls?from=" + URLEncoder.encode(t1.toString(), StandardCharsets.UTF_8)
+                    + "&to=" + URLEncoder.encode(t3.toString(), StandardCharsets.UTF_8),
+                auditorToken)));
+        String offsetFrom = URLEncoder.encode(
+            OffsetDateTime.ofInstant(t1, ZoneOffset.ofHours(8)).toString(), StandardCharsets.UTF_8);
+        String offsetTo = URLEncoder.encode(
+            OffsetDateTime.ofInstant(t3, ZoneOffset.ofHours(8)).toString(), StandardCharsets.UTF_8);
+        assertEquals(List.of("call_a3", "call_a2"), callIds(send(
+            "/v1/audit/tool-calls?from=" + offsetFrom + "&to=" + offsetTo, auditorToken)));
+        assertEquals(List.of("call_a2"), callIds(send(
+            "/v1/audit/tool-calls?toolName=lookup_customer&eventType=tool.call.completed",
+            auditorToken)));
+        // Filters never widen the tenant/workspace/agent scope from the token.
+        HttpResponse<String> otherScope = send(
+            "/v1/audit/tool-calls?runId=" + aliceRun.runId(), otherWorkspaceAuditor);
+        assertEquals(200, otherScope.statusCode(), otherScope.body());
+        assertEquals(List.of(), callIds(otherScope));
+
+        for (String invalidQuery : List.of(
+            "eventType=message.delta",
+            "from=not-a-time",
+            "from=2026-12-24T10:00:03Z&to=2026-12-24T10:00:01Z",
+            "cursor=not-a-cursor",
+            "toolName=",
+            "runId=" + "x".repeat(81)
+        )) {
+            assertEquals(400, send("/v1/audit/tool-calls?" + invalidQuery, auditorToken).statusCode(),
+                invalidQuery);
+        }
+    }
+
+    private List<String> callIds(HttpResponse<String> response) throws Exception {
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode body = json.readTree(response.body());
+        List<String> ids = new ArrayList<>();
+        for (JsonNode item : body) {
+            ids.add(item.get("toolCallId").asString());
+        }
+        return ids;
     }
 
     private HttpResponse<String> send(String path, String token) throws Exception {

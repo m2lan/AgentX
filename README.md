@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.19（浏览器 CORS 白名单）**。OpenAPI/MCP、OAuth 授权流程、完整 RBAC / 策略管理、审计导出、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.20（审计查询过滤与游标分页）**。OpenAPI/MCP、OAuth 授权流程、完整 RBAC / 策略管理、审计导出、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -22,8 +22,8 @@
 - embed token 可携带宿主签发的 `roles`：`approver` 有审批语义，同 tenant/workspace/agent 的独立审批人可以查看并决定写工具审批；`agentx.approval.require-independent-approver=true` 时 run owner 即使带 `approver` 角色也不能批准自己的请求，返回 `403`。其他角色可用于 HTTP 连接器的 `allowed-roles` 工具门（v0.17）。
 - `GET /v1/approvals/pending` 提供审批人跨 run 待办队列：只用已认证 token 的 tenant/workspace/agent 作用域，只含其他用户的 RUNNING run 的 PENDING 审批，默认 50 条、可按 `limit` 调到最多 200。
 - 连接器工具可由 run 角色快照限制：创建 run 时把签名 token 的 roles 写入 `agentx_run.roles_json`（schema V5），HTTP 工具声明 `allowed-roles` 后只有角色交集命中的 run 才能看到该工具。
-- `auditor` 角色可通过 `GET /v1/audit/tool-calls` 读取同 tenant/workspace/agent 内 run 的工具调用生命周期审计（runId、externalUserId、toolCallId、toolName、eventType、sequence、occurredAt），默认 100 条、最多 500，不含参数、结果、错误文案或模型文本。
-- 浏览器 CORS 白名单（v0.19）：仅显式配置的精确 origin 可跨域调用 `/v1/**`；默认关闭，不允许通配符，`X-AgentX-Admin-Key` 不在允许的请求头中。
+- `auditor` 角色可通过 `GET /v1/audit/tool-calls` 读取同 tenant/workspace/agent 内 run 的工具调用生命周期审计（runId、externalUserId、toolCallId、toolName、eventType、sequence、occurredAt），默认 100 条、最多 500，可按 `runId` / `externalUserId` / `toolName` / `eventType` / `from` / `to` 收窄，并用 `X-AgentX-Audit-Next-Cursor` 响应头的 keyset 游标翻页；不含参数、结果、错误文案或模型文本。
+- 浏览器 CORS 白名单（v0.19）：仅显式配置的精确 origin 可跨域调用 `/v1/**`；默认关闭，不允许通配符，`X-AgentX-Admin-Key` 不在允许的请求头中；响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`。
 - 会话、运行和事件均校验归属；他人的资源返回 `404`，不泄露存在性。
 - 统一的 `agentx-core` 处理会话、运行状态、事件记录和运行时端口；HTTP 只是适配器。
 - 一个只用于打通链路的 `EchoAgentRuntime`，没有模拟流式输出、没有伪装成 LLM。
@@ -40,7 +40,7 @@
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V5（当前 schema 版本 **5**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照等变更，重复启动不会重复执行。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **159 个测试**（155 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、按用户委派凭据、会话历史、token 预算、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、连接器角色门与 run 角色快照、连接器工具调用审计、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
+- 共 **165 个测试**（161 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、按用户委派凭据、会话历史、token 预算、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
 ## 当前边界
 
@@ -54,8 +54,8 @@
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批默认仍是同一用户确认；可选四眼不是多人复核**：默认由 run 所属用户的 embed token 确认；打开 `agentx.approval.require-independent-approver` 后，同 tenant/workspace/agent 且带 `approver` 角色的另一个用户才能决定，owner 只能查看（带角色也不能自批）。这只是“发起人 ≠ 批准人”，不是两名或多名审批人依次批准；已有 `GET /v1/approvals/pending` 跨 run 待审批队列（仅 `approver` 角色、同作用域、排除自己的 run、limit 1–200、按创建时间升序，无游标或推送），但没有审批人目录、权限等级、批量/条件批准或审批原因/评论。审批等待期间 worker 线程仍阻塞占用并发槽位（尚未做释放槽位的持久化挂起/恢复）。
-- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；没有通用审计平台、导出、分页/时间过滤或 SIEM 推送。
-- **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；CORS 不是授权，所有认证与 scope 校验仍照常执行。
+- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页，但仍没有通用审计平台、导出、保留期配置、聚合统计或 SIEM 推送。
+- **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`（不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
 - **PostgreSQL 备份与回滚演练未做**：PostgreSQL 16 的建库、升级、并发领取、租约 fencing、事件原子性和 Spring Boot 全链路已实测；但尚无迁移回滚（down migration）、checksum 校验、生产级备份/恢复演练和长时间高并发 soak 测试。
 - **迁移没有回滚或校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；没有 down migration、脚本 checksum、备份/恢复演练或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
@@ -104,7 +104,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.19.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.20.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -317,10 +317,10 @@ agentx:
 
 ### 连接器工具调用审计（可选）
 
-v0.18 起，宿主可以签发带 `roles: ["auditor"]` 的 embed token，让审计人员用 `GET /v1/audit/tool-calls` 只读查看同 tenant/workspace/agent 内所有 run 的工具调用生命周期事件：
+v0.18 起，宿主可以签发带 `roles: ["auditor"]` 的 embed token，让审计人员用 `GET /v1/audit/tool-calls` 只读查看同 tenant/workspace/agent 内所有 run 的工具调用生命周期事件；v0.20 起支持在 token 作用域内按 run、用户、工具、事件类型和时间过滤，并用 keyset 游标翻页：
 
 ```bash
-curl "http://localhost:8080/v1/audit/tool-calls?limit=100" \
+curl "http://localhost:8080/v1/audit/tool-calls?toolName=lookup_customer&eventType=tool.call.completed&from=2026-12-24T00:00:00Z&limit=100" \
   -H "Authorization: Bearer $AUDITOR_TOKEN"
 ```
 
@@ -339,8 +339,10 @@ curl "http://localhost:8080/v1/audit/tool-calls?limit=100" \
 ```
 
 - 只有 `auditor` 角色的主体可访问（否则 `403`）；`approver` 不自动获得审计权限，反之亦然。`auditor` 只能读审计，不能读 session/run/events 或使用连接器工具。
-- 只返回 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 的元数据；不返回工具参数、结果、错误文案、模型文本或审批参数。按 `occurredAt` 最新在前；`limit` 默认 100、范围 1–500，越界 `400`。
-- 作用域严格来自 token 的 tenant/workspace/agent；包含该作用域内所有用户的 run（不是 owner 过滤）。没有分页游标、时间/工具过滤、导出或实时推送。详见 [ADR 0020](architecture/0020-tool-call-audit-api.md)。
+- 只返回 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 的元数据；不返回工具参数、结果、错误文案、模型文本或审批参数。按 `occurredAt`、`sequence`、`runId` 降序（最新在前）。
+- 可选过滤参数都只能收窄 token 作用域，全部精确匹配：`runId`、`externalUserId`、`toolName`、`eventType`（仅三个工具事件）、`from`/`to`（带 offset 的 ISO-8601 时间，`from` 含、`to` 不含，按事件持久化的毫秒时间比较）。过滤值不能为空、`from` 不能晚于 `to`；空值、超长值、非法时间或非法过滤值返回 `400 invalid_request`。
+- `limit` 默认 100、范围 1–500。响应体仍是旧客户端兼容的 `ToolCallAuditView[]`；还有下一页时，响应头 `X-AgentX-Audit-Next-Cursor` 给出不透明游标，把它原样作为下一次请求的 `cursor` 查询参数即可继续，最后一页没有该响应头。游标只编码上一页最后一条的 `(occurredAt, sequence, runId)` 排序位置，不是授权凭证，仍经过同一 token 角色与作用域校验；不要解析或自行构造。
+- 作用域严格来自 token 的 tenant/workspace/agent；包含该作用域内所有用户的 run（不是 owner 过滤）。白名单 origin 的浏览器可读取游标响应头（v0.20 只额外暴露该头）。没有导出或实时推送。详见 [ADR 0020](architecture/0020-tool-call-audit-api.md) 与 [ADR 0022](architecture/0022-audit-query-filters-and-cursor.md)。
 
 ### 浏览器 CORS 白名单（可选）
 
@@ -466,8 +468,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**155 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.13–v0.19 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移与 v0.18 审计查询只在 H2/SQLite 测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 40 个测试不依赖 PostgreSQL，合计 **159 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**161 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.13–v0.20 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询与 v0.20 审计过滤/游标只在 H2/SQLite 测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 46 个测试不依赖 PostgreSQL，合计 **165 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
 
 ## 设计起点
 
@@ -480,9 +482,9 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。v0.18 已完成：`auditor` 角色的只读连接器工具调用审计（`GET /v1/audit/tool-calls`，按 token 作用域、仅事件元数据）。v0.19 已完成：浏览器 CORS 白名单（显式 origin、无通配符、不开放管理员密钥 header）。后续按价值与风险排序：
+v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。v0.18 已完成：`auditor` 角色的只读连接器工具调用审计（`GET /v1/audit/tool-calls`，按 token 作用域、仅事件元数据）。v0.19 已完成：浏览器 CORS 白名单（显式 origin、无通配符、不开放管理员密钥 header）。v0.20 已完成：审计查询按 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 收窄，并以 `(occurredAt, sequence, runId)` keyset 游标翻页（游标经 `X-AgentX-Audit-Next-Cursor` 响应头返回）。后续按价值与风险排序：
 
-1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、完整连接器级 RBAC/策略与审计导出。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列，v0.17 已有 run 角色快照和 `allowed-roles` 工具门，v0.18 已有 `auditor` 的只读工具调用审计；但角色仍只来自管理员签发的 token，缺角色管理、策略模板、审计导出/过滤与真正连接器级授权引擎，宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，审批仍缺双人/多级审批和条件/批量批准。
+1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、完整连接器级 RBAC/策略与审计导出。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列，v0.17 已有 run 角色快照和 `allowed-roles` 工具门，v0.18 已有 `auditor` 的只读工具调用审计，v0.20 已补审计过滤与 keyset 游标分页；但角色仍只来自管理员签发的 token，缺角色管理、策略模板、审计导出与真正连接器级授权引擎，宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，审批仍缺双人/多级审批和条件/批量批准。
 2. **连接器扩展与真实业务验收**：OpenAPI 受控导入（只注册显式允许的 operationId）、MCP 客户端（默认按写处理而非盲信 `readOnlyHint`），映射到现有只读/写端口；接真实业务系统做端到端验收。若提供 `DASHSCOPE_API_KEY`，同时补 AgentScope 真实模型在线冒烟与工具评测。
 3. **写操作强治理增强**：审批等待释放 worker 槽位的挂起/恢复、副作用分级、条件/批量批准与补偿对账工具；上游写幂等落实检查。
 4. **运行观测、配额与吞吐**：把用量接入价格表/成本估算、时间序列指标与告警；按租户/用户的配额与限流；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；备份/恢复与迁移回滚演练。
