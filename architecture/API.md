@@ -253,6 +253,24 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 ]
 ```
 
+### GET /v1/audit/tool-calls/export
+
+审计元数据导出（v0.21）。使用与 `GET /v1/audit/tool-calls` 相同的认证、`auditor` 角色、token 作用域、排序和过滤参数（`runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to`/`cursor`）；过滤只能收窄，不能改变作用域。额外参数：
+
+| 查询参数 | 含义 |
+|---|---|
+| `format` | 可选，`csv`（默认）或 `jsonl`；其他值返回 `400 invalid_request`。 |
+| `maxRows` | 可选，默认 1000，范围 1–5000；`limit` 对导出无效。 |
+
+响应体是导出文件内容（附件），字段与列表接口完全相同的 7 个元数据字段：`runId`、`externalUserId`、`toolCallId`、`toolName`、`eventType`、`sequence`、`occurredAt`，**不含**工具参数、结果、错误文案、模型文本或审批细节。
+
+- `format=csv`：`Content-Type: text/csv;charset=UTF-8`，第一行是表头 `runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt`，随后每行一条事件，行结束符 CRLF。字段中的逗号、引号和换行按 RFC 4180 转义；以 `=`、`+`、`-`、`@` 或前导 tab/CR/LF 开头的文本值会加 `'` 前缀以中和电子表格公式注入。
+- `format=jsonl`：`Content-Type: application/x-ndjson;charset=UTF-8`，每行一个 JSON 对象，字段与 `ToolCallAuditView` 相同。
+- 两种格式都带 `Content-Disposition: attachment`（文件名 `agentx-tool-call-audit.csv` / `agentx-tool-call-audit.jsonl`）、`Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`。
+- 单次最多返回 `maxRows` 行；仍有更多数据时返回 `X-AgentX-Audit-Next-Cursor` 响应头，把该值原样作为下一次的 `cursor` 查询参数继续导出；没有该头表示已经到末尾。游标仍只是 keyset 位置，不是授权凭证。
+
+示例：`GET /v1/audit/tool-calls/export?format=csv&toolName=lookup_customer&from=2026-12-24T00:00:00Z&maxRows=1000`
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -266,12 +284,12 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
 
-当前审计查询没有导出、聚合统计、保留期配置、SIEM 推送或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
+当前审计查询没有聚合统计、保留期配置、后台导出任务、文件存储、SIEM 推送或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
 
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
 - OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
-- OpenID Connect / 宿主令牌交换、配额、审计导出。
+- OpenID Connect / 宿主令牌交换、配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

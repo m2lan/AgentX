@@ -7,12 +7,15 @@ import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.server.security.RequestAuthentication;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -31,10 +34,16 @@ public class AuditController {
 
     private final RequestAuthentication authentication;
     private final ToolCallAuditService audit;
+    private final ObjectMapper json;
 
-    public AuditController(RequestAuthentication authentication, ToolCallAuditService audit) {
+    public AuditController(
+        RequestAuthentication authentication,
+        ToolCallAuditService audit,
+        ObjectMapper json
+    ) {
         this.authentication = authentication;
         this.audit = audit;
+        this.json = json;
     }
 
     @GetMapping("/tool-calls")
@@ -50,7 +59,62 @@ public class AuditController {
         @RequestParam(name = "cursor", required = false) String cursor
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        ToolCallAuditPage page = audit.page(principal, new ToolCallAuditQuery(
+        ToolCallAuditPage page = audit.page(
+            principal, query(limit, runId, externalUserId, toolName, eventType, from, to, cursor));
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items().stream().map(ApiViews::toolCallAudit).toList());
+    }
+
+    @GetMapping("/tool-calls/export")
+    public ResponseEntity<byte[]> exportToolCalls(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestParam(name = "maxRows", required = false) Integer maxRows,
+        @RequestParam(name = "format", required = false) String format,
+        @RequestParam(name = "runId", required = false) String runId,
+        @RequestParam(name = "externalUserId", required = false) String externalUserId,
+        @RequestParam(name = "toolName", required = false) String toolName,
+        @RequestParam(name = "eventType", required = false) String eventType,
+        @RequestParam(name = "from", required = false) String from,
+        @RequestParam(name = "to", required = false) String to,
+        @RequestParam(name = "cursor", required = false) String cursor
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        ToolCallAuditPage page = audit.export(
+            principal,
+            query(null, runId, externalUserId, toolName, eventType, from, to, cursor),
+            maxRows
+        );
+        AuditExportFormat exportFormat = AuditExportFormat.parse(format);
+        byte[] body = switch (exportFormat) {
+            case CSV -> AuditExportWriter.csv(page.items());
+            case JSONL -> AuditExportWriter.jsonl(page.items(), json);
+        };
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType(exportFormat.contentType()))
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"" + exportFormat.filename() + "\"")
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header("X-Content-Type-Options", "nosniff");
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(body);
+    }
+
+    private static ToolCallAuditQuery query(
+        Integer limit,
+        String runId,
+        String externalUserId,
+        String toolName,
+        String eventType,
+        String from,
+        String to,
+        String cursor
+    ) {
+        return new ToolCallAuditQuery(
             runId,
             externalUserId,
             toolName,
@@ -59,12 +123,7 @@ public class AuditController {
             instant("to", to),
             cursor,
             limit
-        ));
-        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
-        if (page.nextCursor() != null) {
-            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
-        }
-        return response.body(page.items().stream().map(ApiViews::toolCallAudit).toList());
+        );
     }
 
     private static Instant instant(String parameter, String value) {

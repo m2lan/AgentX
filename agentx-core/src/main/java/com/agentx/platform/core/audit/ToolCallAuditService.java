@@ -17,6 +17,8 @@ public final class ToolCallAuditService {
     public static final String AUDITOR_ROLE = "auditor";
     public static final int DEFAULT_LIMIT = 100;
     public static final int MAX_LIMIT = 500;
+    public static final int DEFAULT_EXPORT_MAX_ROWS = 1000;
+    public static final int MAX_EXPORT_MAX_ROWS = 5000;
 
     private static final Set<String> TOOL_EVENT_TYPES = Set.of(
         RunEventTypes.TOOL_CALL_STARTED,
@@ -39,16 +41,41 @@ public final class ToolCallAuditService {
     }
 
     public ToolCallAuditPage page(Principal actor, ToolCallAuditQuery query) {
+        ValidatedAudit validated = validate(actor, query);
+        int limit = query.limit() == null ? DEFAULT_LIMIT : query.limit();
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_LIMIT);
+        }
+        return read(actor, validated, limit);
+    }
+
+    /**
+     * Bounded export read using the same scope and filter validation as
+     * {@link #page}. The query's {@code limit} is ignored; {@code maxRows}
+     * bounds the returned metadata rows and a non-null cursor means more rows
+     * remain beyond this export page.
+     */
+    public ToolCallAuditPage export(
+        Principal actor,
+        ToolCallAuditQuery query,
+        Integer requestedMaxRows
+    ) {
+        ValidatedAudit validated = validate(actor, query);
+        int maxRows = requestedMaxRows == null ? DEFAULT_EXPORT_MAX_ROWS : requestedMaxRows;
+        if (maxRows < 1 || maxRows > MAX_EXPORT_MAX_ROWS) {
+            throw PlatformException.invalid(
+                "maxRows must be between 1 and " + MAX_EXPORT_MAX_ROWS);
+        }
+        return read(actor, validated, maxRows);
+    }
+
+    private ValidatedAudit validate(Principal actor, ToolCallAuditQuery query) {
         Objects.requireNonNull(actor, "actor");
         Objects.requireNonNull(query, "query");
         if (!actor.roles().contains(AUDITOR_ROLE)) {
             throw new PlatformException(
                 PlatformException.Code.FORBIDDEN, "The auditor role is required");
-        }
-        int limit = query.limit() == null ? DEFAULT_LIMIT : query.limit();
-        if (limit < 1 || limit > MAX_LIMIT) {
-            throw PlatformException.invalid(
-                "limit must be between 1 and " + MAX_LIMIT);
         }
         if (query.eventType() != null && !TOOL_EVENT_TYPES.contains(query.eventType())) {
             throw PlatformException.invalid(
@@ -74,18 +101,26 @@ public final class ToolCallAuditService {
             from,
             to
         );
+        return new ValidatedAudit(filter, after);
+    }
+
+    private ToolCallAuditPage read(
+        Principal actor,
+        ValidatedAudit validated,
+        int maximum
+    ) {
         List<ToolCallAudit> rows = audit.findToolCalls(
             actor.tenantId(),
             actor.workspaceId(),
             actor.agentId(),
-            filter,
-            after,
-            limit + 1
+            validated.filter(),
+            validated.after(),
+            maximum + 1
         );
-        if (rows.size() <= limit) {
+        if (rows.size() <= maximum) {
             return new ToolCallAuditPage(rows, null);
         }
-        List<ToolCallAudit> items = List.copyOf(rows.subList(0, limit));
+        List<ToolCallAudit> items = List.copyOf(rows.subList(0, maximum));
         ToolCallAudit last = items.get(items.size() - 1);
         String nextCursor = new ToolCallAuditCursor(
             last.occurredAt(), last.sequence(), last.runId()).encode();
@@ -122,5 +157,8 @@ public final class ToolCallAuditService {
             throw PlatformException.invalid(
                 name + " must be between 1 and " + maxLength + " characters");
         }
+    }
+
+    private record ValidatedAudit(ToolCallAuditFilter filter, ToolCallAuditCursor after) {
     }
 }

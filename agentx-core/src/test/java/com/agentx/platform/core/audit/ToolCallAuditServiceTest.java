@@ -34,6 +34,9 @@ class ToolCallAuditServiceTest {
             () -> service.page(ORDINARY, ToolCallAuditQuery.firstPage(null)));
 
         assertEquals(PlatformException.Code.FORBIDDEN, error.code());
+        PlatformException exportError = assertThrows(PlatformException.class,
+            () -> service.export(ORDINARY, ToolCallAuditQuery.firstPage(null), null));
+        assertEquals(PlatformException.Code.FORBIDDEN, exportError.code());
     }
 
     @Test
@@ -173,6 +176,56 @@ class ToolCallAuditServiceTest {
         assertThrows(IllegalArgumentException.class, () -> ToolCallAuditCursor.decode(""));
         assertThrows(IllegalArgumentException.class, () -> new ToolCallAuditCursor(NOW, 0, "run_abc"));
         assertThrows(IllegalArgumentException.class, () -> new ToolCallAuditCursor(NOW, 1, " "));
+    }
+
+    @Test
+    void exportIsBoundedByMaxRowsAndReturnsAContinuationCursor() {
+        ToolCallAudit newest = new ToolCallAudit(
+            "run_1", "alice", "call_1", "lookup_customer",
+            RunEventTypes.TOOL_CALL_COMPLETED, 3, NOW.plusSeconds(2));
+        ToolCallAudit boundary = new ToolCallAudit(
+            "run_1", "alice", "call_2", "lookup_customer",
+            RunEventTypes.TOOL_CALL_STARTED, 2, NOW.plusSeconds(1));
+        ToolCallAudit remaining = new ToolCallAudit(
+            "run_1", "alice", "call_3", "lookup_customer",
+            RunEventTypes.TOOL_CALL_FAILED, 1, NOW);
+        int[] requested = new int[1];
+        ToolCallAuditService withMore = new ToolCallAuditService(
+            (tenant, workspace, agent, filter, after, limit) -> {
+                requested[0] = limit;
+                return List.of(newest, boundary, remaining);
+            });
+
+        ToolCallAuditPage export = withMore.export(
+            AUDITOR, ToolCallAuditQuery.firstPage(1), 2);
+
+        assertEquals(3, requested[0], "export asks for maxRows + 1");
+        assertEquals(List.of(newest, boundary), export.items());
+        ToolCallAuditCursor cursor = ToolCallAuditCursor.decode(export.nextCursor());
+        assertEquals(boundary.occurredAt(), cursor.occurredAt());
+        assertEquals(boundary.sequence(), cursor.sequence());
+        assertEquals(boundary.runId(), cursor.runId());
+
+        // The normal page limit is ignored by export; maxRows bounds it.
+        withMore.export(AUDITOR, ToolCallAuditQuery.firstPage(1), null);
+        assertEquals(1001, requested[0]);
+        withMore.export(AUDITOR, ToolCallAuditQuery.firstPage(null), 5000);
+        assertEquals(5001, requested[0]);
+        for (int invalid : new int[]{0, 5001}) {
+            PlatformException error = assertThrows(PlatformException.class,
+                () -> withMore.export(AUDITOR, ToolCallAuditQuery.firstPage(null), invalid));
+            assertEquals(PlatformException.Code.INVALID_REQUEST, error.code());
+        }
+
+        ToolCallAuditService exactlyFits = new ToolCallAuditService(
+            (tenant, workspace, agent, filter, after, limit) -> {
+                assertEquals(3, limit);
+                return List.of(newest, boundary);
+            });
+        ToolCallAuditPage last = exactlyFits.export(
+            AUDITOR, ToolCallAuditQuery.firstPage(null), 2);
+        assertEquals(List.of(newest, boundary), last.items());
+        assertNull(last.nextCursor());
     }
 
     private static ToolCallAuditQuery query(

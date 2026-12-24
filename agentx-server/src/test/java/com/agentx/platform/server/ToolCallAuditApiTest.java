@@ -30,6 +30,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -210,6 +211,121 @@ class ToolCallAuditApiTest {
             "runId=" + "x".repeat(81)
         )) {
             assertEquals(400, send("/v1/audit/tool-calls?" + invalidQuery, auditorToken).statusCode(),
+                invalidQuery);
+        }
+    }
+
+    @Test
+    void auditExportReturnsScopedCsvAndJsonLinesWithContinuation() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        String tenant = "tenant-audit-export";
+        String aliceToken = tokens.issue(tenant, "workspace-1", "alice", "agent-1", 120).value();
+        String auditorToken = tokens.issue(
+            tenant, "workspace-1", "auditor-1", "agent-1", 120, List.of("auditor")).value();
+        String otherWorkspaceAuditor = tokens.issue(
+            tenant, "workspace-2", "auditor-1", "agent-1", 120, List.of("auditor")).value();
+        Principal alice = tokens.verify(aliceToken);
+        SessionService sessions = context.getBean(SessionService.class);
+        RunService runService = context.getBean(RunService.class);
+        RunStore runStore = context.getBean(RunStore.class);
+        AgentRun run = runService.start(alice,
+            sessions.create(alice, "audit export", null).sessionId(), "export",
+            "audit-export").run();
+        runService.claimForExecution(
+            run.runId(), "audit-export-worker", Instant.now().plusSeconds(60));
+        Instant t0 = Instant.now().minusSeconds(30);
+        runStore.appendToolEvent(run.runId(), "audit-export-worker",
+            RunEventTypes.TOOL_CALL_STARTED, "call_e1", "lookup_customer", null, t0);
+        runStore.appendToolEvent(run.runId(), "audit-export-worker",
+            RunEventTypes.TOOL_CALL_COMPLETED, "call_e2", "lookup_customer", null,
+            t0.plusSeconds(1));
+        runStore.appendToolEvent(run.runId(), "audit-export-worker",
+            RunEventTypes.TOOL_CALL_FAILED, "call_e3", "create_note", "safe failure",
+            t0.plusSeconds(2));
+
+        HttpResponse<String> csv = send(
+            "/v1/audit/tool-calls/export?format=csv&maxRows=2", auditorToken);
+        assertEquals(200, csv.statusCode(), csv.body());
+        assertTrue(csv.headers().firstValue("Content-Type").orElse("")
+            .startsWith("text/csv"), csv.headers().toString());
+        assertEquals("attachment; filename=\"agentx-tool-call-audit.csv\"",
+            csv.headers().firstValue("Content-Disposition").orElse(""));
+        assertTrue(csv.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+        assertEquals("nosniff",
+            csv.headers().firstValue("X-Content-Type-Options").orElse(""));
+        String[] csvLines = csv.body().split("\r\n");
+        assertEquals(3, csvLines.length, csv.body());
+        assertEquals("runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt",
+            csvLines[0]);
+        assertTrue(csvLines[1].contains("call_e3"), csvLines[1]);
+        assertTrue(csvLines[2].contains("call_e2"), csvLines[2]);
+        assertFalse(csv.body().contains("safe failure"));
+        assertFalse(csv.body().contains("arguments"));
+        String csvCursor =
+            csv.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElseThrow();
+        HttpResponse<String> csvLast = send(
+            "/v1/audit/tool-calls/export?format=csv&maxRows=2&cursor=" + csvCursor, auditorToken);
+        assertEquals(200, csvLast.statusCode(), csvLast.body());
+        String[] lastLines = csvLast.body().split("\r\n");
+        assertEquals(2, lastLines.length, csvLast.body());
+        assertTrue(lastLines[1].contains("call_e1"), lastLines[1]);
+        assertNull(csvLast.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElse(null));
+
+        HttpResponse<String> jsonl = send(
+            "/v1/audit/tool-calls/export?format=jsonl&maxRows=100", auditorToken);
+        assertEquals(200, jsonl.statusCode(), jsonl.body());
+        assertTrue(jsonl.headers().firstValue("Content-Type").orElse("")
+            .startsWith("application/x-ndjson"), jsonl.headers().toString());
+        assertEquals("attachment; filename=\"agentx-tool-call-audit.jsonl\"",
+            jsonl.headers().firstValue("Content-Disposition").orElse(""));
+        String[] jsonLines = jsonl.body().split("\n");
+        assertEquals(3, jsonLines.length, jsonl.body());
+        assertEquals("call_e3", json.readTree(jsonLines[0]).get("toolCallId").asString());
+        assertEquals("call_e2", json.readTree(jsonLines[1]).get("toolCallId").asString());
+        assertEquals("call_e1", json.readTree(jsonLines[2]).get("toolCallId").asString());
+        for (String line : jsonLines) {
+            JsonNode item = json.readTree(line);
+            for (String field : List.of("runId", "externalUserId", "toolCallId", "toolName",
+                "eventType", "sequence", "occurredAt")) {
+                assertNotNull(item.get(field), field);
+            }
+            assertFalse(line.contains("arguments"), line);
+            assertFalse(line.contains("safe failure"), line);
+        }
+        assertNull(jsonl.headers().firstValue(AuditController.NEXT_CURSOR_HEADER).orElse(null));
+
+        HttpResponse<String> defaultFormat =
+            send("/v1/audit/tool-calls/export?maxRows=1", auditorToken);
+        assertEquals(200, defaultFormat.statusCode(), defaultFormat.body());
+        assertTrue(defaultFormat.headers().firstValue("Content-Type").orElse("")
+            .startsWith("text/csv"), defaultFormat.headers().toString());
+        assertEquals(2, defaultFormat.body().split("\r\n").length, defaultFormat.body());
+        assertTrue(defaultFormat.headers().firstValue(AuditController.NEXT_CURSOR_HEADER)
+            .isPresent());
+
+        HttpResponse<String> filtered = send(
+            "/v1/audit/tool-calls/export?format=csv&toolName=lookup_customer", auditorToken);
+        assertTrue(filtered.body().contains("call_e2"), filtered.body());
+        assertTrue(filtered.body().contains("call_e1"), filtered.body());
+        assertFalse(filtered.body().contains("call_e3"), filtered.body());
+
+        HttpResponse<String> otherScope = send(
+            "/v1/audit/tool-calls/export?format=jsonl&runId=" + run.runId(),
+            otherWorkspaceAuditor);
+        assertEquals(200, otherScope.statusCode(), otherScope.body());
+        assertEquals("", otherScope.body());
+        assertEquals(403,
+            send("/v1/audit/tool-calls/export?format=csv", aliceToken).statusCode());
+        for (String invalidQuery : List.of(
+            "format=xml",
+            "maxRows=0",
+            "maxRows=5001",
+            "cursor=not-a-cursor",
+            "eventType=message.delta",
+            "from=not-a-time"
+        )) {
+            assertEquals(400,
+                send("/v1/audit/tool-calls/export?" + invalidQuery, auditorToken).statusCode(),
                 invalidQuery);
         }
     }
