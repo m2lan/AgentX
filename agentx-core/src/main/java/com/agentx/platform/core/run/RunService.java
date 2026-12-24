@@ -165,7 +165,8 @@ public final class RunService {
             null,
             null,
             now,
-            null
+            null,
+            principal.roles()
         );
         RunCreation creation = runs.create(queued, normalizedKey);
         AgentRun run = creation.run();
@@ -215,7 +216,8 @@ public final class RunService {
             session.agentId(),
             running.input(),
             session.context(),
-            conversationHistory(running)
+            conversationHistory(running),
+            persisted.roles()
         );
         StringBuilder reply = new StringBuilder();
         AtomicLong usedTokens = new AtomicLong();

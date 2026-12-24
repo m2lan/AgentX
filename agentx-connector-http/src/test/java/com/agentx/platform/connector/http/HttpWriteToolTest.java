@@ -277,6 +277,25 @@ class HttpWriteToolTest {
         assertEquals("", lastBody.get());
     }
 
+    @Test
+    void providerRequiresAnAllowedRoleFromTheRunSnapshotWhenConfigured() {
+        HttpWriteToolConfig base = config(
+            "DELETE", "/api/orders/{orderId}/notes", schema(),
+            Map.of(), Map.of(), Map.of(), Set.of("tenant-a"));
+        HttpWriteToolConfig roleScoped = new HttpWriteToolConfig(
+            base.name(), base.description(), base.method(), base.baseUri(), base.pathTemplate(),
+            base.inputSchema(), base.queryParameters(), base.bodyParameters(), base.headers(),
+            base.idempotencyHeader(), base.credentialHeader(), base.allowedTenants(),
+            base.allowedWorkspaces(), base.allowedAgents(), base.allowedUsers(),
+            base.connectTimeout(), base.requestTimeout(), base.maxResponseBytes(),
+            Set.of("finance"));
+        HttpWriteToolProvider provider = new HttpWriteToolProvider(List.of(roleScoped));
+
+        assertEquals(1, provider.toolsFor(requestWithRoles(Set.of("finance", "approver"))).size());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of("ops"))).isEmpty());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of())).isEmpty());
+    }
+
     private HttpWriteToolConfig config(
         String method,
         String path,
@@ -319,6 +338,12 @@ class HttpWriteToolTest {
 
     private static RuntimeRequest request(String tenant, String ws, String user, String agent) {
         return new RuntimeRequest("run_w1", "sess_w1", tenant, ws, user, agent, "hi", Map.of());
+    }
+
+    private static RuntimeRequest requestWithRoles(Set<String> roles) {
+        return new RuntimeRequest(
+            "run_w1", "sess_w1", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hi", Map.of(), List.of(), roles);
     }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {

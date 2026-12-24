@@ -161,7 +161,8 @@ public class HttpConnectorConfiguration {
             set(tool.getAllowedUsers()),
             Duration.ofMillis(tool.getConnectTimeoutMs()),
             Duration.ofMillis(tool.getRequestTimeoutMs()),
-            tool.getMaxResponseBytes()
+            tool.getMaxResponseBytes(),
+            set(tool.getAllowedRoles())
         );
     }
 
@@ -187,7 +188,8 @@ public class HttpConnectorConfiguration {
             set(tool.getAllowedUsers()),
             Duration.ofMillis(tool.getConnectTimeoutMs()),
             Duration.ofMillis(tool.getRequestTimeoutMs()),
-            tool.getMaxResponseBytes()
+            tool.getMaxResponseBytes(),
+            set(tool.getAllowedRoles())
         );
     }
 

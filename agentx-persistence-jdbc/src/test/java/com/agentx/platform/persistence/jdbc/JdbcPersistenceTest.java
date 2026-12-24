@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -335,6 +336,26 @@ class JdbcPersistenceTest {
         assertEquals(List.of(RunEventTypes.RUN_QUEUED, RunEventTypes.RUN_STARTED,
                 RunEventTypes.RUN_FAILED),
             runs.events(run.runId()).stream().map(event -> event.type()).toList());
+    }
+
+    @Test
+    void runRoleSnapshotRoundTripsAndIsPreservedByStateTransitions() {
+        AgentSession session = createSession("sess_role_snapshot");
+        AgentRun queued = new AgentRun(
+            "run_role_snapshot", session.sessionId(), session.tenantId(), session.workspaceId(),
+            session.externalUserId(), session.agentId(), "hello", RunStatus.QUEUED,
+            null, null, NOW, null, Set.of("finance", "approver"));
+
+        runs.create(queued, null);
+
+        assertEquals(Set.of("finance", "approver"),
+            runs.findById(queued.runId()).orElseThrow().roles());
+        AgentRun running = runs.markRunning(
+            queued.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(30));
+        assertEquals(Set.of("finance", "approver"), running.roles());
+        assertEquals(Set.of("finance", "approver"),
+            runs.findById(queued.runId()).orElseThrow().roles());
+        assertTrue(newRun("run_no_roles", session, NOW).roles().isEmpty());
     }
 
     private AgentSession createSession(String sessionId) {

@@ -57,6 +57,7 @@ public class HttpConnectorProperties {
         private List<String> allowedWorkspaces = new ArrayList<>();
         private List<String> allowedAgents = new ArrayList<>();
         private List<String> allowedUsers = new ArrayList<>();
+        private List<String> allowedRoles = new ArrayList<>();
         private long connectTimeoutMs = 3_000;
         private long requestTimeoutMs = 5_000;
         private int maxResponseBytes = 65_536;
@@ -157,6 +158,14 @@ public class HttpConnectorProperties {
             this.allowedUsers = allowedUsers == null ? new ArrayList<>() : allowedUsers;
         }
 
+        public List<String> getAllowedRoles() {
+            return allowedRoles;
+        }
+
+        public void setAllowedRoles(List<String> allowedRoles) {
+            this.allowedRoles = allowedRoles == null ? new ArrayList<>() : allowedRoles;
+        }
+
         public long getConnectTimeoutMs() {
             return connectTimeoutMs;
         }
@@ -203,6 +212,7 @@ public class HttpConnectorProperties {
         private List<String> allowedWorkspaces = new ArrayList<>();
         private List<String> allowedAgents = new ArrayList<>();
         private List<String> allowedUsers = new ArrayList<>();
+        private List<String> allowedRoles = new ArrayList<>();
         private long connectTimeoutMs = 3_000;
         private long requestTimeoutMs = 5_000;
         private int maxResponseBytes = 65_536;
@@ -325,6 +335,14 @@ public class HttpConnectorProperties {
 
         public void setAllowedUsers(List<String> allowedUsers) {
             this.allowedUsers = allowedUsers == null ? new ArrayList<>() : allowedUsers;
+        }
+
+        public List<String> getAllowedRoles() {
+            return allowedRoles;
+        }
+
+        public void setAllowedRoles(List<String> allowedRoles) {
+            this.allowedRoles = allowedRoles == null ? new ArrayList<>() : allowedRoles;
         }
 
         public long getConnectTimeoutMs() {

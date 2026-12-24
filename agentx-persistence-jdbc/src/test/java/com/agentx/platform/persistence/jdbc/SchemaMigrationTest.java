@@ -79,6 +79,7 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_run", "lease_owner"));
         assertTrue(columnExists(env.jdbc(), "agentx_run", "lease_expires_at"));
         assertTrue(columnExists(env.jdbc(), "agentx_run", "attempts"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "roles_json"));
         assertTrue(columnExists(env.jdbc(), "agentx_run_event", "data_json"));
         assertTrue(tableExists(env.jdbc(), "agentx_run_idempotency"));
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval"));

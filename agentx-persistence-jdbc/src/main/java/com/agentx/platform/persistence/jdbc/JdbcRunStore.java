@@ -13,6 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
@@ -22,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * JDBC implementation of the run aggregate.
@@ -36,8 +38,10 @@ public final class JdbcRunStore implements RunStore {
 
     private static final String RUN_COLUMNS = """
         run_id, session_id, tenant_id, workspace_id, external_user_id, agent_id,
-        input_text, status, reply, error, created_at, completed_at
+        input_text, status, reply, error, created_at, completed_at, roles_json
         """;
+    private static final TypeReference<Set<String>> ROLES_TYPE = new TypeReference<>() {
+    };
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -68,8 +72,9 @@ public final class JdbcRunStore implements RunStore {
                     """
                         INSERT INTO agentx_run
                             (run_id, session_id, tenant_id, workspace_id, external_user_id,
-                             agent_id, input_text, status, reply, error, created_at, completed_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             agent_id, input_text, status, reply, error, created_at, completed_at,
+                             roles_json)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                     queuedRun.runId(),
                     queuedRun.sessionId(),
@@ -82,7 +87,8 @@ public final class JdbcRunStore implements RunStore {
                     queuedRun.reply(),
                     queuedRun.error(),
                     JdbcValues.timestamp(queuedRun.createdAt()),
-                    JdbcValues.timestamp(queuedRun.completedAt())
+                    JdbcValues.timestamp(queuedRun.completedAt()),
+                    writeRoles(queuedRun.roles())
                 );
                 appendEvent(queuedRun.runId(), RunEventTypes.RUN_QUEUED,
                     queuedRun.createdAt(), null, null);
@@ -544,8 +550,28 @@ public final class JdbcRunStore implements RunStore {
             resultSet.getString("reply"),
             resultSet.getString("error"),
             JdbcValues.instant(resultSet, "created_at"),
-            JdbcValues.instant(resultSet, "completed_at")
+            JdbcValues.instant(resultSet, "completed_at"),
+            readRoles(resultSet.getString("roles_json"))
         );
+    }
+
+    private String writeRoles(Set<String> roles) {
+        try {
+            return json.writeValueAsString(roles == null ? Set.of() : roles);
+        } catch (Exception e) {
+            throw new IllegalStateException("Run roles are not JSON-serializable", e);
+        }
+    }
+
+    private Set<String> readRoles(String value) {
+        if (value == null || value.isBlank()) {
+            return Set.of();
+        }
+        try {
+            return Set.copyOf(json.readValue(value, ROLES_TYPE));
+        } catch (Exception e) {
+            throw new IllegalStateException("Stored run roles are not valid JSON", e);
+        }
     }
 
     private RunEvent mapEvent(ResultSet resultSet, int rowNumber) throws SQLException {

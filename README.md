@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.16（审批人跨 run 待审批队列）**。OpenAPI/MCP、OAuth 授权流程、连接器级 RBAC 和嵌入组件尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.17（连接器角色授权与 run 角色快照）**。OpenAPI/MCP、OAuth 授权流程、完整 RBAC 管理和嵌入组件尚未实现，详见[当前边界](#当前边界)。
 
 ## 已经成立的基础
 
@@ -19,8 +19,9 @@
 - 默认提供本地 SQLite 文件数据库；H2 仅用于内存测试；已接入 PostgreSQL 驱动和生产配置入口。
 - 宿主机后端使用管理员凭据换取短时 embed token；浏览器只持有短时代币，不接触长期管理员密钥。
 - embed token 支持签名密钥轮换：新 token 带签名 key id，`signing-secret` 是唯一签发密钥，`verification-keys` 只用于验证旧 token；旧版无 key id token 在旧密钥仍保留验证期间兼容，移除旧 key 后立即失效。
-- embed token 可携带宿主签发的 `roles`（本轮只有 `approver` 有语义）：同 tenant/workspace/agent 的独立审批人可以查看并决定写工具审批；`agentx.approval.require-independent-approver=true` 时 run owner 即使带 `approver` 角色也不能批准自己的请求，返回 `403`。
+- embed token 可携带宿主签发的 `roles`：`approver` 有审批语义，同 tenant/workspace/agent 的独立审批人可以查看并决定写工具审批；`agentx.approval.require-independent-approver=true` 时 run owner 即使带 `approver` 角色也不能批准自己的请求，返回 `403`。其他角色可用于 HTTP 连接器的 `allowed-roles` 工具门（v0.17）。
 - `GET /v1/approvals/pending` 提供审批人跨 run 待办队列：只用已认证 token 的 tenant/workspace/agent 作用域，只含其他用户的 RUNNING run 的 PENDING 审批，默认 50 条、可按 `limit` 调到最多 200。
+- 连接器工具可由 run 角色快照限制：创建 run 时把签名 token 的 roles 写入 `agentx_run.roles_json`（schema V5），HTTP 工具声明 `allowed-roles` 后只有角色交集命中的 run 才能看到该工具。
 - 会话、运行和事件均校验归属；他人的资源返回 `404`，不泄露存在性。
 - 统一的 `agentx-core` 处理会话、运行状态、事件记录和运行时端口；HTTP 只是适配器。
 - 一个只用于打通链路的 `EchoAgentRuntime`，没有模拟流式输出、没有伪装成 LLM。
@@ -35,9 +36,9 @@
 - 审批状态变化会产生公开事件 `approval.requested` 和 `approval.decided`（只含 `approvalId`/`toolCallId`/`toolName`/`status`，不含参数）；终态审批参数超过保留期（默认 24h）自动原地脱敏为 `{}` 并保留审计行。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
-- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V4（当前 schema 版本 **4**），已有 v0.3–v0.11 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批等变更，重复启动不会重复执行。
+- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V5（当前 schema 版本 **5**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照等变更，重复启动不会重复执行。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **146 个测试**（142 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、按用户委派凭据、会话历史、token 预算、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列，以及写工具跨模块端到端闭环。
+- 共 **151 个测试**（147 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、按用户委派凭据、会话历史、token 预算、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、连接器角色门与 run 角色快照，以及写工具跨模块端到端闭环。
 
 ## 当前边界
 
@@ -47,7 +48,7 @@
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
 - **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。没有价格表、账单、按用户/租户的配额或成本告警；run 预算只在该次调用的用量事件写入后才检查，不能阻止已经发生的模型费用。
 - **默认没有任何工具，连接器默认关闭**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` / `WriteToolProvider` 缺失时工具集为空。写连接器虽内置 `HttpWriteTool`，但必须由宿主在 `write-tools` 显式声明并通过审批后才执行；没有预置业务工具或业务写实现。
-- **连接器凭据是宿主实现的身份，不是平台令牌系统**：静态请求头来自配置/环境变量，是共享连接器身份，不会自动按用户委派。v0.13 提供的 `DelegatedCredentialProvider` 只是让宿主按已认证 run 上下文解析并按用户发送短时凭据的 SPI；平台不发起 OAuth 授权码流程、不刷新/撤销/轮换令牌、不缓存凭据，也没有连接器级 RBAC 或集中密钥管理。provider 由宿主实现，必须线程安全、不能串用用户凭据；只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
+- **连接器凭据是宿主实现的身份，不是平台令牌系统**：静态请求头来自配置/环境变量，是共享连接器身份，不会自动按用户委派。v0.13 提供的 `DelegatedCredentialProvider` 只是让宿主按已认证 run 上下文解析并按用户发送短时凭据的 SPI；平台不发起 OAuth 授权码流程、不刷新/撤销/轮换令牌、不缓存凭据，也没有完整的连接器级 RBAC（v0.17 只有 `allowed-roles` 角色门）或集中密钥管理。provider 由宿主实现，必须线程安全、不能串用用户凭据；只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批默认仍是同一用户确认；可选四眼不是多人复核**：默认由 run 所属用户的 embed token 确认；打开 `agentx.approval.require-independent-approver` 后，同 tenant/workspace/agent 且带 `approver` 角色的另一个用户才能决定，owner 只能查看（带角色也不能自批）。这只是“发起人 ≠ 批准人”，不是两名或多名审批人依次批准；已有 `GET /v1/approvals/pending` 跨 run 待审批队列（仅 `approver` 角色、同作用域、排除自己的 run、limit 1–200、按创建时间升序，无游标或推送），但没有审批人目录、权限等级、批量/条件批准或审批原因/评论。审批等待期间 worker 线程仍阻塞占用并发槽位（尚未做释放槽位的持久化挂起/恢复）。
@@ -59,7 +60,7 @@
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
 - **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；没有 OpenAPI、MCP、GraphQL、SAML/OAuth 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
 - **没有嵌入 UI/SDK**：目前只有 HTTP API。
-- **没有 OIDC/SSO、完整权限角色管理、配额、限流、CORS 配置、计费**：只有 embed token 的 `approver` 角色有审批语义，没有角色管理 API、审批人目录或连接器级 RBAC；其他角色名不授予权限。
+- **没有 OIDC/SSO、完整权限角色管理、配额、限流、CORS 配置、计费**：`approver` 有审批语义；宿主签发的其他角色可通过 HTTP 连接器的 `allowed-roles` 收窄工具可见性（v0.17）。仍没有角色管理 API、审批人目录或完整策略引擎。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
 
 ## 目录
@@ -99,12 +100,12 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.16.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.17.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
 
-默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V4` 建库，已有 v0.3–v0.11 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
+默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V5` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
 
 ```powershell
 $env:AGENTX_DB_URL = "jdbc:postgresql://<host>:5432/agentx"
@@ -122,13 +123,13 @@ $env:AGENTX_DB_PASSWORD = "<db-password>"
 
 ### 数据库迁移
 
-平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **4**：
+平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **5**：
 
-- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4。
-- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json 和 V4 approvals。
-- v0.4/v0.5 库：识别为 schema 2，追加 V3 和 V4。
-- v0.6–v0.9 库：识别为 schema 3，追加 V4。
-- v0.10 库：结构已是 schema 4，只补写版本记录。
+- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4 → V5。
+- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json、V4 approvals 和 V5 角色快照。
+- v0.4/v0.5 库：识别为 schema 2，追加 V3、V4 和 V5。
+- v0.6–v0.9 库：识别为 schema 3，追加 V4 和 V5。
+- v0.10+ 库：按已记录版本继续应用尚未执行的后续迁移（v0.16 的 schema 4 补 V5 `agentx_run.roles_json`）。
 
 迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。迁移只向前，发布前仍应备份；不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md)。
 
@@ -283,6 +284,33 @@ DelegatedCredentialProvider delegatedCredentials(MyTokenStore tokens) {
 
 `toolName` 是配置或工具描述符中的平台定义名（不是模型参数），宿主可据此选择同一用户在不同上游系统的凭据。`DelegatedCredentialProvider` 可能被不同用户、不同 run 并发调用，实现必须线程安全且不能串用凭据；平台不缓存凭据，只解析并发送当前调用所需的单个值。宿主仍须让上游按该凭据做资源级授权；平台不管理 OAuth 授权码流程、令牌刷新/撤销/轮换，也不支持按用户动态改变 header 名。写工具仍必须先通过审批：凭据在审批通过后的 `invoke` 中解析，模型和审批人看不到凭据。详见 [ADR 0015](architecture/0015-delegated-connector-credentials.md)。
 
+### 连接器工具的角色授权（可选）
+
+v0.17 起，embed token 的 `roles` 在创建 run 时保存为该 run 的角色快照（schema V5 `agentx_run.roles_json`）。HTTP 只读/写工具可声明 `allowed-roles`，只有快照与列表有交集（any-of）时才把工具注册给该 run 的模型：
+
+```yaml
+agentx:
+  connectors:
+    http:
+      enabled: true
+      tools:
+        - name: lookup_invoice
+          description: "Read an invoice"
+          base-url: https://erp.internal.example.com
+          path: /api/invoices/{invoiceId}
+          input-schema:
+            type: object
+            properties:
+              invoiceId: {type: string}
+            required: [invoiceId]
+          allowed-tenants: [tenant-a]
+          allowed-roles: [finance, auditor]
+```
+
+- `allowed-roles` 省略或为空表示不增加角色限制（保持旧行为）；非空时必须同时满足 `allowed-tenants`/`allowed-workspaces`/`allowed-agents`/`allowed-users` 和角色交集。角色只收窄工具可见性，不会放宽任何既有 scope。
+- 角色来自创建 run 时的签名 token 快照，之后 token 过期不会改变已创建 run 的角色；同一 session 的新 run 按新 token 重新快照。升级前旧 run 的角色为空，因此看不到配置了 `allowed-roles` 的工具。
+- `approver` 仍是审批角色，不会自动获得连接器工具；要用工具，token 的角色必须命中对应 `allowed-roles`。写工具仍必须经过审批。角色不进入响应或公共事件。详见 [ADR 0019](architecture/0019-connector-role-gating-and-run-role-snapshot.md)。
+
 ### 写工具与审批 API
 
 宿主既可用上面的 `write-tools` 声明 HTTP 写工具（产生 `HttpWriteToolProvider`），也可通过 `WriteToolProvider` Bean 提供自定义 `WriteTool`；两者会合并进 run 级写工具集（重名即失败）。只有 `agentx.runtime=agentscope` 会执行工具，每次写调用都会在 `tool.invoke` 之前经过 `ToolApprovalGate`，没有“跳过审批”的开关。
@@ -391,8 +419,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**142 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.13–v0.16 未重跑 PostgreSQL 实库验收：v0.13–v0.15 不涉及 JDBC、迁移或并发改动；v0.16 新增了只读审批队列 SQL，但本机 Docker 引擎不可用。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 27 个测试不依赖 PostgreSQL，合计 **146 个测试**；v0.16 队列查询已在 H2 验证，有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**147 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.13–v0.17 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL 与 v0.17 V5 `roles_json` 迁移只在 H2/SQLite 测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 32 个测试不依赖 PostgreSQL，合计 **151 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
 
 ## 设计起点
 
@@ -405,9 +433,9 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。后续按价值与风险排序：
+v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。后续按价值与风险排序：
 
-1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、连接器级 RBAC 和审计。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列；宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，审批仍缺双人/多级审批和条件/批量批准。
+1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、完整连接器级 RBAC/策略与审计。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列，v0.17 已有 run 角色快照和 `allowed-roles` 工具门；但角色仍只来自管理员签发的 token，缺角色管理、策略模板、审计导出与真正连接器级授权引擎，宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，审批仍缺双人/多级审批和条件/批量批准。
 2. **连接器扩展与真实业务验收**：OpenAPI 受控导入（只注册显式允许的 operationId）、MCP 客户端（默认按写处理而非盲信 `readOnlyHint`），映射到现有只读/写端口；接真实业务系统做端到端验收。若提供 `DASHSCOPE_API_KEY`，同时补 AgentScope 真实模型在线冒烟与工具评测。
 3. **写操作强治理增强**：审批等待释放 worker 槽位的挂起/恢复、副作用分级、条件/批量批准与补偿对账工具；上游写幂等落实检查。
 4. **运行观测、配额与吞吐**：把用量接入价格表/成本估算、时间序列指标与告警；按租户/用户的配额与限流；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；备份/恢复与迁移回滚演练。

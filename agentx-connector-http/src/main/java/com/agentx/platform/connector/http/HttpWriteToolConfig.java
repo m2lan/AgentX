@@ -45,7 +45,8 @@ public record HttpWriteToolConfig(
     Set<String> allowedUsers,
     Duration connectTimeout,
     Duration requestTimeout,
-    int maxResponseBytes
+    int maxResponseBytes,
+    Set<String> allowedRoles
 ) {
 
     private static final Set<String> ALLOWED_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
@@ -109,6 +110,7 @@ public record HttpWriteToolConfig(
         allowedWorkspaces = immutableSet(allowedWorkspaces);
         allowedAgents = immutableSet(allowedAgents);
         allowedUsers = immutableSet(allowedUsers);
+        allowedRoles = immutableSet(allowedRoles);
         if (allowedTenants.isEmpty()) {
             throw new IllegalArgumentException("allowedTenants must explicitly name at least one tenant");
         }
@@ -123,6 +125,9 @@ public record HttpWriteToolConfig(
         }
         for (String user : allowedUsers) {
             requireScopeValue(user, "allowedUsers");
+        }
+        for (String role : allowedRoles) {
+            requireScopeValue(role, "allowedRoles");
         }
         requirePositive(connectTimeout, "connectTimeout");
         requirePositive(requestTimeout, "requestTimeout");
@@ -159,7 +164,38 @@ public record HttpWriteToolConfig(
             name, description, method, baseUri, pathTemplate, inputSchema, queryParameters,
             bodyParameters, headers, idempotencyHeader, null,
             allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
-            connectTimeout, requestTimeout, maxResponseBytes);
+            connectTimeout, requestTimeout, maxResponseBytes, Set.of());
+    }
+
+    /**
+     * Compatibility constructor for callers that do not restrict tool access
+     * by the run's role snapshot.
+     */
+    public HttpWriteToolConfig(
+        String name,
+        String description,
+        String method,
+        URI baseUri,
+        String pathTemplate,
+        Map<String, Object> inputSchema,
+        Map<String, String> queryParameters,
+        Map<String, String> bodyParameters,
+        Map<String, String> headers,
+        String idempotencyHeader,
+        String credentialHeader,
+        Set<String> allowedTenants,
+        Set<String> allowedWorkspaces,
+        Set<String> allowedAgents,
+        Set<String> allowedUsers,
+        Duration connectTimeout,
+        Duration requestTimeout,
+        int maxResponseBytes
+    ) {
+        this(
+            name, description, method, baseUri, pathTemplate, inputSchema, queryParameters,
+            bodyParameters, headers, idempotencyHeader, credentialHeader,
+            allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
+            connectTimeout, requestTimeout, maxResponseBytes, Set.of());
     }
 
     public boolean hasRequestBody() {

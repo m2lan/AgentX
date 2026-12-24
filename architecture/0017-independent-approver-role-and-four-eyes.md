@@ -4,6 +4,8 @@
 - 日期：2026-12-24
 - 前置：[ADR 0011](0011-write-tool-approvals.md)、[ADR 0014](0014-approval-events-and-argument-retention.md)、[ADR 0016](0016-embed-token-signing-key-rotation.md)
 
+> v0.17 更新：其他角色现在可通过 HTTP 连接器的 `allowed-roles` 收窄工具可见性（见 [ADR 0019](0019-connector-role-gating-and-run-role-snapshot.md)）；本文的 `approver` 审批语义不变。
+
 ## 背景
 
 从 v0.11 起，写工具审批只能由 run 所属用户（run owner）在 embed token 主体内确认。这能阻止模型自行批准，但不是四眼原则：发起请求的人自己就能批准。v0.14 已有 embed token 的签名 key ring 和 `Principal` 主体解析，但没有可以让宿主颁发“审批人”身份的声明。

@@ -5,6 +5,7 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
+import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.InMemorySessionRepository;
 import com.agentx.platform.core.session.SessionService;
@@ -19,7 +20,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -364,6 +367,29 @@ class RunServiceTest {
                 RunEventTypes.RUN_FAILED),
             runStore.events(queued.runId()).stream().map(RunEvent::type).toList());
         assertEquals(0, runStore.failExpiredRuns(NOW.plusSeconds(7), 10));
+    }
+
+    @Test
+    void runCapturesTheVerifiedPrincipalRolesAndPassesThemToTheRuntime() {
+        AtomicReference<RuntimeRequest> seen = new AtomicReference<>();
+        AgentRuntime runtime = request -> {
+            seen.set(request);
+            return Flux.just(new RuntimeOutput.TextDelta("ok"));
+        };
+        Principal actor = new Principal(
+            "tenant-a", "workspace-1", "alice", "agent-1", "embed",
+            Instant.parse("2026-12-23T05:00:00Z"), Set.of("finance", "approver"));
+        RunService service = service(runtime);
+
+        AgentRun queued = service.start(actor, session.sessionId(), "hello", null).run();
+        assertEquals(Set.of("finance", "approver"), queued.roles());
+        AgentRun running = service.claimForExecution(
+            queued.runId(), WORKER, NOW.plusSeconds(30));
+        service.executeClaimed(running, WORKER);
+
+        assertEquals(Set.of("finance", "approver"), seen.get().roles());
+        assertEquals(Set.of("finance", "approver"),
+            runStore.findById(queued.runId()).orElseThrow().roles());
     }
 
     private AgentRun startAndRun(RunService service, Principal principal, String sessionId, String message) {

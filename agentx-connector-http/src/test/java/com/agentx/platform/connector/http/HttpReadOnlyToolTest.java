@@ -209,6 +209,23 @@ class HttpReadOnlyToolTest {
     }
 
     @Test
+    void providerRequiresAnAllowedRoleFromTheRunSnapshotWhenConfigured() {
+        HttpReadOnlyToolConfig base = config(
+            "/customers/{customerId}", customerSchema(), Map.of(), Map.of(), 2_000);
+        HttpReadOnlyToolConfig roleScoped = new HttpReadOnlyToolConfig(
+            base.name(), base.description(), base.baseUri(), base.pathTemplate(),
+            base.inputSchema(), base.queryParameters(), base.headers(), base.credentialHeader(),
+            base.allowedTenants(), base.allowedWorkspaces(), base.allowedAgents(), base.allowedUsers(),
+            base.connectTimeout(), base.requestTimeout(), base.maxResponseBytes(),
+            Set.of("finance"));
+        HttpReadOnlyToolProvider provider = new HttpReadOnlyToolProvider(List.of(roleScoped));
+
+        assertEquals(1, provider.toolsFor(requestWithRoles(Set.of("finance", "approver"))).size());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of("ops"))).isEmpty());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of())).isEmpty());
+    }
+
+    @Test
     void duplicateToolNamesFailBeforeAnyRequest() {
         HttpReadOnlyToolConfig first = config(
             "/customers/{customerId}", customerSchema(), Map.of(), Map.of(), 2_000);
@@ -298,6 +315,12 @@ class HttpReadOnlyToolTest {
     ) {
         return new RuntimeRequest(
             "run_scope", "sess_scope", tenantId, workspaceId, user, agentId, "hello", Map.of());
+    }
+
+    private static RuntimeRequest requestWithRoles(Set<String> roles) {
+        return new RuntimeRequest(
+            "run_scope", "sess_scope", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", Map.of(), List.of(), roles);
     }
 
     private void record(HttpExchange exchange) {

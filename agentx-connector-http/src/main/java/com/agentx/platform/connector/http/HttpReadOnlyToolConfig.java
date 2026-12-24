@@ -33,7 +33,8 @@ public record HttpReadOnlyToolConfig(
     Set<String> allowedUsers,
     Duration connectTimeout,
     Duration requestTimeout,
-    int maxResponseBytes
+    int maxResponseBytes,
+    Set<String> allowedRoles
 ) {
 
     public HttpReadOnlyToolConfig {
@@ -76,6 +77,7 @@ public record HttpReadOnlyToolConfig(
         allowedWorkspaces = immutableSet(allowedWorkspaces);
         allowedAgents = immutableSet(allowedAgents);
         allowedUsers = immutableSet(allowedUsers);
+        allowedRoles = immutableSet(allowedRoles);
         if (allowedTenants.isEmpty()) {
             throw new IllegalArgumentException("allowedTenants must explicitly name at least one tenant");
         }
@@ -90,6 +92,9 @@ public record HttpReadOnlyToolConfig(
         }
         for (String user : allowedUsers) {
             requireScopeValue(user, "allowedUsers");
+        }
+        for (String role : allowedRoles) {
+            requireScopeValue(role, "allowedRoles");
         }
         requirePositive(connectTimeout, "connectTimeout");
         requirePositive(requestTimeout, "requestTimeout");
@@ -122,7 +127,34 @@ public record HttpReadOnlyToolConfig(
         this(
             name, description, baseUri, pathTemplate, inputSchema, queryParameters, headers, null,
             allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
-            connectTimeout, requestTimeout, maxResponseBytes);
+            connectTimeout, requestTimeout, maxResponseBytes, Set.of());
+    }
+
+    /**
+     * Compatibility constructor for callers that do not restrict tool access
+     * by the run's role snapshot.
+     */
+    public HttpReadOnlyToolConfig(
+        String name,
+        String description,
+        URI baseUri,
+        String pathTemplate,
+        Map<String, Object> inputSchema,
+        Map<String, String> queryParameters,
+        Map<String, String> headers,
+        String credentialHeader,
+        Set<String> allowedTenants,
+        Set<String> allowedWorkspaces,
+        Set<String> allowedAgents,
+        Set<String> allowedUsers,
+        Duration connectTimeout,
+        Duration requestTimeout,
+        int maxResponseBytes
+    ) {
+        this(
+            name, description, baseUri, pathTemplate, inputSchema, queryParameters, headers,
+            credentialHeader, allowedTenants, allowedWorkspaces, allowedAgents, allowedUsers,
+            connectTimeout, requestTimeout, maxResponseBytes, Set.of());
     }
 
     /**

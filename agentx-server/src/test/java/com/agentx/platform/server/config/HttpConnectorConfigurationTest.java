@@ -12,8 +12,10 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -92,6 +94,33 @@ class HttpConnectorConfigurationTest {
         assertEquals(0, readProvider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).size());
         assertEquals("create_refund", writeProvider.toolsFor(
             request("tenant-a", "workspace-1", "alice", "agent-1")).get(0).descriptor().name());
+    }
+
+    @Test
+    void bindsAllowedRolesAsAnAdditionalRunRoleGate() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.tools[0].name", "lookup_customer");
+        source.put("agentx.connectors.http.tools[0].description", "Roles lookup");
+        source.put("agentx.connectors.http.tools[0].base-url", "http://127.0.0.1:1");
+        source.put("agentx.connectors.http.tools[0].path", "/customers/{customerId}");
+        source.put("agentx.connectors.http.tools[0].input-schema.type", "object");
+        source.put("agentx.connectors.http.tools[0].input-schema.properties.customerId.type", "string");
+        source.put("agentx.connectors.http.tools[0].input-schema.required[0]", "customerId");
+        source.put("agentx.connectors.http.tools[0].allowed-tenants[0]", "tenant-a");
+        source.put("agentx.connectors.http.tools[0].allowed-roles[0]", "finance");
+
+        HttpConnectorProperties properties = new Binder(new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        ReadOnlyToolProvider provider =
+            new HttpConnectorConfiguration().buildReadOnlyToolProvider(properties, null);
+
+        assertEquals(List.of("finance"), properties.getTools().get(0).getAllowedRoles());
+        assertEquals(1, provider.toolsFor(requestWithRoles(Set.of("finance", "approver"))).size());
+        assertTrue(provider.toolsFor(request("tenant-a", "workspace-1", "alice", "agent-1")).isEmpty());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of("ops"))).isEmpty());
+        assertTrue(provider.toolsFor(requestWithRoles(Set.of())).isEmpty());
     }
 
     @Test
@@ -247,5 +276,11 @@ class HttpConnectorConfigurationTest {
         return new RuntimeRequest(
             "run_http_config", "sess_http_config",
             tenantId, workspaceId, user, agentId, "hello", Map.of());
+    }
+
+    private static RuntimeRequest requestWithRoles(Set<String> roles) {
+        return new RuntimeRequest(
+            "run_roles", "sess_roles", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", Map.of(), List.of(), roles);
     }
 }

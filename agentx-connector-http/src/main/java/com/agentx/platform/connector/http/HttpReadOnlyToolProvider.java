@@ -61,7 +61,9 @@ public final class HttpReadOnlyToolProvider implements ReadOnlyToolProvider {
                 && (config.allowedAgents().isEmpty()
                     || config.allowedAgents().contains(request.agentId()))
                 && (config.allowedUsers().isEmpty()
-                    || config.allowedUsers().contains(request.externalUserId()));
+                    || config.allowedUsers().contains(request.externalUserId()))
+                && (config.allowedRoles().isEmpty()
+                    || request.roles().stream().anyMatch(config.allowedRoles()::contains));
         }
 
         private ReadOnlyTool tool() {
