@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ApprovalFourEyesApiTest {
@@ -106,6 +107,17 @@ class ApprovalFourEyesApiTest {
         assertEquals("bob", bob.externalUserId());
         assertEquals(Set.of("approver"), bob.roles());
 
+        // Bob also owns a run so the queue can prove own requests are excluded.
+        String bobSessionId = context.getBean(SessionService.class)
+            .create(bob, "bob own", null).sessionId();
+        AgentRun bobQueued = runs.start(bob, bobSessionId, "own refund", "bob-own").run();
+        runs.claimForExecution(bobQueued.runId(), "bob-worker", Instant.now().plusSeconds(60));
+        ToolApproval bobPending = new ToolApproval(
+            "apr_bob_own", bobQueued.runId(), "call_bob", "create_refund",
+            Map.of("orderId", "o-2", "amount", 7),
+            ToolApprovalStatus.PENDING, Instant.now(), null, null, null, null);
+        approvals.createPending(bobPending, Instant.now());
+
         // The owner cannot self-approve merely by holding the approver role.
         String aliceApproverToken = tokens.issue(
             "tenant-four", "workspace-1", "alice", "agent-1", 120, List.of("approver")).value();
@@ -124,6 +136,27 @@ class ApprovalFourEyesApiTest {
             "tenant-other", "workspace-1", "erin", "agent-1", 120, List.of("approver")).value();
         assertEquals(404, send("POST", runPath + "/apr_four_1/approve", otherTenantApprover).statusCode());
 
+        // Cross-run queue: approver role required, scoped, own runs excluded.
+        assertEquals(403, send("GET", "/v1/approvals/pending", aliceToken).statusCode());
+        assertEquals(403, send("GET", "/v1/approvals/pending", carolToken).statusCode());
+        HttpResponse<String> queue = send("GET", "/v1/approvals/pending", bobToken);
+        assertEquals(200, queue.statusCode(), queue.body());
+        assertTrue(queue.body().contains("\"approvalId\":\"apr_four_1\""), queue.body());
+        assertFalse(queue.body().contains("apr_bob_own"), queue.body());
+        assertTrue(queue.body().contains("\"amount\":42"), queue.body());
+        HttpResponse<String> otherAgentQueue =
+            send("GET", "/v1/approvals/pending", otherAgentApprover);
+        assertEquals(200, otherAgentQueue.statusCode(), otherAgentQueue.body());
+        assertFalse(otherAgentQueue.body().contains("apr_four_1"), otherAgentQueue.body());
+        HttpResponse<String> otherTenantQueue =
+            send("GET", "/v1/approvals/pending", otherTenantApprover);
+        assertEquals(200, otherTenantQueue.statusCode(), otherTenantQueue.body());
+        assertFalse(otherTenantQueue.body().contains("apr_four_1"), otherTenantQueue.body());
+        assertEquals(400,
+            send("GET", "/v1/approvals/pending?limit=0", bobToken).statusCode());
+        assertEquals(400,
+            send("GET", "/v1/approvals/pending?limit=201", bobToken).statusCode());
+
         HttpResponse<String> approverList = send("GET", runPath, bobToken);
         assertEquals(200, approverList.statusCode(), approverList.body());
         assertTrue(approverList.body().contains("\"amount\":42"));
@@ -132,6 +165,13 @@ class ApprovalFourEyesApiTest {
         assertEquals(200, approved.statusCode(), approved.body());
         assertTrue(approved.body().contains("\"status\":\"approved\""), approved.body());
         assertTrue(approved.body().contains("\"decidedBy\":\"bob\""), approved.body());
+        HttpResponse<String> queueAfterApproval =
+            send("GET", "/v1/approvals/pending", bobToken);
+        assertEquals(200, queueAfterApproval.statusCode(), queueAfterApproval.body());
+        assertFalse(queueAfterApproval.body().contains("apr_four_1"), queueAfterApproval.body());
+        assertEquals(403, send("POST",
+            "/v1/runs/" + bobQueued.runId() + "/approvals/apr_bob_own/approve",
+            bobToken).statusCode());
         assertEquals(200, send("POST", runPath + "/apr_four_1/approve", bobToken).statusCode());
         assertEquals(409, send("POST", runPath + "/apr_four_1/reject", bobToken).statusCode());
     }

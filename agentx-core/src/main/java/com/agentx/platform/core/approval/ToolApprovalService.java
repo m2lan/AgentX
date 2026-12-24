@@ -167,6 +167,26 @@ public final class ToolApprovalService implements ToolApprovalGate {
         return decide(runId, approvalId, approve, actor.externalUserId());
     }
 
+    /**
+     * Cross-run review queue for a principal with the {@code approver} role. It
+     * is scoped by the principal's tenant/workspace/agent and excludes that
+     * principal's own runs, so a four-eyes approver never sees their own
+     * request as review work.
+     */
+    public List<ToolApproval> pendingForApprover(Principal actor, Integer requestedLimit) {
+        Objects.requireNonNull(actor, "actor");
+        if (!accessPolicy.hasApproverRole(actor)) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN, "The approver role is required");
+        }
+        int limit = requestedLimit == null ? 50 : requestedLimit;
+        if (limit < 1 || limit > 200) {
+            throw PlatformException.invalid("limit must be between 1 and 200");
+        }
+        return approvals.findPendingForApprover(
+            actor.tenantId(), actor.workspaceId(), actor.agentId(), actor.externalUserId(), limit);
+    }
+
     private AgentRun requireViewableRun(Principal actor, String runId) {
         Objects.requireNonNull(actor, "actor");
         if (runId == null || runId.isBlank()) {

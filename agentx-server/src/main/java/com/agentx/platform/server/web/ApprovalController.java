@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -43,6 +44,23 @@ public class ApprovalController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         return approvals.list(principal, runId).stream().map(ApiViews::approval).toList();
+    }
+
+    /**
+     * Cross-run review queue for approvers. It only includes other users'
+     * PENDING approvals in RUNNING runs within the approver's own
+     * tenant/workspace/agent scope.
+     */
+    @GetMapping("/approvals/pending")
+    public List<ToolApprovalView> pending(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestParam(name = "limit", required = false) Integer limit
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return approvals.pendingForApprover(principal, limit)
+            .stream()
+            .map(ApiViews::approval)
+            .toList();
     }
 
     @PostMapping("/runs/{runId}/approvals/{approvalId}/approve")

@@ -40,10 +40,14 @@ public final class ApprovalAccessPolicy {
     public boolean isScopedApprover(Principal principal, AgentRun run) {
         Objects.requireNonNull(principal, "principal");
         Objects.requireNonNull(run, "run");
-        return principal.roles().contains(APPROVER_ROLE)
+        return hasApproverRole(principal)
             && run.tenantId().equals(principal.tenantId())
             && run.workspaceId().equals(principal.workspaceId())
             && run.agentId().equals(principal.agentId());
+    }
+
+    public boolean hasApproverRole(Principal principal) {
+        return Objects.requireNonNull(principal, "principal").roles().contains(APPROVER_ROLE);
     }
 
     public boolean mayView(Principal principal, AgentRun run) {

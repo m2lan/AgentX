@@ -105,6 +105,32 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
     }
 
     @Override
+    public List<ToolApproval> findPendingForApprover(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        String excludeExternalUserId,
+        int limit
+    ) {
+        return jdbc.query(
+            """
+                SELECT a.*
+                FROM agentx_tool_approval a
+                JOIN agentx_run r ON r.run_id = a.run_id
+                WHERE a.status = 'PENDING'
+                  AND r.status = 'RUNNING'
+                  AND r.tenant_id = ?
+                  AND r.workspace_id = ?
+                  AND r.agent_id = ?
+                  AND r.external_user_id <> ?
+                ORDER BY a.created_at, a.approval_id
+                LIMIT ?
+                """,
+            mapper, tenantId, workspaceId, agentId, excludeExternalUserId, limit
+        );
+    }
+
+    @Override
     public ToolApproval decide(
         String approvalId,
         ToolApprovalStatus decision,

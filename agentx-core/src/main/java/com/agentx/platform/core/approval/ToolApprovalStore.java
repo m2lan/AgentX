@@ -32,6 +32,19 @@ public interface ToolApprovalStore {
 
     List<ToolApproval> findByRun(String runId);
 
+    /**
+     * Returns PENDING approvals for RUNNING runs in one tenant/workspace/agent
+     * scope, excluding runs owned by {@code excludeExternalUserId}, oldest
+     * first. The limit is applied by the store.
+     */
+    List<ToolApproval> findPendingForApprover(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        String excludeExternalUserId,
+        int limit
+    );
+
     ToolApproval decide(
         String approvalId,
         ToolApprovalStatus decision,

@@ -3,6 +3,7 @@ package com.agentx.platform.persistence.jdbc;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
@@ -21,7 +22,9 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -148,6 +151,49 @@ class ToolApprovalServiceTest {
         assertTrue(service.list(created.run().runId()).isEmpty());
     }
 
+    @Test
+    void approverPendingQueueIsScopedToOtherUsersRunningRequestsAndHonorsLimit() {
+        CreatedRun aliceRun = runningRun();
+        Instant now = Instant.now();
+        approvals.createPending(new ToolApproval(
+            "apr_queue_a1", aliceRun.run().runId(), "call_a1", "create_refund",
+            Map.of("orderId", "o-1"), ToolApprovalStatus.PENDING, now, null, null, null, null), now);
+        CreatedRun bobRun = runningRunFor("bob");
+        approvals.createPending(new ToolApproval(
+            "apr_queue_b1", bobRun.run().runId(), "call_b1", "create_refund",
+            Map.of("orderId", "o-2"), ToolApprovalStatus.PENDING, now.plusMillis(1), null, null, null, null),
+            now.plusMillis(1));
+        approvals.createPending(new ToolApproval(
+            "apr_queue_a2", aliceRun.run().runId(), "call_a2", "create_refund",
+            Map.of("orderId", "o-3"), ToolApprovalStatus.PENDING, now.plusMillis(2), null, null, null, null),
+            now.plusMillis(2));
+
+        Principal bobApprover = new Principal(
+            "tenant-a", "workspace-1", "bob", "agent-1", "embed",
+            now.plusSeconds(60), Set.of("approver"));
+        Principal aliceWithoutRole = new Principal(
+            "tenant-a", "workspace-1", "alice", "agent-1", "embed",
+            now.plusSeconds(60), Set.of());
+
+        List<ToolApproval> queue = service.pendingForApprover(bobApprover, null);
+        assertEquals(
+            List.of("apr_queue_a1", "apr_queue_a2"),
+            queue.stream().map(ToolApproval::approvalId).toList());
+        assertEquals(
+            List.of("apr_queue_a1"),
+            service.pendingForApprover(bobApprover, 1).stream()
+                .map(ToolApproval::approvalId).toList());
+
+        PlatformException forbidden = assertThrows(PlatformException.class,
+            () -> service.pendingForApprover(aliceWithoutRole, null));
+        assertEquals(PlatformException.Code.FORBIDDEN, forbidden.code());
+        PlatformException invalid = assertThrows(PlatformException.class,
+            () -> service.pendingForApprover(bobApprover, 0));
+        assertEquals(PlatformException.Code.INVALID_REQUEST, invalid.code());
+        assertThrows(PlatformException.class,
+            () -> service.pendingForApprover(bobApprover, 201));
+    }
+
     private ToolApproval awaitPending(String runId) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
         while (System.nanoTime() < deadline) {
@@ -162,14 +208,18 @@ class ToolApprovalServiceTest {
     }
 
     private CreatedRun runningRun() {
+        return runningRunFor("alice");
+    }
+
+    private CreatedRun runningRunFor(String user) {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         Instant now = Clock.systemUTC().instant();
         String sessionId = "sess_" + suffix;
         sessions.create(new AgentSession(
-            sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
+            sessionId, "tenant-a", "workspace-1", user, "agent-1",
             "approval", Map.of(), now, now));
         AgentRun queued = new AgentRun(
-            "run_" + suffix, sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
+            "run_" + suffix, sessionId, "tenant-a", "workspace-1", user, "agent-1",
             "create refund", RunStatus.QUEUED, null, null, now, null);
         runs.create(queued, null);
         AgentRun running = runs.markRunning(
@@ -179,7 +229,7 @@ class ToolApprovalServiceTest {
             "create_refund",
             Map.of("orderId", "o-1", "amount", 42),
             new ToolInvocationContext(
-                running.runId(), sessionId, "tenant-a", "workspace-1", "alice", "agent-1")
+                running.runId(), sessionId, "tenant-a", "workspace-1", user, "agent-1")
         );
         return new CreatedRun(running, invocation);
     }

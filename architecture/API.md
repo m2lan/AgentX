@@ -179,13 +179,37 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 `status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
 
+### GET /v1/approvals/pending
+
+跨 run 待审批队列（v0.16）。需要 embed bearer token 且 `roles` 含 `approver`，否则 `403 forbidden`。只返回**其他用户**在当前 token 的 tenant/workspace/agent 内、对应 run 为 `running` 的 `pending` 审批，按 `created_at, approvalId` 升序；自己 run 的审批不进入队列（owner 用 run 级列表或本 run 的 SSE）。
+
+查询参数 `limit` 可省略，默认 `50`，范围 `1–200`，越界或非法返回 `400 invalid_request`。返回 `ToolApprovalView[]`，结构与 `GET /v1/runs/{runId}/approvals` 相同，**包含 `arguments`**（只有 approver 角色可读取）；没有游标/翻页参数、过滤条件或推送。批准/拒绝仍调用下面的 run 级 approve/reject 接口，并由 `ApprovalAccessPolicy` 再次校验四眼规则。
+
+```json
+[
+  {
+    "approvalId": "apr_...",
+    "runId": "run_...",
+    "toolCallId": "call_...",
+    "toolName": "create_refund",
+    "arguments": {"orderId": "o-1", "amount": 42},
+    "status": "pending",
+    "createdAt": "...",
+    "decidedAt": null,
+    "decidedBy": null,
+    "completedAt": null,
+    "error": null
+  }
+]
+```
+
 ### POST /v1/runs/{runId}/approvals/{approvalId}/approve
 
 ### POST /v1/runs/{runId}/approvals/{approvalId}/reject
 
 无请求体，返回更新后的 `ToolApprovalView`。默认由 run owner 决定；同 tenant/workspace/agent 且带 `approver` 角色的主体也可决定。重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`，无权限主体也返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
 
-启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；目前没有跨 run 待审批列表，审批人需要宿主提供 runId。
+启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；审批人可用 `GET /v1/approvals/pending` 获取跨 run 待办队列。
 
 审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。
 
@@ -197,7 +221,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 |---|---|---|
 | 400 | `invalid_request` | 字段格式、长度、ttl 或请求体无效 |
 | 401 | `unauthenticated` | 缺少/无效/过期 token，或管理员密钥不对 |
-| 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批） |
+| 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批，或访问审批队列但无 `approver` 角色） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
 | 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
 | 500 | `internal_error` | 未预期错误 |
@@ -206,7 +230,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ## 下一步协议扩展
 
-- 跨 run 审批待办队列、双人/多级审批、审批条件和写操作补偿。
+- 双人/多级审批、审批条件和写操作补偿。
 - OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
 - CORS 白名单、OpenID Connect / 宿主令牌交换、配额。
 
