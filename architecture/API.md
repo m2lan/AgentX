@@ -226,6 +226,8 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 写幂等（v0.12）：审批通过后，平台把该审批的 `approvalId` 作为幂等键传给 `WriteTool`（`ToolInvocation.idempotencyKey()`）。内置 HTTP 写连接器自动把它放进配置的幂等请求头（默认 `Idempotency-Key`），上游系统可据此去重；但平台不保证上游已实现幂等，也不提供补偿或撤销。
 
+OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只影响启动时注册的 `WriteTool` 配置，不新增或改变公共 HTTP 路由、审批视图或事件。被显式允许的写操作仍以普通 `WriteTool` 身份出现在 run 的工具集中，必须先走本节的审批；导入不提供跳过审批、放宽作用域或读取 spec security schemes 的路径。见 [ADR 0026](0026-openapi-write-import.md)。
+
 ### GET /v1/audit/tool-calls
 
 只读连接器工具调用审计（v0.18；v0.20 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，按 `occurred_at`、`sequence`、`run_id` 降序（最新在前）；不按 run owner 过滤，包含 auditor 自己的 run。所有过滤条件都只在 token 作用域内继续收窄，不能改变作用域。
@@ -296,7 +298,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
-- OpenAPI/MCP 连接器、Agent 配置、模型配置与评测 API。
+- MCP 客户端连接器、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

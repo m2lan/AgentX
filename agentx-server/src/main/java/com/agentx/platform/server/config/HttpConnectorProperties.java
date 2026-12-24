@@ -19,6 +19,7 @@ public class HttpConnectorProperties {
     private List<Tool> tools = new ArrayList<>();
     private List<WriteTool> writeTools = new ArrayList<>();
     private List<OpenApi> openapi = new ArrayList<>();
+    private List<OpenApiWrite> openapiWrite = new ArrayList<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -50,6 +51,14 @@ public class HttpConnectorProperties {
 
     public void setOpenapi(List<OpenApi> openapi) {
         this.openapi = openapi == null ? new ArrayList<>() : openapi;
+    }
+
+    public List<OpenApiWrite> getOpenapiWrite() {
+        return openapiWrite;
+    }
+
+    public void setOpenapiWrite(List<OpenApiWrite> openapiWrite) {
+        this.openapiWrite = openapiWrite == null ? new ArrayList<>() : openapiWrite;
     }
 
     public static class Tool {
@@ -514,6 +523,25 @@ public class HttpConnectorProperties {
 
         public void setMaxResponseBytes(int maxResponseBytes) {
             this.maxResponseBytes = maxResponseBytes;
+        }
+    }
+
+    /**
+     * Source-local OpenAPI JSON document and the explicit subset of write
+     * operations that may be registered as approval-gated write tools. The
+     * location, headers, timeouts and scopes share the read-only import shape;
+     * the idempotency header is write-only configuration.
+     */
+    public static class OpenApiWrite extends OpenApi {
+
+        private String idempotencyHeader = "Idempotency-Key";
+
+        public String getIdempotencyHeader() {
+            return idempotencyHeader;
+        }
+
+        public void setIdempotencyHeader(String idempotencyHeader) {
+            this.idempotencyHeader = idempotencyHeader;
         }
     }
 }

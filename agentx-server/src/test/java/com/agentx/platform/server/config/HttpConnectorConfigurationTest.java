@@ -350,6 +350,125 @@ class HttpConnectorConfigurationTest {
             missingError.getMessage());
     }
 
+    @Test
+    void importsAllowedOpenApiWriteOperationsOnlyThroughTheWriteProvider() {
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("agentx.connectors.http.enabled", "true");
+        source.put("agentx.connectors.http.openapi-write[0].name", "orders-write");
+        source.put("agentx.connectors.http.openapi-write[0].location",
+            "classpath:openapi/orders-write.json");
+        source.put("agentx.connectors.http.openapi-write[0].allowed-operation-ids[0]",
+            "createOrderNote");
+        source.put("agentx.connectors.http.openapi-write[0].allowed-operation-ids[1]",
+            "deleteOrderNote");
+        source.put("agentx.connectors.http.openapi-write[0].allowed-tenants[0]", "tenant-a");
+        source.put("agentx.connectors.http.openapi-write[0].allowed-roles[0]", "finance");
+        source.put("agentx.connectors.http.openapi-write[0].headers.X-Api-Key",
+            "synthetic-write-import-key");
+        source.put("agentx.connectors.http.openapi-write[0].idempotency-header",
+            "X-Idempotency-Key");
+        HttpConnectorProperties properties = new Binder(
+            new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        WriteToolProvider writeProvider = configuration.buildWriteToolProvider(properties, null);
+        ReadOnlyToolProvider readProvider =
+            configuration.buildReadOnlyToolProvider(properties, null);
+        var tools = writeProvider.toolsFor(requestWithRoles(Set.of("finance")));
+
+        assertEquals(List.of("createOrderNote", "deleteOrderNote"),
+            tools.stream().map(tool -> tool.descriptor().name()).toList());
+        assertEquals("X-Idempotency-Key",
+            properties.getOpenapiWrite().get(0).getIdempotencyHeader());
+        assertTrue(writeProvider.toolsFor(request("tenant-b", "workspace-1", "alice", "agent-1"))
+            .isEmpty());
+        assertTrue(writeProvider.toolsFor(requestWithRoles(Set.of("ops"))).isEmpty());
+        assertTrue(writeProvider.toolsFor(
+            request("tenant-a", "workspace-1", "alice", "agent-1")).isEmpty());
+        assertTrue(readProvider.toolsFor(requestWithRoles(Set.of("finance"))).isEmpty());
+    }
+
+    @Test
+    void openApiWriteImportFailsFastForDuplicatesEmptyAllowlistsAndNonWriteOperations() {
+        HttpConnectorConfiguration configuration = new HttpConnectorConfiguration();
+
+        Map<String, Object> duplicateSource = new LinkedHashMap<>();
+        duplicateSource.put("agentx.connectors.http.enabled", "true");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].name", "createOrderNote");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].method", "POST");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].base-url",
+            "http://127.0.0.1:1");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].path", "/notes");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].body.text", "text");
+        duplicateSource.put("agentx.connectors.http.write-tools[0].allowed-tenants[0]", "tenant-a");
+        duplicateSource.put("agentx.connectors.http.openapi-write[0].name", "orders-write");
+        duplicateSource.put("agentx.connectors.http.openapi-write[0].location",
+            "classpath:openapi/orders-write.json");
+        duplicateSource.put("agentx.connectors.http.openapi-write[0].allowed-operation-ids[0]",
+            "createOrderNote");
+        HttpConnectorProperties duplicate = new Binder(
+            new MapConfigurationPropertySource(duplicateSource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException duplicateError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildWriteToolProvider(duplicate, null));
+        assertTrue(duplicateError.getMessage().contains("Duplicate HTTP tool name"),
+            duplicateError.getMessage());
+
+        Map<String, Object> emptySource = new LinkedHashMap<>();
+        emptySource.put("agentx.connectors.http.enabled", "true");
+        emptySource.put("agentx.connectors.http.openapi-write[0].name", "orders-write");
+        emptySource.put("agentx.connectors.http.openapi-write[0].location",
+            "classpath:openapi/orders-write.json");
+        HttpConnectorProperties empty = new Binder(new MapConfigurationPropertySource(emptySource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException emptyError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildWriteToolProvider(empty, null));
+        assertTrue(emptyError.getMessage().contains("allowed-operation-id"),
+            emptyError.getMessage());
+
+        Map<String, Object> readOperationSource = new LinkedHashMap<>();
+        readOperationSource.put("agentx.connectors.http.enabled", "true");
+        readOperationSource.put("agentx.connectors.http.openapi-write[0].name", "orders-write");
+        readOperationSource.put("agentx.connectors.http.openapi-write[0].location",
+            "classpath:openapi/orders-write.json");
+        readOperationSource.put("agentx.connectors.http.openapi-write[0].allowed-operation-ids[0]",
+            "listOrderNotes");
+        readOperationSource.put("agentx.connectors.http.openapi-write[0].allowed-tenants[0]",
+            "tenant-a");
+        HttpConnectorProperties readOperation = new Binder(
+            new MapConfigurationPropertySource(readOperationSource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException readOperationError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildWriteToolProvider(readOperation, null));
+        assertTrue(readOperationError.getMessage().contains("only POST, PUT, PATCH and DELETE"),
+            readOperationError.getMessage());
+
+        Map<String, Object> missingSource = new LinkedHashMap<>();
+        missingSource.put("agentx.connectors.http.enabled", "true");
+        missingSource.put("agentx.connectors.http.openapi-write[0].name", "orders-write");
+        missingSource.put("agentx.connectors.http.openapi-write[0].location",
+            "classpath:openapi/orders-write.json");
+        missingSource.put("agentx.connectors.http.openapi-write[0].allowed-operation-ids[0]",
+            "notThere");
+        missingSource.put("agentx.connectors.http.openapi-write[0].allowed-tenants[0]", "tenant-a");
+        HttpConnectorProperties missing = new Binder(
+            new MapConfigurationPropertySource(missingSource))
+            .bind("agentx.connectors.http", HttpConnectorProperties.class)
+            .get();
+        IllegalArgumentException missingError = assertThrows(IllegalArgumentException.class,
+            () -> configuration.buildWriteToolProvider(missing, null));
+        assertTrue(missingError.getMessage().contains(
+            "Invalid agentx.connectors.http openapi-write 'orders-write'"),
+            missingError.getMessage());
+        assertTrue(missingError.getMessage().contains("not found: notThere"),
+            missingError.getMessage());
+    }
+
     private static RuntimeRequest request(
         String tenantId,
         String workspaceId,

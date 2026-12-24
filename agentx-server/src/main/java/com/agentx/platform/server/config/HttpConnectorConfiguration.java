@@ -6,6 +6,8 @@ import com.agentx.platform.connector.http.HttpWriteToolConfig;
 import com.agentx.platform.connector.http.HttpWriteToolProvider;
 import com.agentx.platform.connector.http.OpenApiReadOnlyImport;
 import com.agentx.platform.connector.http.OpenApiReadOnlyToolImporter;
+import com.agentx.platform.connector.http.OpenApiWriteImport;
+import com.agentx.platform.connector.http.OpenApiWriteToolImporter;
 import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
@@ -94,23 +96,23 @@ public class HttpConnectorConfiguration {
         DelegatedCredentialProvider credentialProvider
     ) {
         validateNonEmpty(properties);
-        if (properties.getWriteTools().isEmpty()) {
+        Set<String> names = allNames(properties);
+        List<HttpWriteToolConfig> configs =
+            new ArrayList<>(importedWriteConfigs(properties, names));
+        for (HttpConnectorProperties.WriteTool tool : properties.getWriteTools()) {
+            try {
+                HttpWriteToolConfig config = toConfig(tool);
+                addName(names, config.name());
+                configs.add(config);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                    "Invalid agentx.connectors.http write-tool '" + tool.getName() + "': "
+                        + e.getMessage(), e);
+            }
+        }
+        if (configs.isEmpty()) {
             return WriteToolProvider.none();
         }
-        Set<String> names = allNames(properties);
-        List<HttpWriteToolConfig> configs = properties.getWriteTools().stream()
-            .map(tool -> {
-                try {
-                    HttpWriteToolConfig config = toConfig(tool);
-                    addName(names, config.name());
-                    return config;
-                } catch (RuntimeException e) {
-                    throw new IllegalArgumentException(
-                        "Invalid agentx.connectors.http write-tool '" + tool.getName() + "': "
-                            + e.getMessage(), e);
-                }
-            })
-            .toList();
         requireCredentialProvider(configs.stream().anyMatch(c -> c.credentialHeader() != null),
             credentialProvider);
         return new HttpWriteToolProvider(configs, credentialProvider);
@@ -129,10 +131,10 @@ public class HttpConnectorConfiguration {
 
     private static void validateNonEmpty(HttpConnectorProperties properties) {
         if (properties.getTools().isEmpty() && properties.getWriteTools().isEmpty()
-            && properties.getOpenapi().isEmpty()) {
+            && properties.getOpenapi().isEmpty() && properties.getOpenapiWrite().isEmpty()) {
             throw new IllegalStateException(
                 "agentx.connectors.http.enabled=true requires at least one configured "
-                    + "tool, write-tool or openapi import");
+                    + "tool, write-tool, openapi or openapi-write import");
         }
     }
 
@@ -149,17 +151,30 @@ public class HttpConnectorConfiguration {
             addName(names, tool.getName());
         }
         for (HttpConnectorProperties.OpenApi openApi : properties.getOpenapi()) {
-            if (openApi.getAllowedOperationIds() == null
-                || openApi.getAllowedOperationIds().isEmpty()) {
-                throw new IllegalArgumentException(
-                    "agentx.connectors.http openapi '" + openApiLabel(openApi)
-                        + "' must explicitly name at least one allowed-operation-id");
+            requireAllowedOperationIds(openApi, "openapi");
+            for (String operationId : openApi.getAllowedOperationIds()) {
+                addName(names, operationId);
             }
+        }
+        for (HttpConnectorProperties.OpenApiWrite openApi : properties.getOpenapiWrite()) {
+            requireAllowedOperationIds(openApi, "openapi-write");
             for (String operationId : openApi.getAllowedOperationIds()) {
                 addName(names, operationId);
             }
         }
         return new HashSet<>();
+    }
+
+    private static void requireAllowedOperationIds(
+        HttpConnectorProperties.OpenApi openApi,
+        String kind
+    ) {
+        if (openApi.getAllowedOperationIds() == null
+            || openApi.getAllowedOperationIds().isEmpty()) {
+            throw new IllegalArgumentException(
+                "agentx.connectors.http " + kind + " '" + openApiLabel(openApi)
+                    + "' must explicitly name at least one allowed-operation-id");
+        }
     }
 
     private List<HttpReadOnlyToolConfig> importedReadOnlyConfigs(
@@ -195,18 +210,10 @@ public class HttpConnectorConfiguration {
         HttpConnectorProperties.OpenApi openApi,
         String label
     ) {
-        URI baseUri = null;
-        if (openApi.getBaseUrl() != null && !openApi.getBaseUrl().isBlank()) {
-            try {
-                baseUri = URI.create(openApi.getBaseUrl().trim());
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("base-url is not a valid URI");
-            }
-        }
         return new OpenApiReadOnlyImport(
             label,
             new LinkedHashSet<>(openApi.getAllowedOperationIds()),
-            baseUri,
+            parseBaseUri(openApi.getBaseUrl()),
             openApi.getHeaders(),
             openApi.getCredentialHeader(),
             set(openApi.getAllowedTenants()),
@@ -218,6 +225,68 @@ public class HttpConnectorConfiguration {
             Duration.ofMillis(openApi.getRequestTimeoutMs()),
             openApi.getMaxResponseBytes()
         );
+    }
+
+    private List<HttpWriteToolConfig> importedWriteConfigs(
+        HttpConnectorProperties properties,
+        Set<String> names
+    ) {
+        if (properties.getOpenapiWrite().isEmpty()) {
+            return List.of();
+        }
+        ResourceLoader loader = new DefaultResourceLoader();
+        List<HttpWriteToolConfig> configs = new ArrayList<>();
+        for (HttpConnectorProperties.OpenApiWrite openApi : properties.getOpenapiWrite()) {
+            String label = openApiLabel(openApi);
+            try {
+                Map<String, Object> document =
+                    readOpenApiDocument(loader, openApi.getLocation());
+                List<HttpWriteToolConfig> imported = OpenApiWriteToolImporter.importTools(
+                    document, toWriteImport(openApi, label));
+                for (HttpWriteToolConfig config : imported) {
+                    addName(names, config.name());
+                    configs.add(config);
+                }
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                    "Invalid agentx.connectors.http openapi-write '" + label + "': "
+                        + e.getMessage(), e);
+            }
+        }
+        return configs;
+    }
+
+    private static OpenApiWriteImport toWriteImport(
+        HttpConnectorProperties.OpenApiWrite openApi,
+        String label
+    ) {
+        return new OpenApiWriteImport(
+            label,
+            new LinkedHashSet<>(openApi.getAllowedOperationIds()),
+            parseBaseUri(openApi.getBaseUrl()),
+            openApi.getHeaders(),
+            openApi.getIdempotencyHeader(),
+            openApi.getCredentialHeader(),
+            set(openApi.getAllowedTenants()),
+            set(openApi.getAllowedWorkspaces()),
+            set(openApi.getAllowedAgents()),
+            set(openApi.getAllowedUsers()),
+            set(openApi.getAllowedRoles()),
+            Duration.ofMillis(openApi.getConnectTimeoutMs()),
+            Duration.ofMillis(openApi.getRequestTimeoutMs()),
+            openApi.getMaxResponseBytes()
+        );
+    }
+
+    private static URI parseBaseUri(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return null;
+        }
+        try {
+            return URI.create(baseUrl.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("base-url is not a valid URI");
+        }
     }
 
     private static Map<String, Object> readOpenApiDocument(
