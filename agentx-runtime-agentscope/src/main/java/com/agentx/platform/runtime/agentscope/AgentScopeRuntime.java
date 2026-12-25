@@ -278,7 +278,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
             request.tenantId(),
             request.workspaceId(),
             request.externalUserId(),
-            request.agentId()
+            request.agentId(),
+            request.roles()
         );
         for (ReadOnlyTool tool : allowedTools) {
             Objects.requireNonNull(tool, "tool");

@@ -2,6 +2,9 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.approval.ToolApprovalGate;
+import com.agentx.platform.core.policy.ConnectorAccessPolicy;
+import com.agentx.platform.core.policy.PolicyEnforcedReadOnlyToolProvider;
+import com.agentx.platform.core.policy.PolicyEnforcedWriteToolProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
@@ -27,6 +30,7 @@ public class AgentScopeRuntimeConfiguration {
         List<ReadOnlyToolProvider> toolProviders,
         List<WriteToolProvider> writeToolProviders,
         ToolApprovalGate approvalGate,
+        ConnectorAccessPolicy accessPolicy,
         @Value("${agentx.agentscope.api-key:}") String apiKey,
         @Value("${agentx.agentscope.model:qwen-plus}") String modelName,
         @Value("${agentx.agentscope.base-url:}") String baseUrl,
@@ -35,8 +39,10 @@ public class AgentScopeRuntimeConfiguration {
         @Value("${agentx.agentscope.max-retries:1}") int maxRetries
     ) {
         return createRuntime(
-            combineTools(toolProviders),
-            combineWriteTools(writeToolProviders),
+            PolicyEnforcedReadOnlyToolProvider.enforce(
+                combineTools(toolProviders), accessPolicy),
+            PolicyEnforcedWriteToolProvider.enforce(
+                combineWriteTools(writeToolProviders), accessPolicy),
             approvalGate,
             apiKey, modelName, baseUrl, systemPrompt, maxIters, maxRetries);
     }

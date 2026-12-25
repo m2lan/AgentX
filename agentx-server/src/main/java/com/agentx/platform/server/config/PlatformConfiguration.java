@@ -2,6 +2,7 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.SigningKey;
+import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
@@ -38,7 +39,7 @@ import java.time.Clock;
 import java.time.Duration;
 
 @Configuration
-@EnableConfigurationProperties(SecurityProperties.class)
+@EnableConfigurationProperties({SecurityProperties.class, ConnectorAccessPolicyProperties.class})
 public class PlatformConfiguration {
 
     @Bean
@@ -99,6 +100,11 @@ public class PlatformConfiguration {
     @Bean
     ToolCallAuditService toolCallAuditService(AuditStore audit) {
         return new ToolCallAuditService(audit);
+    }
+
+    @Bean
+    ConnectorAccessPolicy connectorAccessPolicy(ConnectorAccessPolicyProperties properties) {
+        return properties.toPolicy();
     }
 
     @Bean

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -144,6 +145,27 @@ class AgentScopeRuntimeToolTest {
             .collectList()
             .block(Duration.ofSeconds(5)));
         assertEquals(0, model.calls.get());
+    }
+
+    @Test
+    void roleSnapshotFromTheRunIsCarriedToTheInvocationContext() {
+        AtomicReference<ToolInvocation> received = new AtomicReference<>();
+        ReadOnlyTool tool = tool(invocation -> {
+            received.set(invocation);
+            return ToolResult.success("ok");
+        });
+        ScriptedModel model = new ScriptedModel();
+        model.enqueue(List.of(toolCall("call_roles", "lookup_customer", Map.of("customerId", "42"))));
+        model.enqueue(List.of(textChunk("done", "stop")));
+        RuntimeRequest request = new RuntimeRequest(
+            "run_roles", "sess_tool", "tenant-a", "workspace-1", "alice", "agent-1",
+            "lookup the customer", Map.of(), List.of(), Set.of("analyst", "approver"));
+
+        runtime(model, ignored -> List.of(tool)).stream(request)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(Set.of("analyst", "approver"), received.get().context().roles());
     }
 
     private static AgentScopeRuntime runtime(ScriptedModel model, ReadOnlyToolProvider provider) {
