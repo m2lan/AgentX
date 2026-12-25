@@ -89,6 +89,8 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_oauth_user_connection"));
         assertTrue(tableExists(env.jdbc(), "agentx_audit_siem_cursor"));
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval_vote"));
+        assertTrue(columnExists(env.jdbc(), "agentx_tool_approval", "decision_reason"));
+        assertTrue(columnExists(env.jdbc(), "agentx_tool_approval_vote", "reason"));
     }
 
     @Test
@@ -96,6 +98,8 @@ class SchemaMigrationTest {
         Env env = env("v05-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_quota_window");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
         env.jdbc().update("UPDATE agentx_schema_version SET version = 5 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -115,6 +119,8 @@ class SchemaMigrationTest {
         Env env = env("v08-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_audit_siem_cursor");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
         env.jdbc().update("UPDATE agentx_schema_version SET version = 8 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -129,6 +135,7 @@ class SchemaMigrationTest {
         Env env = env("v09-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_tool_approval_vote");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().update("UPDATE agentx_schema_version SET version = 9 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -179,6 +186,22 @@ class SchemaMigrationTest {
             String.class));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, (int) env.jdbc().queryForObject(
             "SELECT COUNT(*) FROM agentx_schema_migration_history", Integer.class));
+    }
+
+    @Test
+    void upgradesV11DatabaseByAddingApprovalDecisionReasons() {
+        Env env = env("v11-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
+        env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 11 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(columnExists(env.jdbc(), "agentx_tool_approval", "decision_reason"));
+        assertTrue(columnExists(env.jdbc(), "agentx_tool_approval_vote", "reason"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
     }
 
     @Test

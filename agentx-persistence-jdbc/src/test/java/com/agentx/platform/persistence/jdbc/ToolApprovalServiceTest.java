@@ -116,10 +116,11 @@ class ToolApprovalServiceTest {
         assertEquals(2, quorum.requiredApprovals());
 
         ToolApproval first = quorum.decide(
-            created.run().runId(), pending.approvalId(), true, "alice");
+            created.run().runId(), pending.approvalId(), true, "alice", "first review");
         assertEquals(ToolApprovalStatus.PENDING, first.status());
         assertEquals(1, quorum.approvalCount(pending.approvalId()));
         assertNull(first.decidedAt());
+        assertNull(first.decisionReason());
 
         ToolApproval duplicate = quorum.decide(
             created.run().runId(), pending.approvalId(), true, "alice");
@@ -127,12 +128,35 @@ class ToolApprovalServiceTest {
         assertEquals(1, quorum.approvalCount(pending.approvalId()));
 
         ToolApproval approved = quorum.decide(
-            created.run().runId(), pending.approvalId(), true, "bob");
+            created.run().runId(), pending.approvalId(), true, "bob", "second review");
         assertEquals(ToolApprovalStatus.APPROVED, approved.status());
         assertEquals("bob", approved.decidedBy());
+        assertEquals("second review", approved.decisionReason());
         assertEquals(2, quorum.approvalCount(pending.approvalId()));
         ToolApproval resumed = waiting.get(2, TimeUnit.SECONDS);
         assertEquals(ToolApprovalStatus.APPROVED, resumed.status());
+    }
+
+    @Test
+    void decisionReasonIsTrimmedPersistedAndBounded() throws Exception {
+        CreatedRun created = runningRun();
+        Future<ToolApproval> waiting = executor.submit(
+            () -> service.requestApproval(created.invocation()));
+        ToolApproval pending = awaitPending(created.run().runId());
+
+        PlatformException tooLong = assertThrows(PlatformException.class,
+            () -> service.decide(
+                created.run().runId(), pending.approvalId(), true, "alice", "x".repeat(501)));
+        assertEquals(PlatformException.Code.INVALID_REQUEST, tooLong.code());
+        assertEquals(ToolApprovalStatus.PENDING,
+            approvals.findById(pending.approvalId()).orElseThrow().status());
+        assertNull(approvals.findById(pending.approvalId()).orElseThrow().decisionReason());
+
+        ToolApproval approved = service.decide(
+            created.run().runId(), pending.approvalId(), true, "alice", "  looks good  ");
+        assertEquals(ToolApprovalStatus.APPROVED, approved.status());
+        assertEquals("looks good", approved.decisionReason());
+        assertEquals("looks good", waiting.get(2, TimeUnit.SECONDS).decisionReason());
     }
 
     @Test

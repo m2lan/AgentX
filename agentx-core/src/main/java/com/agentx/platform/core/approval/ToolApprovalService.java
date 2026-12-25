@@ -41,6 +41,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
     private static final int MAX_PENDING_FILTER_LENGTH = 128;
     private static final int MAX_CURSOR_LENGTH = 512;
     private static final int MAX_BATCH_ID_LENGTH = 160;
+    private static final int MAX_REASON_LENGTH = 500;
 
     private final RunStore runs;
     private final ToolApprovalStore approvals;
@@ -234,6 +235,16 @@ public final class ToolApprovalService implements ToolApprovalGate {
         String approvalId,
         boolean approve
     ) {
+        return decide(actor, runId, approvalId, approve, null);
+    }
+
+    public ToolApproval decide(
+        Principal actor,
+        String runId,
+        String approvalId,
+        boolean approve,
+        String reason
+    ) {
         AgentRun run = requireViewableRun(actor, runId);
         approvals.findById(approvalId)
             .filter(found -> found.runId().equals(runId))
@@ -243,7 +254,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
                 PlatformException.Code.FORBIDDEN,
                 "An independent approver is required to decide this approval");
         }
-        return decide(runId, approvalId, approve, actor.externalUserId());
+        return decide(runId, approvalId, approve, actor.externalUserId(), reason);
     }
 
     /**
@@ -272,6 +283,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
             }
             requireBatchId("runId", decision.runId());
             requireBatchId("approvalId", decision.approvalId());
+            normalizeReason(decision.reason());
             if (!approvalIds.add(decision.approvalId())) {
                 throw PlatformException.invalid("Duplicate approvalId in batch");
             }
@@ -281,7 +293,8 @@ public final class ToolApprovalService implements ToolApprovalGate {
             ApprovalDecision decision = decisions.get(index);
             try {
                 ToolApproval approval = decide(
-                    actor, decision.runId(), decision.approvalId(), decision.approve());
+                    actor, decision.runId(), decision.approvalId(), decision.approve(),
+                    decision.reason());
                 results.add(new ApprovalBatchResult(index, approval, null, null));
             } catch (PlatformException failure) {
                 results.add(new ApprovalBatchResult(
@@ -397,6 +410,16 @@ public final class ToolApprovalService implements ToolApprovalGate {
         boolean approve,
         String decidedBy
     ) {
+        return decide(runId, approvalId, approve, decidedBy, null);
+    }
+
+    public ToolApproval decide(
+        String runId,
+        String approvalId,
+        boolean approve,
+        String decidedBy,
+        String reason
+    ) {
         ToolApproval approval = approvals.findById(approvalId)
             .filter(found -> found.runId().equals(runId))
             .orElseThrow(() -> PlatformException.notFound("Approval not found"));
@@ -409,7 +432,8 @@ public final class ToolApprovalService implements ToolApprovalGate {
         }
         if (approve && approvals.supportsApprovalQuorum()) {
             ToolApprovalStore.QuorumApproval result =
-                approvals.approveWithQuorum(approvalId, decidedBy, requiredApprovals, now);
+                approvals.approveWithQuorum(
+                    approvalId, decidedBy, requiredApprovals, now, normalizeReason(reason));
             ToolApproval updated = result.approval();
             if (!result.runActive()) {
                 approvals.cancel(approvalId, now);
@@ -424,7 +448,8 @@ public final class ToolApprovalService implements ToolApprovalGate {
         ToolApprovalStatus target = approve
             ? ToolApprovalStatus.APPROVED
             : ToolApprovalStatus.REJECTED;
-        ToolApproval updated = approvals.decide(approvalId, target, decidedBy, now);
+        ToolApproval updated = approvals.decideWithReason(
+            approvalId, target, decidedBy, now, normalizeReason(reason));
         if (updated.status() == target) {
             return updated;
         }
@@ -442,6 +467,21 @@ public final class ToolApprovalService implements ToolApprovalGate {
     public int redactTerminalArgumentsBefore(Instant cutoff) {
         Objects.requireNonNull(cutoff, "cutoff");
         return approvals.redactTerminalArgumentsBefore(cutoff);
+    }
+
+    private static String normalizeReason(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        String normalized = reason.strip();
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        if (normalized.length() > MAX_REASON_LENGTH) {
+            throw PlatformException.invalid(
+                "reason must be at most " + MAX_REASON_LENGTH + " characters");
+        }
+        return normalized;
     }
 
     private static PlatformException conflict(String message) {

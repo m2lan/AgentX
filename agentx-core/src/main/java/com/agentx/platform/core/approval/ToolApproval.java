@@ -22,7 +22,8 @@ public record ToolApproval(
     Instant decidedAt,
     String decidedBy,
     Instant completedAt,
-    String error
+    String error,
+    String decisionReason
 ) {
 
     public ToolApproval {
@@ -35,5 +36,22 @@ public record ToolApproval(
         Objects.requireNonNull(toolName, "toolName");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
+    }
+
+    public ToolApproval(
+        String approvalId,
+        String runId,
+        String toolCallId,
+        String toolName,
+        Map<String, Object> arguments,
+        ToolApprovalStatus status,
+        Instant createdAt,
+        Instant decidedAt,
+        String decidedBy,
+        Instant completedAt,
+        String error
+    ) {
+        this(approvalId, runId, toolCallId, toolName, arguments, status,
+            createdAt, decidedAt, decidedBy, completedAt, error, null);
     }
 }

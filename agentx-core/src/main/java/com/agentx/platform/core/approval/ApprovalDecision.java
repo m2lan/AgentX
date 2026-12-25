@@ -8,6 +8,11 @@ package com.agentx.platform.core.approval;
 public record ApprovalDecision(
     String runId,
     String approvalId,
-    boolean approve
+    boolean approve,
+    String reason
 ) {
+
+    public ApprovalDecision(String runId, String approvalId, boolean approve) {
+        this(runId, approvalId, approve, null);
+    }
 }

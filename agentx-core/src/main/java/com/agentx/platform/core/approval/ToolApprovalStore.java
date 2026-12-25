@@ -59,6 +59,20 @@ public interface ToolApprovalStore {
     );
 
     /**
+     * Same transition as decide, optionally persisting the caller's bounded
+     * decision reason. Legacy stores may ignore the reason via this default.
+     */
+    default ToolApproval decideWithReason(
+        String approvalId,
+        ToolApprovalStatus decision,
+        String decidedBy,
+        Instant decidedAt,
+        String reason
+    ) {
+        return decide(approvalId, decision, decidedBy, decidedAt);
+    }
+
+    /**
      * Whether this store can durably count distinct approval votes before
      * transitioning PENDING to APPROVED. Legacy/in-memory stores may keep the
      * default false and use the single-decision path only.
@@ -80,6 +94,21 @@ public interface ToolApprovalStore {
         String approverExternalUserId,
         int requiredApprovals,
         Instant decidedAt
+    ) {
+        return approveWithQuorum(
+            approvalId, approverExternalUserId, requiredApprovals, decidedAt, null);
+    }
+
+    /**
+     * Same as the four-argument quorum decision, optionally attaching this
+     * approver's reason to the vote and final decision.
+     */
+    default QuorumApproval approveWithQuorum(
+        String approvalId,
+        String approverExternalUserId,
+        int requiredApprovals,
+        Instant decidedAt,
+        String reason
     ) {
         throw new UnsupportedOperationException(
             "This approval store does not support approval quorum");

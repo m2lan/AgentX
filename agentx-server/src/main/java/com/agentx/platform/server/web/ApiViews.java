@@ -63,6 +63,7 @@ final class ApiViews {
             approval.decidedBy(),
             approval.completedAt(),
             approval.error(),
+            approval.decisionReason(),
             approvalsReceived,
             requiredApprovals
         );

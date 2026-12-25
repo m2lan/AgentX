@@ -7,6 +7,11 @@ package com.agentx.platform.protocol;
 public record ApprovalBatchDecision(
     String runId,
     String approvalId,
-    String decision
+    String decision,
+    String reason
 ) {
+
+    public ApprovalBatchDecision(String runId, String approvalId, String decision) {
+        this(runId, approvalId, decision, null);
+    }
 }

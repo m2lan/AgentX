@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.59）
+# 验收运行手册与当前状态（v0.60）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -8,7 +8,7 @@
 
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
-| 全量本地测试 | 通过 | `mvn test`：292 run / 288 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
+| 全量本地测试 | 通过 | `mvn test`：294 run / 290 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：5 tests，0 fail（含审批辅助方法/待办响应头/批量体）；无可计 Maven 测试数，无运行时第三方依赖 |
 | 嵌入 token 角色目录（v0.58） | 通过（2026-12-25） | `RoleCatalogTest`（2：空目录兼容、受限目录/非法配置）；`EmbedTokenRoleCatalogControllerTest`（1：目录外签发 400、允许角色成功、admin-key `GET /v1/admin/roles`）；无数据库迁移 |
 | 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：3 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误、主题变量/观察属性；不是浏览器 UI 验收 |
@@ -16,10 +16,11 @@
 | SIEM 自动调度与持久游标（H2，v0.53） | 通过（2026-12-25） | `AuditSiemSchedulerTest`（2）、`JdbcAuditSiemCursorStoreTest`（2）、`AuditSiemPropertiesTest`（3）、`SchemaMigrationTest`（10，含 V8→V9）；真实 loopback webhook，模拟/真实 JDBC 游标租约与升序查询；未做多实例真实 PostgreSQL 调度 soak |
 | Prometheus 指标抓取（v0.54） | 通过（2026-12-25） | `RuntimeMetricsPrometheusTest`（1：文本格式/排序/label 转义）、`AdminMetricsControllerTest`（2：快照/HTTP 风格响应与 Prometheus 鉴权/内容类型）；只验证同一 H2 快照的渲染，不是外部 Prometheus server 抓取验收 |
 | 多人审批门槛（H2，v0.55） | 通过（2026-12-25） | `ToolApprovalServiceTest` 新增 quorum 用例（2 个不同审批人、重复票幂等、门槛后 APPROVED；H2 JDBC 投票表）；`SchemaMigrationTest` 新增 V9→V10；未做真实外部审批人多实例/浏览器 UI 验收 |
-| 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 13 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
+| 审批决定理由（H2，v0.60） | 通过（2026-12-25） | `ToolApprovalServiceTest` 8 个（含理由 trim/500 字符/单审批与 quorum 存库）；`SchemaMigrationTest` 14 个（含 V11→V12）；未做真实浏览器审批 UI |
+| 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
-| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55449 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **292 run / 292 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55449/agentx_test` |
-| PostgreSQL 16 备份/恢复演练 | 通过（2026-12-25） | `./scripts/verify-postgres-backup-restore.ps1`：全量实库测试后 `pg_dump -Fc`，`pg_restore` 到新库 `agentx_restore`，schema 版本 11、全部 13 个 AgentX 表行数一致；一次性容器已清理；未做 down migration |
+| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55451 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **294 run / 294 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55451/agentx_test` |
+| PostgreSQL 16 备份/恢复演练 | 通过（2026-12-25） | `./scripts/verify-postgres-backup-restore.ps1`：全量实库测试后 `pg_dump -Fc`，`pg_restore` 到新库 `agentx_restore`，schema 版本 12、全部 13 个 AgentX 表行数一致；一次性容器已清理；未做 down migration |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
 | 按用户 OAuth 授权码本地验收 | 通过 | v0.38 loopback OAuth provider：PKCE authorize、state 绑定/单次/过期、code 交换、加密存储、refresh、revoke 与按用户凭据；不是真实外部 OAuth 提供商 |
@@ -35,7 +36,7 @@ cd agentx-platform
 mvn -s target\local-build-settings.xml test
 ```
 
-也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **292 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55449`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
+也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **294 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55451`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
 
 ## 2. Echo HTTP smoke（已验证）
 
@@ -45,7 +46,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.59.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.60.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -147,7 +148,7 @@ cd agentx-platform
   -MavenSettings "E:\doc\ai\hc-new\agentx-platform\target\local-build-settings.xml"
 ```
 
-脚本通过 `verify-postgres.ps1 -KeepContainer` 在一次性 `postgres:16-alpine` 容器（默认 `agentx-pg-backup`，HostPort 55450）跑全量实库测试，然后执行 `pg_dump -U agentx -d agentx_test -Fc`，创建新库 `agentx_restore` 并 `pg_restore --no-owner --exit-on-error`；比较 schema 版本及 `agentx_schema_version`/`agentx_session`/`agentx_run`/`agentx_run_event`/`agentx_run_idempotency`/`agentx_tool_approval`/`agentx_quota_window`/`agentx_cost_window`/`agentx_oauth_authorization_state`/`agentx_oauth_user_connection`/`agentx_audit_siem_cursor`/`agentx_tool_approval_vote`/`agentx_schema_migration_history` 的行数，全部一致才输出 `POSTGRES BACKUP/RESTORE DRILL PASSED`。v0.56 重跑实测：schema 版本 11，恢复后 `agentx_session=1`、`agentx_run=1`、`agentx_run_event=7`、`agentx_run_idempotency=1`、`agentx_audit_siem_cursor=0`、`agentx_tool_approval_vote=0`、`agentx_schema_migration_history=11`，其余表计数与源库一致并在结束时删除容器。
+脚本通过 `verify-postgres.ps1 -KeepContainer` 在一次性 `postgres:16-alpine` 容器（默认 `agentx-pg-backup`，HostPort 55450）跑全量实库测试，然后执行 `pg_dump -U agentx -d agentx_test -Fc`，创建新库 `agentx_restore` 并 `pg_restore --no-owner --exit-on-error`；比较 schema 版本及 `agentx_schema_version`/`agentx_session`/`agentx_run`/`agentx_run_event`/`agentx_run_idempotency`/`agentx_tool_approval`/`agentx_quota_window`/`agentx_cost_window`/`agentx_oauth_authorization_state`/`agentx_oauth_user_connection`/`agentx_audit_siem_cursor`/`agentx_tool_approval_vote`/`agentx_schema_migration_history` 的行数，全部一致才输出 `POSTGRES BACKUP/RESTORE DRILL PASSED`。v0.60 重跑实测：schema 版本 12，恢复后 `agentx_session=1`、`agentx_run=1`、`agentx_run_event=7`、`agentx_run_idempotency=1`、`agentx_audit_siem_cursor=0`、`agentx_tool_approval_vote=0`、`agentx_schema_migration_history=12`，其余表计数与源库一致并在结束时删除容器（新增理由列未被脚本逐列比较）。
 
 这是**恢复演练**而不是迁移回滚：没有 down migration、checksum、时间点恢复或生产定时备份策略；恢复数据后仍应使用目标版本的应用验证。
 
@@ -167,29 +168,33 @@ mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
 
 在 v0.45 SIEM 配置（见 README）上增加 `agentx.audit.siem.schedule.enabled=true`、`tenant-id`/`workspace-id`/`agent-id`（1..128 字符）和 `interval-ms`（1000..86400000，默认 60000）。当 `agentx.audit.siem.enabled=true` 且调度开启时，内部 daemon 线程用只读 `auditor` 服务主体读取该作用域的审计元数据，按 `(occurredAt, sequence, runId)` 升序每 tick 最多 `max-rows` 行，并通过既有固定 webhook 发送 JSONL。成功后才在 V9 表 `agentx_audit_siem_cursor` 保存下一页位置；同一行条件 UPDATE 租约（`max(2×interval, request-timeout+5000ms)`）只允许一个实例执行 tick。webhook 失败不推进游标，下一次 tick 自动重试；崩溃窗口是**至少一次**可能导致重复，接收端需去重。手动 `POST /v1/audit/tool-calls/deliver` 不读取也不推进该调度游标。
 
-H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **292 run / 288 pass / 4 skipped**，Docker PostgreSQL 16 **292/292** 通过（`-HostPort 55449`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
+H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **294 run / 290 pass / 4 skipped**，Docker PostgreSQL 16 **294/294** 通过（`-HostPort 55451`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
 
 ## 11. Prometheus 指标抓取（已验证，v0.54）
 
-`GET /v1/admin/metrics/prometheus` 使用与 `GET /v1/admin/metrics` 相同的 `X-AgentX-Admin-Key` 和 `RuntimeMetricsSnapshot`，返回 Prometheus text 0.0.4、`Cache-Control: no-store`。每次抓取重新查询数据库；标签值转义反斜杠、引号、换行，keys 排序稳定。指标包括 `agentx_runs{status}`、`agentx_tool_events{event_type}`、`agentx_approvals{status}`、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、`agentx_oauth_connections`、`agentx_oauth_state_rows`、`agentx_metrics_generated_timestamp_seconds`。没有内置历史时序、rate、告警或 Prometheus 服务端抓取验收；admin key 不进 CORS。H2 测试：`RuntimeMetricsPrometheusTest` 1、`AdminMetricsControllerTest` 2；默认 **292 run / 288 pass / 4 skipped**，Docker PostgreSQL 16 **292/292** 通过（`-HostPort 55449`）。
+`GET /v1/admin/metrics/prometheus` 使用与 `GET /v1/admin/metrics` 相同的 `X-AgentX-Admin-Key` 和 `RuntimeMetricsSnapshot`，返回 Prometheus text 0.0.4、`Cache-Control: no-store`。每次抓取重新查询数据库；标签值转义反斜杠、引号、换行，keys 排序稳定。指标包括 `agentx_runs{status}`、`agentx_tool_events{event_type}`、`agentx_approvals{status}`、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、`agentx_oauth_connections`、`agentx_oauth_state_rows`、`agentx_metrics_generated_timestamp_seconds`。没有内置历史时序、rate、告警或 Prometheus 服务端抓取验收；admin key 不进 CORS。H2 测试：`RuntimeMetricsPrometheusTest` 1、`AdminMetricsControllerTest` 2；默认 **294 run / 290 pass / 4 skipped**，Docker PostgreSQL 16 **294/294** 通过（`-HostPort 55451`）。
 
 ## 12. 迁移脚本 SHA-256 校验（已验证，v0.56）
 
 `JdbcSchemaMigrator` 在 V11 创建 `agentx_schema_migration_history`，对每个 `db/migration/V*.sql` 的 UTF-8 内容（CRLF/CR 归一化为 LF）计算 SHA-256（64 位小写 hex）。每次启动（包括 schema 已是最新）和每次迁移后都会校验；已记录不符即抛 `AgentX migration checksum mismatch for Vn` 并拒绝启动；缺失记录会自动补齐（V11 升级/写入中断恢复）；未知历史版本会拒绝。它只检测脚本意外变更/资源漂移，不是签名，也不能防拥有 DB/classpath 写权限的攻击者；没有 down migration 或零停机迁移。
 
-H2/SQLite 验证：`SchemaMigrationTest` 13 个（新增 2 个：历史条数/格式/篡改拒绝/恢复、缺失行回填）；全部默认 **292 run / 288 pass / 4 skipped**，PostgreSQL 16 **292/292**（`-HostPort 55449`）。V0.56 备份恢复演练还验证了 schema 11、13 表、`agentx_schema_migration_history=11`。
+H2/SQLite 验证：`SchemaMigrationTest` 14 个（新增 2 个：历史条数/格式/篡改拒绝/恢复、缺失行回填）；全部默认 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 **294/294**（`-HostPort 55451`）。V0.56 备份恢复演练还验证了 schema 11、13 表、`agentx_schema_migration_history=11`。
 
 ## 13. 嵌入 SDK 审批辅助方法（已验证，v0.57）
 
-`AgentXEmbedClient` 新增 `listApprovals(runId)`、`listPendingApprovals({limit?,toolName?,externalUserId?,cursor?})`→`{items,nextCursor}`、`approve`、`reject`、`decideBatch`。它们只封装既有公开审批 API（不改变 approver 角色/scope/四眼/quorum/RUNNING 语义），不读取 admin API，不自动批准，不持久化 token。Node 内置 `agentx-embed.test.mjs` 5 个测试覆盖了路径/方法/待办游标响应头/批量请求体；Node 总测试数 9（SDK 5 + Web Component 2 + iframe 2）；Maven 计数保持 292 run / 288 pass / 4 skipped，PostgreSQL 16 实测 292/292。未做真实浏览器审批 UI/可访问性验收。
+`AgentXEmbedClient` 新增 `listApprovals(runId)`、`listPendingApprovals({limit?,toolName?,externalUserId?,cursor?})`→`{items,nextCursor}`、`approve`、`reject`、`decideBatch`。它们只封装既有公开审批 API（不改变 approver 角色/scope/四眼/quorum/RUNNING 语义），不读取 admin API，不自动批准，不持久化 token。Node 内置 `agentx-embed.test.mjs` 5 个测试覆盖了路径/方法/待办游标响应头/批量请求体；Node 总测试数 9（SDK 5 + Web Component 2 + iframe 2）；Maven 计数保持 294 run / 290 pass / 4 skipped，PostgreSQL 16 实测 294/294。未做真实浏览器审批 UI/可访问性验收。
 
 ## 14. 嵌入 token 角色目录（已验证，v0.58）
 
-`agentx.security.allowed-roles` 为空=保留旧有角色名格式校验；非空时只允许最多 64 个唯一合法角色（`[A-Za-z][A-Za-z0-9_.:-]{0,63}`，排序），非法/重复/超量启动失败。`POST /v1/embed-tokens` 请求了目录外角色返回 `400 invalid_request`；已签发 token 不回溯撤销，连接器 `allowed-roles`/访问策略不受此目录限制。`GET /v1/admin/roles` 需 `X-AgentX-Admin-Key`，返回 `{restricted,roles}`，不开放 CORS。H2 测试：`RoleCatalogTest` 2、`EmbedTokenRoleCatalogControllerTest` 1；默认 **292 run / 288 pass / 4 skipped**，Docker PostgreSQL 16 **292/292**（`-HostPort 55449`）；schema 仍 11。
+`agentx.security.allowed-roles` 为空=保留旧有角色名格式校验；非空时只允许最多 64 个唯一合法角色（`[A-Za-z][A-Za-z0-9_.:-]{0,63}`，排序），非法/重复/超量启动失败。`POST /v1/embed-tokens` 请求了目录外角色返回 `400 invalid_request`；已签发 token 不回溯撤销，连接器 `allowed-roles`/访问策略不受此目录限制。`GET /v1/admin/roles` 需 `X-AgentX-Admin-Key`，返回 `{restricted,roles}`，不开放 CORS。H2 测试：`RoleCatalogTest` 2、`EmbedTokenRoleCatalogControllerTest` 1；默认 **294 run / 290 pass / 4 skipped**，Docker PostgreSQL 16 **294/294**（`-HostPort 55451`）；schema 仍 11。
 
 ## 15. Web Component 主题皮肤（已验证，v0.59）
 
-`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；没有真实浏览器视觉/可访问性验收。默认 Maven 仍 **292 run / 288 pass / 4 skipped**，PostgreSQL 16 仍 **292/292**。
+`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；没有真实浏览器视觉/可访问性验收。默认 Maven 仍 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 仍 **294/294**。
+
+## 16. 审批决定理由（已验证，v0.60）
+
+approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `reason`。理由经 `strip()`，空白为 null，最长 500 字符；batch 在决定任何项前完成全部结构校验。V12 给 `agentx_tool_approval` 加 `decision_reason`、给 `agentx_tool_approval_vote` 加 `reason`；`ToolApprovalView.decisionReason` 返回最终票/决定理由，中间票理由仅存表。理由不进入 SSE/公开事件，且不改变四眼/quorum/RUNNING/scope 权限。H2：`ToolApprovalServiceTest` 8、`SchemaMigrationTest` 14（含 V11→V12、既有迁移 checksum 更新）；默认 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 **294/294**（`-HostPort 55451`）。
 
 ## 解除阻塞后需要补的记录
 

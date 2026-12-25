@@ -162,6 +162,17 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
         String decidedBy,
         Instant decidedAt
     ) {
+        return decideWithReason(approvalId, decision, decidedBy, decidedAt, null);
+    }
+
+    @Override
+    public ToolApproval decideWithReason(
+        String approvalId,
+        ToolApprovalStatus decision,
+        String decidedBy,
+        Instant decidedAt,
+        String reason
+    ) {
         if (decision != ToolApprovalStatus.APPROVED && decision != ToolApprovalStatus.REJECTED) {
             throw new IllegalArgumentException("Approval decision must be APPROVED or REJECTED");
         }
@@ -170,7 +181,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             int updated = jdbc.update(
                 """
                     UPDATE agentx_tool_approval
-                    SET status = ?, decided_at = ?, decided_by = ?
+                    SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ?
                     WHERE approval_id = ? AND status = ?
                       AND EXISTS (
                           SELECT 1 FROM agentx_run r
@@ -178,7 +189,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                             AND r.status = ? AND r.lease_expires_at > ?
                       )
                     """,
-                decision.name(), JdbcValues.timestamp(decidedAt), decidedBy,
+                decision.name(), JdbcValues.timestamp(decidedAt), decidedBy, reason,
                 approvalId, ToolApprovalStatus.PENDING.name(),
                 RunStatus.RUNNING.name(), JdbcValues.timestamp(decidedAt)
             );
@@ -213,6 +224,18 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
         int requiredApprovals,
         Instant decidedAt
     ) {
+        return approveWithQuorum(
+            approvalId, approverExternalUserId, requiredApprovals, decidedAt, null);
+    }
+
+    @Override
+    public QuorumApproval approveWithQuorum(
+        String approvalId,
+        String approverExternalUserId,
+        int requiredApprovals,
+        Instant decidedAt,
+        String reason
+    ) {
         if (requiredApprovals < 1 || requiredApprovals > 10) {
             throw new IllegalArgumentException("requiredApprovals must be between 1 and 10");
         }
@@ -241,25 +264,26 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             jdbc.update(
                 """
                     INSERT INTO agentx_tool_approval_vote
-                        (approval_id, approver_external_user_id, decided_at)
-                    SELECT ?, ?, ?
+                        (approval_id, approver_external_user_id, decided_at, reason)
+                    SELECT ?, ?, ?, ?
                     WHERE NOT EXISTS (
                         SELECT 1 FROM agentx_tool_approval_vote
                         WHERE approval_id = ? AND approver_external_user_id = ?
                     )
                     """,
-                approvalId, approverExternalUserId, JdbcValues.timestamp(decidedAt),
+                approvalId, approverExternalUserId, JdbcValues.timestamp(decidedAt), reason,
                 approvalId, approverExternalUserId);
             count = approvalCount(approvalId);
             if (count >= requiredApprovals) {
                 int updated = jdbc.update(
                     """
                         UPDATE agentx_tool_approval
-                        SET status = ?, decided_at = ?, decided_by = ?
+                        SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ?
                         WHERE approval_id = ? AND status = ?
                         """,
                     ToolApprovalStatus.APPROVED.name(), JdbcValues.timestamp(decidedAt),
-                    approverExternalUserId, approvalId, ToolApprovalStatus.PENDING.name());
+                    approverExternalUserId, reason, approvalId,
+                    ToolApprovalStatus.PENDING.name());
                 if (updated == 1) {
                     ToolApproval row = require(approvalId);
                     JdbcRunEvents.appendApproval(
@@ -388,7 +412,8 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             JdbcValues.instant(resultSet, "decided_at"),
             resultSet.getString("decided_by"),
             JdbcValues.instant(resultSet, "completed_at"),
-            resultSet.getString("error")
+            resultSet.getString("error"),
+            resultSet.getString("decision_reason")
         );
     }
 

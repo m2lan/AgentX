@@ -12,6 +12,7 @@ import com.agentx.platform.protocol.ApprovalBatchDecision;
 import com.agentx.platform.protocol.ApprovalBatchRequest;
 import com.agentx.platform.protocol.ApprovalBatchResponse;
 import com.agentx.platform.protocol.ApprovalBatchResultView;
+import com.agentx.platform.protocol.ApprovalDecisionReasonRequest;
 import com.agentx.platform.protocol.ErrorView;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.server.security.RequestAuthentication;
@@ -92,18 +93,22 @@ public class ApprovalController {
     public ToolApprovalView approve(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
-        @PathVariable String approvalId
+        @PathVariable String approvalId,
+        @RequestBody(required = false) ApprovalDecisionReasonRequest request
     ) {
-        return decide(authorization, runId, approvalId, true);
+        return decide(authorization, runId, approvalId, true,
+            request == null ? null : request.reason());
     }
 
     @PostMapping("/runs/{runId}/approvals/{approvalId}/reject")
     public ToolApprovalView reject(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
-        @PathVariable String approvalId
+        @PathVariable String approvalId,
+        @RequestBody(required = false) ApprovalDecisionReasonRequest request
     ) {
-        return decide(authorization, runId, approvalId, false);
+        return decide(authorization, runId, approvalId, false,
+            request == null ? null : request.reason());
     }
 
     /**
@@ -141,7 +146,8 @@ public class ApprovalController {
             } else {
                 throw PlatformException.invalid("decision must be approve or reject");
             }
-            decisions.add(new ApprovalDecision(item.runId(), item.approvalId(), approve));
+            decisions.add(new ApprovalDecision(
+                item.runId(), item.approvalId(), approve, item.reason()));
         }
         List<ApprovalBatchResult> results = approvals.decideBatch(principal, decisions);
         return new ApprovalBatchResponse(results.stream()
@@ -159,11 +165,12 @@ public class ApprovalController {
         String authorization,
         String runId,
         String approvalId,
-        boolean approve
+        boolean approve,
+        String reason
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         ToolApproval approval = approvals.decide(
-            principal, runId, approvalId, approve);
+            principal, runId, approvalId, approve, reason);
         return view(approval);
     }
 

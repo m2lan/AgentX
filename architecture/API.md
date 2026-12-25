@@ -197,13 +197,14 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
     "decidedBy": null,
     "completedAt": null,
     "error": null,
+    "decisionReason": null,
     "approvalsReceived": 0,
     "requiredApprovals": 1
   }
 ]
 ```
 
-`approvalsReceived` 是 V10 投票表中该审批已记录的不同批准人数，`requiredApprovals` 是当前配置的批准门槛（默认 1）。`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
+`approvalsReceived` 是 V10 投票表中该审批已记录的不同批准人数，`requiredApprovals` 是当前配置的批准门槛（默认 1）。`decisionReason` 是最终审批决定的可选纯文本理由（v0.60，trim 后最多 500 字符；未提供/空白为 null）；多审批门槛下为最后一票的理由。`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
 
 ### GET /v1/approvals/pending
 
@@ -232,6 +233,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
     "decidedBy": null,
     "completedAt": null,
     "error": null,
+    "decisionReason": null,
     "approvalsReceived": 0,
     "requiredApprovals": 1
   }
@@ -242,7 +244,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### POST /v1/runs/{runId}/approvals/{approvalId}/reject
 
-无请求体，返回更新后的 `ToolApprovalView`。默认由 run owner 决定；同 tenant/workspace/agent 且带 `approver` 角色的主体也可决定。重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`，无权限主体也返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
+可选 JSON 请求体 `{"reason":"..."}`（v0.60；无 body 或 `{}` 兼容），返回更新后的 `ToolApprovalView`。理由去掉首尾空白，空/空白视为 null，最长 500 字符（超长 `400 invalid_request`，审批状态不变）；最终审批理由存 V12 `agentx_tool_approval.decision_reason`，多审批门槛下的每张批准票理由存 `agentx_tool_approval_vote.reason`。默认由 run owner 决定；同 tenant/workspace/agent 且带 `approver` 角色的主体也可决定。重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`，无权限主体也返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。理由不进入 SSE/公开事件，也不是条件批准。
 
 启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；审批人可用 `GET /v1/approvals/pending` 获取跨 run 待办队列。
 
@@ -262,12 +264,12 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 ```json
 {"decisions":[
-  {"runId":"run_...","approvalId":"apr_...","decision":"approve"},
-  {"runId":"run_...","approvalId":"apr_...","decision":"reject"}
+  {"runId":"run_...","approvalId":"apr_...","decision":"approve","reason":"looks good"},
+  {"runId":"run_...","approvalId":"apr_...","decision":"reject","reason":"missing approval"}
 ]}
 ```
 
-结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/多级批准；v0.29 的等待槽位释放由普通审批等待监听器完成，不是批量接口的新能力。见 [ADR 0028](0028-batch-approval-decisions.md)。
+结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；每项可选 `reason` 同单条规则（v0.60，全部项在决定前结构校验，超长会整体 400）；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/顺序多级批准；v0.29 的等待槽位释放由普通审批等待监听器完成，不是批量接口的新能力。见 [ADR 0028](0028-batch-approval-decisions.md)。
 
 ### GET /v1/audit/tool-calls
 

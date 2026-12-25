@@ -50,9 +50,10 @@ public final class JdbcSchemaMigrator {
         new Migration(8, "db/migration/V8__oauth_user_connections.sql"),
         new Migration(9, "db/migration/V9__audit_siem_delivery_cursor.sql"),
         new Migration(10, "db/migration/V10__approval_votes.sql"),
-        new Migration(11, "db/migration/V11__schema_migration_history.sql")
+        new Migration(11, "db/migration/V11__schema_migration_history.sql"),
+        new Migration(12, "db/migration/V12__approval_decisions_reason.sql")
     );
-public static final int CURRENT_VERSION = 11;
+public static final int CURRENT_VERSION = 12;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
