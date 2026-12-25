@@ -39,9 +39,10 @@ public final class JdbcSchemaMigrator {
         new Migration(4, "db/migration/V4__write_tool_approvals.sql"),
         new Migration(5, "db/migration/V5__run_role_snapshot.sql"),
         new Migration(6, "db/migration/V6__run_quota_windows.sql"),
-        new Migration(7, "db/migration/V7__cost_quota_windows.sql")
+        new Migration(7, "db/migration/V7__cost_quota_windows.sql"),
+        new Migration(8, "db/migration/V8__oauth_user_connections.sql")
     );
-    public static final int CURRENT_VERSION = 7;
+    public static final int CURRENT_VERSION = 8;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);

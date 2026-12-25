@@ -85,6 +85,8 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval"));
         assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
         assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
+        assertTrue(tableExists(env.jdbc(), "agentx_oauth_authorization_state"));
+        assertTrue(tableExists(env.jdbc(), "agentx_oauth_user_connection"));
     }
 
     @Test
@@ -98,6 +100,8 @@ class SchemaMigrationTest {
 
         assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
         assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
+        assertTrue(tableExists(env.jdbc(), "agentx_oauth_authorization_state"));
+        assertTrue(tableExists(env.jdbc(), "agentx_oauth_user_connection"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

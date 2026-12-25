@@ -336,6 +336,17 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 成功返回 `200 {"client":"crm","revoked":true}` 并清空内存缓存；当前没有缓存 token 时是幂等空操作（仍返回 200）。未知 client `404 not_found`；client 未配置 `revocation-uri` 返回 `400 invalid_request`；上游非 2xx 或网络失败返回固定 `500` 文案 `OAuth token revocation failed`，此时保留仍缓存的 token。没有自动撤销、本地撤销列表或按 embed 用户授权。配置与 token 缓存语义见 [ADR 0034](0034-oauth-client-credentials-connector-credentials.md)。
 
+### 按用户 OAuth 授权码连接（v0.38）
+
+当 `agentx.oauth.authorization-code.enabled=true` 时启用。所有端点都要求 embed bearer token，作用域只来自该 token 的 tenant/workspace/agent/externalUserId；不暴露连接 token。这是 host-mediated authorization-code + PKCE(S256) 流程（平台不托管回调页）：宿主在自己的 redirect 页收到 provider 的 `code`/`state` 后，用原用户 embed token 调用 `complete`。
+
+- `POST /v1/oauth/user-connections/{provider}/authorize`：无请求体。返回 `200 {"provider":"crm-user","authorizationUrl":"https://.../authorize?response_type=code&...&code_challenge=...&code_challenge_method=S256","state":"...","expiresAt":"..."}`。`state` 单次使用且 10 分钟过期；PKCE verifier 只在服务端保存。未知 provider 返回 `404 not_found`。
+- `POST /v1/oauth/user-connections/{provider}/complete`：请求体 `{"state":"...","code":"..."}`。必须由生成 state 的同一主体调用，state 的 provider/主体/redirect-uri 必须匹配且未过期；匹配后先消费 state，再向配置的固定 token-uri 交换 token。成功返回 `200 {"provider":"crm-user","connected":true,"expiresAt":"...","updatedAt":"..."}`；缺失/空白 state/code、state 不匹配/过期/重放、交换失败或上游响应缺字段返回安全 `400 invalid_request`（不会泄露上游 body；失败后需重新 authorize）。上游必须返回 `access_token`、`token_type=Bearer`、正整数 `expires_in` 和非空 `refresh_token`。
+- `GET /v1/oauth/user-connections`：返回当前主体连接状态数组 `[{"provider":"crm-user","connected":true,"expiresAt":"...","updatedAt":"..."}]`，不返回任何 token。
+- `POST /v1/oauth/user-connections/{provider}/revoke`：无请求体。用当前 refresh token 向固定 revocation-uri 发 Basic + `token_type_hint=refresh_token`；成功（2xx）删除本地记录并返回 `200 {"provider":"crm-user","connected":false,"expiresAt":null,"updatedAt":null}`；无连接时同样返回未连接且不联系上游；未知 provider 返回 `404 not_found`；上游失败返回固定 `500 internal_error` `OAuth token revocation failed` 且保留连接。
+
+access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -345,7 +356,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 | 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批、无 `approver` 角色访问审批队列、无 `auditor` 角色访问审计） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
 | 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
-| 429 | `too_many_requests` | 运行起始频率超限（`Run rate limit exceeded`）或当前主体 token 配额耗尽（`Run token quota exceeded`） |
+| 429 | `too_many_requests` | 运行起始频率超限（`Run rate limit exceeded`）、当前主体 token 配额耗尽（`Run token quota exceeded`）或估算成本配额耗尽（`Run cost quota exceeded`） |
 | 500 | `internal_error` | 未预期错误 |
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
@@ -355,7 +366,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
-- 真实 MCP 业务服务器验收、用户 OAuth 授权码/refresh-token 流程、Agent 配置、模型配置与评测 API。
+- 真实 MCP 业务服务器验收、真实业务系统/AgentScope 在线验收、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、策略引擎与差异化配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。
