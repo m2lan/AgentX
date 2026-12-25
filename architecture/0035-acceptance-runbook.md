@@ -9,7 +9,7 @@
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
 | 全量本地测试 | 通过 | `mvn test`：262 run / 258 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
-| PostgreSQL 16 实库验收 | 阻塞 | 本机 Docker 引擎不可用（`docker info` 连接 `dockerDesktopLinuxEngine` 失败）；未冒充通过 |
+| PostgreSQL 16 实库验收 | 阻塞 | 2026-12-25 再次启动 `com.docker.service` 并请求启动 Docker Desktop 后，`docker info` 仍报 `dockerDesktopLinuxEngine` 权限拒绝，`wsl --status` 报 `Wsl/E_ACCESSDENIED`；无本地 `postgres`/`psql`；未冒充通过 |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
 | 按用户 OAuth 授权码本地验收 | 通过 | v0.38 loopback OAuth provider：PKCE authorize、state 绑定/单次/过期、code 交换、加密存储、refresh、revoke 与按用户凭据；不是真实外部 OAuth 提供商 |
@@ -25,7 +25,7 @@ cd agentx-platform
 mvn -s target\local-build-settings.xml test
 ```
 
-也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收；本机当前没有 Docker 引擎，所以本次未执行。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
+也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收；本机当前没有可用的 Docker 引擎（已再次尝试启动服务/Desktop，仍被 WSL 访问拒绝），所以本次未执行。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
 
 ## 2. Echo HTTP smoke（已验证）
 
