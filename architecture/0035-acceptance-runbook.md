@@ -1,8 +1,8 @@
-# 验收运行手册与当前状态（v0.40）
+# 验收运行手册与当前状态（v0.41）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
-- 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收、按用户 OAuth 授权码本地流程与真实 AgentScope 在线模型 qwen-plus 验收已跑通；真实外部 MCP 服务器、真实业务系统与 PostgreSQL 实库验收仍未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实外部业务系统/真实互联网 OAuth 提供商。
+- 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收、按用户 OAuth 授权码本地流程、真实 AgentScope 在线模型 qwen-plus 验收，以及真实模型经 AgentScope 调用官方 SDK 本地 MCP 只读工具的工具链已跑通；真实外部 MCP 服务器、真实业务系统与 PostgreSQL 实库验收仍未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实外部业务系统/真实互联网 OAuth 提供商。
 
 ## 当前状态
 
@@ -14,6 +14,7 @@
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
 | 按用户 OAuth 授权码本地验收 | 通过 | v0.38 loopback OAuth provider：PKCE authorize、state 绑定/单次/过期、code 交换、加密存储、refresh、revoke 与按用户凭据；不是真实外部 OAuth 提供商 |
 | 真实 AgentScope 在线模型 | 通过（2026-12-25） | 用户配置的 `DASHSCOPE_API_KEY`（仅走环境变量，未写仓库/日志）；`AGENTX_RUNTIME=agentscope`、`qwen-plus` 真实 HTTP smoke：`run_6ffbe9b79bc2435eb934d110391a236c` succeeded，reply `agentx-ok`，`message.delta=2`、`model.usage=1`、`run.completed=1`；未调用工具 |
+| 真实模型 + 官方 MCP SDK 本地只读工具链 | 通过（2026-12-25） | `qwen-plus` + `sdk_echo`（`acceptance/mcp-sdk` 官方 SDK 回环服务器，read-only）：`run_b2552455611f48a8810b969d45a2845b` succeeded，reply `agentx-tool`，`message.delta=2`、`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`；不是外部 MCP 服务器验收 |
 | 真实 MCP 服务器 | 阻塞 | 没有可用的 Streamable HTTP MCP 外部端点/凭据；平台回环 fake 与官方 SDK 本地对端已覆盖协议路径 |
 | 真实业务系统（HTTP/OpenAPI 连接器） | 阻塞 | 没有可用的业务系统 base URL、凭据和资源权限；仅回环 HTTP 测试服务器已覆盖 |
 
@@ -34,7 +35,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.40.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.41.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -68,6 +69,12 @@ $env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
 已实测结果（2026-12-25，Asia/Shanghai）：模型 `qwen-plus`；`started run=run_6ffbe9b79bc2435eb934d110391a236c status=queued`；`terminal status=succeeded completedAt=12/25/2026 06:01:40`；`events: message.delta=2, model.usage=1, run.completed=1, run.queued=1, run.started=1`；`tool lifecycle events=0`；`reply: agentx-ok`；`ACCEPTANCE SMOKE PASSED`。本地运行日志为 `target/agentscope-live-smoke.log`（未提交）；本次未使用工具调用，因此不能替代真实 MCP/业务系统工具验收。`DASHSCOPE_API_KEY` 只从用户环境变量加载到服务进程，未写入仓库、命令行参数或输出。
 
 若模型调用工具：在请求配置中启用一个只读工具，提示模型调用它，并在脚本加 `-RequireToolEvents`；出现 `tool.call.started` / `completed`（或 `failed`）才表示工具链路真的经过模型。写工具还必须等待审批，`acceptance-smoke.ps1` 不自动批准。
+
+### 3.1 真实模型 + 官方 MCP SDK 本地只读工具实测（2026-12-25）
+
+已实测一次真实模型工具链：先启动 `acceptance/mcp-sdk/server.mjs`（官方 TypeScript SDK 的 loopback Streamable HTTP 对端，工具 `sdk_echo`），服务启动参数显式启用 `agentx.connectors.mcp`（`servers[0].name=sdk`、`url=http://127.0.0.1:<port>/mcp`、`allowed-tools=sdk_echo`、`read-only-tools=sdk_echo`、`allowed-tenants=acceptance-tenant`），系统提示要求模型调用 `sdk_echo("agentx-tool")`，并给 `acceptance-smoke.ps1` 传 `-RequireToolEvents`。结果：模型 `qwen-plus`，`started run=run_b2552455611f48a8810b969d45a2845b status=queued`，`terminal status=succeeded completedAt=12/25/2026 06:05:27`，`events: message.delta=2, model.usage=2, run.completed=1, run.queued=1, run.started=1, tool.call.completed=1, tool.call.started=1`，`tool lifecycle events=2`，`reply: agentx-tool`，`ACCEPTANCE SMOKE PASSED`。本地日志为 `target/agentscope-mcp-smoke.log`（未提交）。
+
+这证明**真实模型→AgentScope→受控 McpConnector→官方 SDK 独立对端**的只读工具链路实际发生；该对端是 loopback 本地服务器，不等于真实外部 MCP 服务器。未验收 MCP 写工具审批或真实业务 HTTP 系统；这些仍需外部端点与凭据。`DASHSCOPE_API_KEY` 未进入仓库、命令行参数或输出。
 
 ## 4. 真实 MCP 服务器验收（当前阻塞）
 
