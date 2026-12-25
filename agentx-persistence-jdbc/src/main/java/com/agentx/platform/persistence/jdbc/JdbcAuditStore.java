@@ -4,6 +4,7 @@ import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditCursor;
 import com.agentx.platform.core.audit.ToolCallAuditFilter;
+import com.agentx.platform.core.audit.ToolCallAuditForwardStore;
 import com.agentx.platform.core.audit.ToolCallAuditSummary;
 import com.agentx.platform.core.audit.ToolCallAuditSummaryAccumulator;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +22,7 @@ import java.util.Map;
  * durable run events joined to their run owner/scope and never exposes event
  * error text, tool arguments or tool results.
  */
-public final class JdbcAuditStore implements AuditStore {
+public final class JdbcAuditStore implements AuditStore, ToolCallAuditForwardStore {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -82,6 +83,37 @@ public final class JdbcAuditStore implements AuditStore {
             },
             arguments.toArray()
         );
+    }
+
+    @Override
+    public List<ToolCallAudit> findToolCallsAscending(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        ToolCallAuditCursor after,
+        int limit
+    ) {
+        StringBuilder sql = selectEvents(
+            "e.run_id, e.sequence, e.type, e.occurred_at, e.data_json, r.external_user_id");
+        List<Object> arguments = scopeArguments(tenantId, workspaceId, agentId);
+        if (after != null) {
+            sql.append(
+                """
+                     AND (e.occurred_at > ?
+                          OR (e.occurred_at = ? AND e.sequence > ?)
+                          OR (e.occurred_at = ? AND e.sequence = ? AND e.run_id > ?))
+                """);
+            long occurredAtMillis = after.occurredAt().toEpochMilli();
+            arguments.add(occurredAtMillis);
+            arguments.add(occurredAtMillis);
+            arguments.add(after.sequence());
+            arguments.add(occurredAtMillis);
+            arguments.add(after.sequence());
+            arguments.add(after.runId());
+        }
+        sql.append(" ORDER BY e.occurred_at ASC, e.sequence ASC, e.run_id ASC LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), this::map, arguments.toArray());
     }
 
     @Override

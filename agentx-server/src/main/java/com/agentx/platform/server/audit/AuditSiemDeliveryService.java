@@ -3,6 +3,7 @@ package com.agentx.platform.server.audit;
 import com.agentx.platform.core.audit.ToolCallAuditPage;
 import com.agentx.platform.core.audit.ToolCallAuditQuery;
 import com.agentx.platform.core.audit.ToolCallAuditService;
+import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.web.AuditExportWriter;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -53,10 +55,23 @@ public final class AuditSiemDeliveryService {
 
     public DeliveryResult deliver(Principal actor, ToolCallAuditQuery query) {
         ToolCallAuditPage page = audit.export(actor, query, settings.maxRows());
-        if (page.items().isEmpty()) {
-            return new DeliveryResult(0, page.nextCursor());
+        int rows = deliverPage(page.items());
+        return new DeliveryResult(rows, page.nextCursor());
+    }
+
+    /**
+     * Delivers an already-read bounded page. This is used by the internal
+     * forward scheduler so the same JSONL/HTTP failure semantics apply to
+     * both manual and automatic delivery. Empty pages never contact the sink.
+     *
+     * @return the number of delivered rows
+     */
+    public int deliverPage(List<ToolCallAudit> items) {
+        Objects.requireNonNull(items, "items");
+        if (items.isEmpty()) {
+            return 0;
         }
-        byte[] payload = AuditExportWriter.jsonl(page.items(), json);
+        byte[] payload = AuditExportWriter.jsonl(items, json);
         HttpRequest.Builder request = HttpRequest.newBuilder(settings.url())
             .timeout(settings.requestTimeout())
             .header("Content-Type", "application/x-ndjson")
@@ -79,7 +94,7 @@ public final class AuditSiemDeliveryService {
             log.warn("Audit SIEM delivery failed ({})", failure.getClass().getSimpleName());
             throw PlatformException.internal("Audit SIEM delivery failed", null);
         }
-        return new DeliveryResult(page.items().size(), page.nextCursor());
+        return items.size();
     }
 
     public record DeliveryResult(int rows, String nextCursor) {

@@ -1,14 +1,17 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.server.audit.AuditSiemSettings;
+import com.agentx.platform.server.audit.AuditSiemScheduleSettings;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 import java.util.Map;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +62,31 @@ class AuditSiemPropertiesTest {
         AuditSiemProperties tooManyRows = properties();
         tooManyRows.setMaxRows(0);
         assertThrows(IllegalArgumentException.class, tooManyRows::toSettings);
+    }
+
+    @Test
+    void scheduleRequiresAuditorScopeAndComputesALeaseBeyondRequestTimeout() {
+        AuditSiemProperties properties = properties();
+        assertNull(properties.toScheduleSettings(Duration.ofSeconds(5)));
+        properties.getSchedule().setEnabled(true);
+        assertThrows(IllegalArgumentException.class,
+            () -> properties.toScheduleSettings(Duration.ofSeconds(5)));
+
+        properties.getSchedule().setTenantId("tenant-a");
+        properties.getSchedule().setWorkspaceId("workspace-1");
+        properties.getSchedule().setAgentId("agent-1");
+        properties.getSchedule().setIntervalMs(1000);
+        AuditSiemScheduleSettings settings =
+            properties.toScheduleSettings(Duration.ofSeconds(5));
+        assertEquals("tenant-a", settings.tenantId());
+        assertEquals("workspace-1", settings.workspaceId());
+        assertEquals("agent-1", settings.agentId());
+        assertEquals(Duration.ofSeconds(1), settings.interval());
+        assertEquals(Duration.ofSeconds(10), settings.lease());
+
+        properties.getSchedule().setIntervalMs(999);
+        assertThrows(IllegalArgumentException.class,
+            () -> properties.toScheduleSettings(Duration.ofSeconds(5)));
     }
 
     private static AuditSiemProperties properties() {

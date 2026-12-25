@@ -27,6 +27,12 @@ agentx:
       bearer-token: ${AGENTX_AUDIT_SIEM_BEARER_TOKEN:}
       request-timeout-ms: ${AGENTX_AUDIT_SIEM_REQUEST_TIMEOUT_MS:5000}
       max-rows: ${AGENTX_AUDIT_SIEM_MAX_ROWS:1000}
+      schedule:
+        enabled: ${AGENTX_AUDIT_SIEM_SCHEDULE_ENABLED:false}
+        tenant-id: ${AGENTX_AUDIT_SIEM_SCHEDULE_TENANT_ID:}
+        workspace-id: ${AGENTX_AUDIT_SIEM_SCHEDULE_WORKSPACE_ID:}
+        agent-id: ${AGENTX_AUDIT_SIEM_SCHEDULE_AGENT_ID:}
+        interval-ms: ${AGENTX_AUDIT_SIEM_SCHEDULE_INTERVAL_MS:60000}
   approval:
     ttl-ms: ${AGENTX_APPROVAL_TTL_MS:120000}
     poll-interval-ms: ${AGENTX_APPROVAL_POLL_INTERVAL_MS:100}

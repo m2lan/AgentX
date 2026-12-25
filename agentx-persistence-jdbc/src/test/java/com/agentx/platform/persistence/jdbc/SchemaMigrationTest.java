@@ -87,6 +87,7 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
         assertTrue(tableExists(env.jdbc(), "agentx_oauth_authorization_state"));
         assertTrue(tableExists(env.jdbc(), "agentx_oauth_user_connection"));
+        assertTrue(tableExists(env.jdbc(), "agentx_audit_siem_cursor"));
     }
 
     @Test
@@ -102,6 +103,21 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
         assertTrue(tableExists(env.jdbc(), "agentx_oauth_authorization_state"));
         assertTrue(tableExists(env.jdbc(), "agentx_oauth_user_connection"));
+        assertTrue(tableExists(env.jdbc(), "agentx_audit_siem_cursor"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV08DatabaseByAddingSiemDeliveryCursor() {
+        Env env = env("v08-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_audit_siem_cursor");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 8 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_audit_siem_cursor"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

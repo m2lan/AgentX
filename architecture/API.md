@@ -317,7 +317,9 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 仅当 `agentx.audit.siem.enabled=true` 且配置了 `agentx.audit.siem.url` 时存在。需要 embed bearer token 且带 `auditor` 角色；token 作用域、过滤参数（`runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to`/`cursor`）与导出接口完全相同，不能通过请求指定 webhook URL、header 或超出 token 作用域。平台按 `agentx.audit.siem.max-rows`（1–5000）读取一页，向管理员配置的固定 URL POST `application/x-ndjson` 的 7 字段审计元数据；配置 `bearer-token` 时带 `Authorization: Bearer`。不跟随重定向，使用 `request-timeout-ms`。
 
-成功返回 `200 {"delivered":true,"rows":N}`；还有更多数据时响应头仍有 `X-AgentX-Audit-Next-Cursor`。空页不发起 webhook 请求并返回 `rows:0`。webhook 非 2xx、超时或网络失败返回固定 `500` 文案 `Audit SIEM delivery failed`，不回显上游 body；没有自动重试或去重，调用方用同一 cursor 重试时可能重复投递。未启用时该路由不存在；没有后台调度、持久投递游标或重放队列。
+成功返回 `200 {"delivered":true,"rows":N}`；还有更多数据时响应头仍有 `X-AgentX-Audit-Next-Cursor`。空页不发起 webhook 请求并返回 `rows:0`。webhook 非 2xx、超时或网络失败返回固定 `500` 文案 `Audit SIEM delivery failed`，不回显上游 body；手动接口没有自动重试或去重，调用方用同一 cursor 重试时可能重复投递。未启用时该路由不存在。
+
+**自动调度（v0.53，无 HTTP 路由）**：当同时配置 `agentx.audit.siem.enabled=true` 与 `agentx.audit.siem.schedule.enabled=true` 时，内部调度器使用配置的 `tenant-id`/`workspace-id`/`agent-id`（启用时必填，1..128 字符）作为只读 `auditor` 服务主体；`interval-ms` 默认 60000，允许 1000..86400000；`agentx.audit.siem.max-rows` 限制每 tick 行数。它按 `(occurredAt ASC, sequence ASC, runId ASC)` 读取该作用域的工具调用元数据，成功向同一固定 webhook 投递后，把最后一行位置（与导出/审计 cursor 同格式的不可伪造 keyset 位置）保存到 V9 表 `agentx_audit_siem_cursor`，供下一 tick 继续。一次 tick 使用条件 UPDATE 的租约（`max(2×interval, request-timeout-ms+5000)`），跨实例至多一个执行者；webhook 失败保留旧游标，下一次 tick 自动重试。崩溃/超时在 HTTP 成功与游标提交之间可能重复投递（至少一次，非 exactly-once）；没有死信队列、手动回退、按时间范围过滤、重放 API 或 Prometheus 指标；手动 `POST .../deliver` 不推进也不读取该调度游标。调度启用配置缺失/非法时启动失败。
 
 ### GET /v1/audit/tool-calls/summary（v0.28）
 
@@ -411,7 +413,7 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
 
-当前审计查询提供 v0.28 的时间窗有界聚合（只返回按事件类型与工具名分组的计数），仍没有保留期配置、后台导出任务、文件存储、SIEM 推送、时间分桶或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
+当前审计查询提供 v0.28 的时间窗有界聚合（只返回按事件类型与工具名分组的计数）与 v0.45/v0.53 的 SIEM webhook 手动/可选内部调度投递；仍没有保留期配置、文件导出任务、时间分桶或客户端自选排序。`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止；调度查询不按工具名过滤。v0.53 的 V9 迁移只为 `agentx_audit_siem_cursor` 增加行，不改变既有审计查询语义。
 
 ## 下一步协议扩展
 

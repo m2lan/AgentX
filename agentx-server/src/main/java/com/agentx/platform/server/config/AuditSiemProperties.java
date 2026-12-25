@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.server.audit.AuditSiemSettings;
+import com.agentx.platform.server.audit.AuditSiemScheduleSettings;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.net.URI;
@@ -18,6 +19,7 @@ public class AuditSiemProperties {
     private String bearerToken;
     private long requestTimeoutMs = 5_000;
     private int maxRows = 1_000;
+    private Schedule schedule = new Schedule();
 
     public boolean isEnabled() {
         return enabled;
@@ -59,6 +61,14 @@ public class AuditSiemProperties {
         this.maxRows = maxRows;
     }
 
+    public Schedule getSchedule() {
+        return schedule;
+    }
+
+    public void setSchedule(Schedule schedule) {
+        this.schedule = schedule == null ? new Schedule() : schedule;
+    }
+
     public AuditSiemSettings toSettings() {
         if (url == null || url.isBlank()) {
             throw new IllegalArgumentException(
@@ -77,5 +87,75 @@ public class AuditSiemProperties {
             Duration.ofMillis(requestTimeoutMs),
             maxRows
         );
+    }
+
+    /**
+     * Returns null when the optional internal scheduler is disabled. The
+     * maximum retained lease must exceed both the poll interval and the HTTP
+     * request timeout so a slow delivery cannot be picked up by a second
+     * instance while it is still running.
+     */
+    public AuditSiemScheduleSettings toScheduleSettings(Duration requestTimeout) {
+        if (!schedule.isEnabled()) {
+            return null;
+        }
+        long intervalMs = schedule.getIntervalMs();
+        long leaseMs = Math.max(intervalMs * 2, requestTimeout.toMillis() + 5_000);
+        return new AuditSiemScheduleSettings(
+            schedule.getTenantId(),
+            schedule.getWorkspaceId(),
+            schedule.getAgentId(),
+            Duration.ofMillis(intervalMs),
+            Duration.ofMillis(leaseMs)
+        );
+    }
+
+    public static class Schedule {
+
+        private boolean enabled;
+        private String tenantId;
+        private String workspaceId;
+        private String agentId;
+        private long intervalMs = 60_000;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getTenantId() {
+            return tenantId;
+        }
+
+        public void setTenantId(String tenantId) {
+            this.tenantId = tenantId;
+        }
+
+        public String getWorkspaceId() {
+            return workspaceId;
+        }
+
+        public void setWorkspaceId(String workspaceId) {
+            this.workspaceId = workspaceId;
+        }
+
+        public String getAgentId() {
+            return agentId;
+        }
+
+        public void setAgentId(String agentId) {
+            this.agentId = agentId;
+        }
+
+        public long getIntervalMs() {
+            return intervalMs;
+        }
+
+        public void setIntervalMs(long intervalMs) {
+            this.intervalMs = intervalMs;
+        }
     }
 }

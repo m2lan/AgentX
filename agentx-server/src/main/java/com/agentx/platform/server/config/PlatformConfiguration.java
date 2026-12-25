@@ -9,6 +9,9 @@ import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
+import com.agentx.platform.core.audit.AuditSiemCursorStore;
+import com.agentx.platform.core.audit.ToolCallAuditForwardService;
+import com.agentx.platform.core.audit.ToolCallAuditForwardStore;
 import com.agentx.platform.core.metrics.RuntimeMetricsStore;
 import com.agentx.platform.core.quota.QuotaStore;
 import com.agentx.platform.core.quota.RunLimitPolicy;
@@ -22,6 +25,7 @@ import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
 import com.agentx.platform.persistence.jdbc.JdbcRuntimeMetricsStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
+import com.agentx.platform.persistence.jdbc.JdbcAuditSiemCursorStore;
 import com.agentx.platform.persistence.jdbc.JdbcQuotaStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
@@ -102,13 +106,24 @@ public class PlatformConfiguration {
 
     @Bean
     @DependsOn("schemaMigrator")
-    AuditStore auditStore(JdbcTemplate jdbc, ObjectMapper json) {
+    JdbcAuditStore auditStore(JdbcTemplate jdbc, ObjectMapper json) {
         return new JdbcAuditStore(jdbc, json);
     }
 
     @Bean
     ToolCallAuditService toolCallAuditService(AuditStore audit) {
         return new ToolCallAuditService(audit);
+    }
+
+    @Bean
+    ToolCallAuditForwardService toolCallAuditForwardService(ToolCallAuditForwardStore forward) {
+        return new ToolCallAuditForwardService(forward);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    AuditSiemCursorStore auditSiemCursorStore(JdbcTemplate jdbc) {
+        return new JdbcAuditSiemCursorStore(jdbc);
     }
 
     @Bean
