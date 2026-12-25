@@ -46,7 +46,11 @@ final class ApiViews {
         );
     }
 
-    static ToolApprovalView approval(ToolApproval approval) {
+    static ToolApprovalView approval(
+        ToolApproval approval,
+        int approvalsReceived,
+        int requiredApprovals
+    ) {
         return new ToolApprovalView(
             approval.approvalId(),
             approval.runId(),
@@ -58,7 +62,9 @@ final class ApiViews {
             approval.decidedAt(),
             approval.decidedBy(),
             approval.completedAt(),
-            approval.error()
+            approval.error(),
+            approvalsReceived,
+            requiredApprovals
         );
     }
 

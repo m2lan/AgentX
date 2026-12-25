@@ -17,6 +17,8 @@ public record ToolApprovalView(
     Instant decidedAt,
     String decidedBy,
     Instant completedAt,
-    String error
+    String error,
+    int approvalsReceived,
+    int requiredApprovals
 ) {
 }

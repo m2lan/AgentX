@@ -194,12 +194,14 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
     "decidedAt": null,
     "decidedBy": null,
     "completedAt": null,
-    "error": null
+    "error": null,
+    "approvalsReceived": 0,
+    "requiredApprovals": 1
   }
 ]
 ```
 
-`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
+`approvalsReceived` 是 V10 投票表中该审批已记录的不同批准人数，`requiredApprovals` 是当前配置的批准门槛（默认 1）。`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
 
 ### GET /v1/approvals/pending
 
@@ -227,7 +229,9 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
     "decidedAt": null,
     "decidedBy": null,
     "completedAt": null,
-    "error": null
+    "error": null,
+    "approvalsReceived": 0,
+    "requiredApprovals": 1
   }
 ]
 ```
@@ -239,6 +243,8 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 无请求体，返回更新后的 `ToolApprovalView`。默认由 run owner 决定；同 tenant/workspace/agent 且带 `approver` 角色的主体也可决定。重复相同决定返回当前已批准/拒绝的记录（幂等），相反决定、审批已终结、审批已不再 pending 或 run 不处于 `running` 时返回 `409`，未知 approvalId 或 run 不匹配返回 `404`，无权限主体也返回 `404`。批准后 worker 才会调用写工具；拒绝/过期/取消不会执行写工具，模型会收到安全失败结果。
 
 启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；审批人可用 `GET /v1/approvals/pending` 获取跨 run 待办队列。
+
+**多人审批门槛（v0.55）**：`agentx.approval.required-approvals` 默认 `1`、允许 `1..10`。大于 1 时，每个有资格且满足四眼规则的审批人调用 approve 会向 V10 `agentx_tool_approval_vote` 记录一票（主键 `(approval_id, approver_external_user_id)`，同一 externalUserId 重复调用幂等、不增加计数）；未达到门槛时返回的 `ToolApprovalView` 仍为 `status=pending`、`decidedAt=null`，不写 `approval.decided`。当不同批准票数达到门槛，才原子转为 `approved`、把最后一票的 externalUserId 写为 `decidedBy` 并写一次 `approval.decided`。任何有资格审批人调用 reject 仍立即转 `rejected`（已记录的批准票保留）。配置每次启动读取，改动会作用于已有 pending 审批；服务端使用不支持的审批存储时拒绝 `required-approvals>1`。这不是顺序多级链、条件批准或可撤销投票。
 
 审批等待仍是阻塞轮询，但 v0.29 起等待中的 run 会释放 worker 并发执行 permit，等待结束后重新取得 permit 才继续；run 仍为 `running` 并继续续租。`agentx.worker.max-active-runs`（默认 0=2×`agentx.worker.concurrency`，显式值必须不小于 concurrency）同时约束执行中与等待中的 run 数。默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。详见 [ADR 0031](0031-approval-wait-worker-slot-release.md)。
 
@@ -437,7 +443,7 @@ label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。�
 
 ## 下一步协议扩展
 
-- 双人/多级审批、审批条件和写操作补偿。
+- 顺序多级审批、审批条件和写操作补偿。
 - 真实 MCP 业务服务器验收、真实业务系统/AgentScope 在线验收、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、策略引擎与差异化配额、审计投递。
 

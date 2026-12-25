@@ -58,6 +58,40 @@ public interface ToolApprovalStore {
         Instant decidedAt
     );
 
+    /**
+     * Whether this store can durably count distinct approval votes before
+     * transitioning PENDING to APPROVED. Legacy/in-memory stores may keep the
+     * default false and use the single-decision path only.
+     */
+    default boolean supportsApprovalQuorum() {
+        return false;
+    }
+
+    /**
+     * Records one distinct approver vote and atomically transitions PENDING to
+     * APPROVED only when the vote count reaches {@code requiredApprovals}.
+     * Duplicate votes from the same external user are idempotent and no-op.
+     * A final transition must append the existing approval.decided event in
+     * the same transaction. {@code runActive} is false when the parent run was
+     * not RUNNING with a live lease at decision time.
+     */
+    default QuorumApproval approveWithQuorum(
+        String approvalId,
+        String approverExternalUserId,
+        int requiredApprovals,
+        Instant decidedAt
+    ) {
+        throw new UnsupportedOperationException(
+            "This approval store does not support approval quorum");
+    }
+
+    /**
+     * Number of distinct recorded approval votes for an approval.
+     */
+    default int approvalCount(String approvalId) {
+        return 0;
+    }
+
     ToolApproval expire(String approvalId, Instant expiredAt);
 
     ToolApproval cancel(String approvalId, Instant cancelledAt);
@@ -73,5 +107,12 @@ public interface ToolApprovalStore {
      */
     default int redactTerminalArgumentsBefore(Instant cutoff) {
         return 0;
+    }
+
+    record QuorumApproval(
+        ToolApproval approval,
+        int approvalsReceived,
+        boolean runActive
+    ) {
     }
 }

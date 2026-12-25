@@ -58,7 +58,7 @@ public class ApprovalController {
         @PathVariable String runId
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.list(principal, runId).stream().map(ApiViews::approval).toList();
+        return approvals.list(principal, runId).stream().map(this::view).toList();
     }
 
     /**
@@ -84,7 +84,7 @@ public class ApprovalController {
         }
         return response.body(page.items()
             .stream()
-            .map(ApiViews::approval)
+            .map(this::view)
             .toList());
     }
 
@@ -148,7 +148,7 @@ public class ApprovalController {
             .map(result -> new ApprovalBatchResultView(
                 result.index(),
                 result.ok(),
-                result.approval() == null ? null : ApiViews.approval(result.approval()),
+                result.approval() == null ? null : view(result.approval()),
                 result.errorCode() == null
                     ? null
                     : new ErrorView(result.errorCode(), result.errorMessage())))
@@ -164,6 +164,13 @@ public class ApprovalController {
         Principal principal = authentication.requirePrincipal(authorization);
         ToolApproval approval = approvals.decide(
             principal, runId, approvalId, approve);
-        return ApiViews.approval(approval);
+        return view(approval);
+    }
+
+    private ToolApprovalView view(ToolApproval approval) {
+        return ApiViews.approval(
+            approval,
+            approvals.approvalCount(approval.approvalId()),
+            approvals.requiredApprovals());
     }
 }

@@ -49,6 +49,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
     private final Duration pollInterval;
     private final ApprovalAccessPolicy accessPolicy;
     private final ToolApprovalWaitListener waitListener;
+    private final int requiredApprovals;
 
     public ToolApprovalService(
         RunStore runs,
@@ -81,6 +82,19 @@ public final class ToolApprovalService implements ToolApprovalGate {
         ApprovalAccessPolicy accessPolicy,
         ToolApprovalWaitListener waitListener
     ) {
+        this(runs, approvals, clock, ttl, pollInterval, accessPolicy, waitListener, 1);
+    }
+
+    public ToolApprovalService(
+        RunStore runs,
+        ToolApprovalStore approvals,
+        Clock clock,
+        Duration ttl,
+        Duration pollInterval,
+        ApprovalAccessPolicy accessPolicy,
+        ToolApprovalWaitListener waitListener,
+        int requiredApprovals
+    ) {
         this.runs = Objects.requireNonNull(runs, "runs");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -94,6 +108,22 @@ public final class ToolApprovalService implements ToolApprovalGate {
         this.pollInterval = pollInterval;
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy");
         this.waitListener = Objects.requireNonNull(waitListener, "waitListener");
+        if (requiredApprovals < 1 || requiredApprovals > 10) {
+            throw new IllegalArgumentException("requiredApprovals must be between 1 and 10");
+        }
+        if (requiredApprovals > 1 && !approvals.supportsApprovalQuorum()) {
+            throw new IllegalArgumentException(
+                "Approval store does not support requiredApprovals greater than 1");
+        }
+        this.requiredApprovals = requiredApprovals;
+    }
+
+    public int requiredApprovals() {
+        return requiredApprovals;
+    }
+
+    public int approvalCount(String approvalId) {
+        return approvals.approvalCount(approvalId);
     }
 
     @Override
@@ -376,6 +406,20 @@ public final class ToolApprovalService implements ToolApprovalGate {
         if (run.status() != RunStatus.RUNNING) {
             approvals.cancel(approvalId, now);
             throw conflict("Run is no longer running; approval cannot be decided");
+        }
+        if (approve && approvals.supportsApprovalQuorum()) {
+            ToolApprovalStore.QuorumApproval result =
+                approvals.approveWithQuorum(approvalId, decidedBy, requiredApprovals, now);
+            ToolApproval updated = result.approval();
+            if (!result.runActive()) {
+                approvals.cancel(approvalId, now);
+                throw conflict("Run is no longer running; approval cannot be decided");
+            }
+            if (updated.status() == ToolApprovalStatus.APPROVED
+                || updated.status() == ToolApprovalStatus.PENDING) {
+                return updated;
+            }
+            throw conflict("Approval is already " + updated.status().name().toLowerCase());
         }
         ToolApprovalStatus target = approve
             ? ToolApprovalStatus.APPROVED

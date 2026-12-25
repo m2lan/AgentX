@@ -1,8 +1,10 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.approval.ToolApprovalWaitListener;
 import com.agentx.platform.core.approval.PendingApprovalCursor;
 import com.agentx.platform.core.approval.PendingApprovalPage;
 import com.agentx.platform.core.approval.PendingApprovalQuery;
@@ -99,6 +101,38 @@ class ToolApprovalServiceTest {
         ToolApproval completed = service.list(created.run().runId()).get(0);
         assertEquals(ToolApprovalStatus.EXECUTED, completed.status());
         assertNotNull(completed.completedAt());
+    }
+
+    @Test
+    void quorumNeedsDistinctApproversAndLeavesTheRunWaitingUntilThreshold() throws Exception {
+        CreatedRun created = runningRun();
+        ToolApprovalService quorum = new ToolApprovalService(
+            runs, approvals, Clock.systemUTC(), Duration.ofSeconds(5), Duration.ofMillis(20),
+            new ApprovalAccessPolicy(false), ToolApprovalWaitListener.none(), 2);
+        Future<ToolApproval> waiting = executor.submit(
+            () -> quorum.requestApproval(created.invocation()));
+        ToolApproval pending = awaitPending(created.run().runId());
+        assertEquals(0, quorum.approvalCount(pending.approvalId()));
+        assertEquals(2, quorum.requiredApprovals());
+
+        ToolApproval first = quorum.decide(
+            created.run().runId(), pending.approvalId(), true, "alice");
+        assertEquals(ToolApprovalStatus.PENDING, first.status());
+        assertEquals(1, quorum.approvalCount(pending.approvalId()));
+        assertNull(first.decidedAt());
+
+        ToolApproval duplicate = quorum.decide(
+            created.run().runId(), pending.approvalId(), true, "alice");
+        assertEquals(ToolApprovalStatus.PENDING, duplicate.status());
+        assertEquals(1, quorum.approvalCount(pending.approvalId()));
+
+        ToolApproval approved = quorum.decide(
+            created.run().runId(), pending.approvalId(), true, "bob");
+        assertEquals(ToolApprovalStatus.APPROVED, approved.status());
+        assertEquals("bob", approved.decidedBy());
+        assertEquals(2, quorum.approvalCount(pending.approvalId()));
+        ToolApproval resumed = waiting.get(2, TimeUnit.SECONDS);
+        assertEquals(ToolApprovalStatus.APPROVED, resumed.status());
     }
 
     @Test

@@ -194,6 +194,85 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
     }
 
     @Override
+    public boolean supportsApprovalQuorum() {
+        return true;
+    }
+
+    @Override
+    public int approvalCount(String approvalId) {
+        Integer count = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_tool_approval_vote WHERE approval_id = ?",
+            Integer.class, approvalId);
+        return count == null ? 0 : count;
+    }
+
+    @Override
+    public QuorumApproval approveWithQuorum(
+        String approvalId,
+        String approverExternalUserId,
+        int requiredApprovals,
+        Instant decidedAt
+    ) {
+        if (requiredApprovals < 1 || requiredApprovals > 10) {
+            throw new IllegalArgumentException("requiredApprovals must be between 1 and 10");
+        }
+        if (approverExternalUserId == null || approverExternalUserId.isBlank()
+            || approverExternalUserId.length() > 128) {
+            throw new IllegalArgumentException("approverExternalUserId is invalid");
+        }
+        Objects.requireNonNull(decidedAt, "decidedAt");
+        return transactions.execute(status -> {
+            String runId = lockRunOfApproval(approvalId);
+            ToolApproval current = require(approvalId);
+            int count = approvalCount(approvalId);
+            if (current.status() != ToolApprovalStatus.PENDING) {
+                return new QuorumApproval(current, count, true);
+            }
+            Integer active = jdbc.queryForObject(
+                """
+                    SELECT COUNT(*) FROM agentx_run
+                    WHERE run_id = ? AND status = ? AND lease_expires_at > ?
+                    """,
+                Integer.class, runId, RunStatus.RUNNING.name(),
+                JdbcValues.timestamp(decidedAt));
+            if (active == null || active == 0) {
+                return new QuorumApproval(current, count, false);
+            }
+            jdbc.update(
+                """
+                    INSERT INTO agentx_tool_approval_vote
+                        (approval_id, approver_external_user_id, decided_at)
+                    SELECT ?, ?, ?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM agentx_tool_approval_vote
+                        WHERE approval_id = ? AND approver_external_user_id = ?
+                    )
+                    """,
+                approvalId, approverExternalUserId, JdbcValues.timestamp(decidedAt),
+                approvalId, approverExternalUserId);
+            count = approvalCount(approvalId);
+            if (count >= requiredApprovals) {
+                int updated = jdbc.update(
+                    """
+                        UPDATE agentx_tool_approval
+                        SET status = ?, decided_at = ?, decided_by = ?
+                        WHERE approval_id = ? AND status = ?
+                        """,
+                    ToolApprovalStatus.APPROVED.name(), JdbcValues.timestamp(decidedAt),
+                    approverExternalUserId, approvalId, ToolApprovalStatus.PENDING.name());
+                if (updated == 1) {
+                    ToolApproval row = require(approvalId);
+                    JdbcRunEvents.appendApproval(
+                        jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                        row.approvalId(), row.toolCallId(), row.toolName(),
+                        "approved", decidedAt);
+                }
+            }
+            return new QuorumApproval(require(approvalId), count, true);
+        });
+    }
+
+    @Override
     public ToolApproval expire(String approvalId, Instant expiredAt) {
         return transitionPending(approvalId, ToolApprovalStatus.EXPIRED, expiredAt);
     }

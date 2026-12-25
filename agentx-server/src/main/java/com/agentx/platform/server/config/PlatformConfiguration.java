@@ -217,7 +217,8 @@ public class PlatformConfiguration {
         WorkerSlots workerSlots,
         Clock clock,
         @Value("${agentx.approval.ttl-ms:120000}") long ttlMs,
-        @Value("${agentx.approval.poll-interval-ms:100}") long pollIntervalMs
+        @Value("${agentx.approval.poll-interval-ms:100}") long pollIntervalMs,
+        @Value("${agentx.approval.required-approvals:1}") int requiredApprovals
     ) {
         return new ToolApprovalService(
             runs,
@@ -226,7 +227,8 @@ public class PlatformConfiguration {
             Duration.ofMillis(ttlMs),
             Duration.ofMillis(pollIntervalMs),
             accessPolicy,
-            workerSlots
+            workerSlots,
+            requiredApprovals
         );
     }
 
