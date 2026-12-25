@@ -108,7 +108,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 }
 ```
 
-三个对象分别对应 `agentx.limits.run-starts`、`agentx.limits.tokens` 与 `agentx.limits.cost`；没有启用限额（limit 0）时仍返回窗口与当前已用值。缺失/无效 token 返回 `401 unauthenticated`。没有查询其他主体、重置计数或查询历史窗口的 API。
+三个对象分别对应 `agentx.limits.run-starts`、`agentx.limits.tokens` 与 `agentx.limits.cost`；没有启用限额（limit 0）时仍返回窗口与当前已用值。缺失/无效 token 返回 `401 unauthenticated`。若配置了 `agentx.limits.overrides[]`，返回的 `limit` 是该主体当前生效的覆盖值（`null` 继承基础值、`0` 关闭；匹配与优先级见 README，窗口始终用基础配置）。没有查询其他主体、重置计数或查询历史窗口的 API。
 
 ### GET /v1/runs/{runId}
 

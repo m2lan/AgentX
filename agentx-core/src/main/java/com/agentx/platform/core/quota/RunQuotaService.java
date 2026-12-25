@@ -6,6 +6,9 @@ import com.agentx.platform.core.error.PlatformException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -25,6 +28,7 @@ public final class RunQuotaService {
 
     private final QuotaStore store;
     private final RunLimitPolicy policy;
+    private final List<QuotaLimitOverride> overrides;
     private final Clock clock;
     private final String costCurrency;
 
@@ -38,6 +42,16 @@ public final class RunQuotaService {
         Clock clock,
         String costCurrency
     ) {
+        this(store, policy, clock, costCurrency, List.of());
+    }
+
+    public RunQuotaService(
+        QuotaStore store,
+        RunLimitPolicy policy,
+        Clock clock,
+        String costCurrency,
+        List<QuotaLimitOverride> overrides
+    ) {
         this.store = Objects.requireNonNull(store, "store");
         this.policy = Objects.requireNonNull(policy, "policy");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -49,6 +63,13 @@ public final class RunQuotaService {
             throw new IllegalArgumentException("costCurrency must be a 3-letter code");
         }
         this.costCurrency = normalized;
+        List<QuotaLimitOverride> ordered = new ArrayList<>();
+        for (QuotaLimitOverride override : Objects.requireNonNull(overrides, "overrides")) {
+            ordered.add(Objects.requireNonNull(override, "override"));
+        }
+        // More specific matches win; equal specificity keeps configured order.
+        ordered.sort(Comparator.comparingInt(QuotaLimitOverride::specificity).reversed());
+        this.overrides = List.copyOf(ordered);
     }
 
     public RunLimitPolicy policy() {
@@ -61,24 +82,25 @@ public final class RunQuotaService {
     public RunLimitUsage currentUsage(Principal actor) {
         Objects.requireNonNull(actor, "actor");
         QuotaScope scope = QuotaScope.of(actor);
+        RunLimitPolicy effective = effectivePolicy(scope);
         Instant now = clock.instant();
-        long runStartWindowMillis = policy.runStartWindow().toMillis();
-        long tokenWindowMillis = policy.tokenWindow().toMillis();
-        long costWindowMillis = policy.costWindow().toMillis();
+        long runStartWindowMillis = effective.runStartWindow().toMillis();
+        long tokenWindowMillis = effective.tokenWindow().toMillis();
+        long costWindowMillis = effective.costWindow().toMillis();
         long runStartWindow = windowStart(now, runStartWindowMillis);
         long tokenWindow = windowStart(now, tokenWindowMillis);
         long costWindow = windowStart(now, costWindowMillis);
         return new RunLimitUsage(
-            policy.maxRunStarts(),
+            effective.maxRunStarts(),
             store.runStartsUsed(scope, runStartWindow),
             Instant.ofEpochMilli(runStartWindow),
             Instant.ofEpochMilli(runStartWindow + runStartWindowMillis),
-            policy.maxTokens(),
+            effective.maxTokens(),
             store.tokensUsed(scope, tokenWindow),
             Instant.ofEpochMilli(tokenWindow),
             Instant.ofEpochMilli(tokenWindow + tokenWindowMillis),
             costCurrency,
-            policy.maxCost(),
+            effective.maxCost(),
             store.costUsed(scope, costWindow, costCurrency),
             Instant.ofEpochMilli(costWindow),
             Instant.ofEpochMilli(costWindow + costWindowMillis)
@@ -96,23 +118,24 @@ public final class RunQuotaService {
     public void checkRunStart(Principal actor) {
         Objects.requireNonNull(actor, "actor");
         QuotaScope scope = QuotaScope.of(actor);
+        RunLimitPolicy effective = effectivePolicy(scope);
         Instant now = clock.instant();
-        if (policy.tokenQuotaEnabled()) {
-            long windowStart = windowStart(now, policy.tokenWindow().toMillis());
-            if (store.tokensUsed(scope, windowStart) >= policy.maxTokens()) {
+        if (effective.tokenQuotaEnabled()) {
+            long windowStart = windowStart(now, effective.tokenWindow().toMillis());
+            if (store.tokensUsed(scope, windowStart) >= effective.maxTokens()) {
                 throw PlatformException.tooManyRequests("Run token quota exceeded");
             }
         }
-        if (policy.costQuotaEnabled()) {
-            long windowStart = windowStart(now, policy.costWindow().toMillis());
+        if (effective.costQuotaEnabled()) {
+            long windowStart = windowStart(now, effective.costWindow().toMillis());
             if (store.costUsed(scope, windowStart, costCurrency)
-                .compareTo(policy.maxCost()) >= 0) {
+                .compareTo(effective.maxCost()) >= 0) {
                 throw PlatformException.tooManyRequests("Run cost quota exceeded");
             }
         }
-        if (policy.runStartLimitEnabled()) {
-            long windowStart = windowStart(now, policy.runStartWindow().toMillis());
-            if (!store.tryConsumeRunStart(scope, windowStart, policy.maxRunStarts())) {
+        if (effective.runStartLimitEnabled()) {
+            long windowStart = windowStart(now, effective.runStartWindow().toMillis());
+            if (!store.tryConsumeRunStart(scope, windowStart, effective.maxRunStarts())) {
                 throw PlatformException.tooManyRequests("Run rate limit exceeded");
             }
         }
@@ -126,13 +149,14 @@ public final class RunQuotaService {
      */
     public boolean recordTokens(QuotaScope scope, long tokens) {
         Objects.requireNonNull(scope, "scope");
-        if (!policy.tokenQuotaEnabled() || tokens <= 0) {
+        RunLimitPolicy effective = effectivePolicy(scope);
+        if (!effective.tokenQuotaEnabled() || tokens <= 0) {
             return false;
         }
         long windowStart = windowStart(
-            clock.instant(), policy.tokenWindow().toMillis());
+            clock.instant(), effective.tokenWindow().toMillis());
         long used = store.addTokens(scope, windowStart, tokens);
-        return used > policy.maxTokens();
+        return used > effective.maxTokens();
     }
 
     /**
@@ -144,12 +168,22 @@ public final class RunQuotaService {
      */
     public boolean recordCost(QuotaScope scope, BigDecimal cost) {
         Objects.requireNonNull(scope, "scope");
-        if (!policy.costQuotaEnabled() || cost == null || cost.signum() <= 0) {
+        RunLimitPolicy effective = effectivePolicy(scope);
+        if (!effective.costQuotaEnabled() || cost == null || cost.signum() <= 0) {
             return false;
         }
-        long windowStart = windowStart(clock.instant(), policy.costWindow().toMillis());
+        long windowStart = windowStart(clock.instant(), effective.costWindow().toMillis());
         BigDecimal used = store.addCost(scope, windowStart, costCurrency, cost);
-        return used.compareTo(policy.maxCost()) > 0;
+        return used.compareTo(effective.maxCost()) > 0;
+    }
+
+    private RunLimitPolicy effectivePolicy(QuotaScope scope) {
+        for (QuotaLimitOverride override : overrides) {
+            if (override.matches(scope)) {
+                return override.applyTo(policy);
+            }
+        }
+        return policy;
     }
 
     private static long windowStart(Instant instant, long windowMillis) {

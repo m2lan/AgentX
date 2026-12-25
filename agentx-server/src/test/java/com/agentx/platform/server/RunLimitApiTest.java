@@ -60,6 +60,10 @@ class RunLimitApiTest {
                 "--agentx.limits.run-starts.window-seconds=3600",
                 "--agentx.limits.tokens.max=25",
                 "--agentx.limits.tokens.window-hours=24",
+                "--agentx.limits.overrides[0].tenant-id=tenant-limit-override",
+                "--agentx.limits.overrides[0].max-run-starts=2",
+                "--agentx.limits.overrides[0].max-tokens=5",
+                "--agentx.limits.overrides[0].max-cost=0.10",
                 "--spring.datasource.url=jdbc:h2:mem:run_limit_api;MODE=PostgreSQL;"
                     + "DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
                 "--spring.datasource.username=sa",
@@ -231,6 +235,44 @@ class RunLimitApiTest {
                 .GET().build(),
             HttpResponse.BodyHandlers.ofString());
         assertEquals(401, unauthenticated.statusCode(), unauthenticated.body());
+    }
+
+    @Test
+    void tenantQuotaOverrideChangesEffectiveLimitsAndUsageSnapshot() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        SessionService sessions = context.getBean(SessionService.class);
+        RunService runs = context.getBean(RunService.class);
+        String token = tokens.issue(
+            "tenant-limit-override", "workspace-1", "override-user", "agent-1", 120).value();
+        Principal principal = tokens.verify(token);
+        String sessionId = sessions.create(principal, "override quota", null).sessionId();
+
+        JsonNode usage = JSON.readTree(currentUsage(token).body());
+        assertEquals(2, usage.get("runStarts").get("limit").asLong());
+        assertEquals(5, usage.get("tokens").get("limit").asLong());
+        assertEquals(0.10, usage.get("cost").get("limit").asDouble(), 1e-12);
+        assertEquals("USD", usage.get("cost").get("currency").asString());
+
+        HttpResponse<String> started = start(token, sessionId, "override-1", "tokens:6");
+        assertEquals(202, started.statusCode(), started.body());
+        AgentRun failed = awaitTerminal(runs, principal, runId(started.body()));
+        assertEquals(RunStatus.FAILED, failed.status(), failed.reply());
+        assertEquals("Run token quota exceeded", failed.error());
+        JsonNode after = JSON.readTree(currentUsage(token).body());
+        assertEquals(1, after.get("runStarts").get("used").asLong());
+        assertEquals(6, after.get("tokens").get("used").asLong());
+
+        HttpResponse<String> blocked = start(token, sessionId, "override-2", "hello");
+        assertEquals(429, blocked.statusCode(), blocked.body());
+        assertTrue(blocked.body().contains("Run token quota exceeded"), blocked.body());
+
+        String baseToken = tokens.issue(
+            "tenant-limit-override-not-matching", "workspace-1", "override-user", "agent-1", 120)
+            .value();
+        JsonNode base = JSON.readTree(currentUsage(baseToken).body());
+        assertEquals(10, base.get("runStarts").get("limit").asLong());
+        assertEquals(25, base.get("tokens").get("limit").asLong());
+        assertEquals(0.0, base.get("cost").get("limit").asDouble(), 1e-12);
     }
 
     private HttpResponse<String> currentUsage(String bearer) throws Exception {

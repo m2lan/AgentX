@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -170,6 +171,61 @@ class RunQuotaServiceTest {
         RunQuotaService nextWindow = new RunQuotaService(
             store, policy, Clock.fixed(NOW.plus(Duration.ofMinutes(1)), ZoneOffset.UTC), "USD");
         assertEquals(0, nextWindow.currentUsage(ALICE).runStartUsed());
+    }
+
+    @Test
+    void quotaOverridesUseTheMostSpecificMatchingScopeAndKeepBaseWindows() {
+        InMemoryQuotaStore store = new InMemoryQuotaStore();
+        RunLimitPolicy base = new RunLimitPolicy(
+            5, Duration.ofSeconds(60), 100, Duration.ofHours(1),
+            new BigDecimal("1.00"), Duration.ofHours(1));
+        QuotaLimitOverride tenantOverride = new QuotaLimitOverride(
+            "tenant-a", null, null, null,
+            2L, 50L, new BigDecimal("0.50"));
+        QuotaLimitOverride aliceOverride = new QuotaLimitOverride(
+            "tenant-a", "workspace-1", "agent-1", "alice",
+            1L, null, null);
+        RunQuotaService service = new RunQuotaService(
+            store, base, CLOCK, "USD", List.of(tenantOverride, aliceOverride));
+
+        RunLimitUsage alice = service.currentUsage(ALICE);
+        assertEquals(1, alice.runStartLimit(), "the four-dimension user override wins");
+        assertEquals(100, alice.tokenLimit(), "unspecified override fields inherit the base limit");
+        assertEquals(new BigDecimal("1.00"), alice.costLimit());
+        assertEquals(Instant.parse("2026-12-23T05:00:00Z"), alice.tokenWindowEnd(),
+            "overrides never change the base windows");
+        service.checkRunStart(ALICE);
+        PlatformException limited = assertThrows(
+            PlatformException.class, () -> service.checkRunStart(ALICE));
+        assertEquals("Run rate limit exceeded", limited.getMessage());
+
+        RunLimitUsage bob = service.currentUsage(BOB);
+        assertEquals(2, bob.runStartLimit());
+        assertEquals(50, bob.tokenLimit());
+        assertEquals(new BigDecimal("0.50"), bob.costLimit());
+        service.checkRunStart(BOB);
+        service.checkRunStart(BOB);
+        assertEquals("Run rate limit exceeded", assertThrows(
+            PlatformException.class, () -> service.checkRunStart(BOB)).getMessage());
+        assertFalse(service.recordTokens(QuotaScope.of(BOB), 25));
+        assertFalse(service.recordTokens(QuotaScope.of(BOB), 25));
+        assertTrue(service.recordTokens(QuotaScope.of(BOB), 1));
+        assertEquals("Run token quota exceeded", assertThrows(
+            PlatformException.class, () -> service.checkRunStart(BOB)).getMessage());
+
+        Principal dave = principal("dave");
+        assertFalse(service.recordCost(QuotaScope.of(dave), new BigDecimal("0.50")));
+        assertTrue(service.recordCost(QuotaScope.of(dave), new BigDecimal("0.01")));
+        assertEquals("Run cost quota exceeded", assertThrows(
+            PlatformException.class, () -> service.checkRunStart(dave)).getMessage());
+
+        Principal otherTenant = new Principal(
+            "tenant-b", "workspace-1", "alice", "agent-1", "embed",
+            NOW.plusSeconds(60), Set.of());
+        RunLimitUsage other = service.currentUsage(otherTenant);
+        assertEquals(5, other.runStartLimit());
+        assertEquals(100, other.tokenLimit());
+        assertEquals(new BigDecimal("1.00"), other.costLimit());
     }
 
     private static long windowStart() {

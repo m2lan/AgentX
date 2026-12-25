@@ -44,7 +44,8 @@ import java.time.Duration;
 @EnableConfigurationProperties({
     SecurityProperties.class,
     ConnectorAccessPolicyProperties.class,
-    ModelCostProperties.class
+    ModelCostProperties.class,
+    QuotaLimitOverridesProperties.class
 })
 public class PlatformConfiguration {
 
@@ -148,9 +149,16 @@ public class PlatformConfiguration {
         QuotaStore quotaStore,
         RunLimitPolicy policy,
         Clock clock,
-        ModelCostEstimator costEstimator
+        ModelCostEstimator costEstimator,
+        QuotaLimitOverridesProperties overridesProperties
     ) {
-        return new RunQuotaService(quotaStore, policy, clock, costEstimator.currency());
+        return new RunQuotaService(
+            quotaStore,
+            policy,
+            clock,
+            costEstimator.currency(),
+            overridesProperties.toOverrides()
+        );
     }
 
     @Bean
