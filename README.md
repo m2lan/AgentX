@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.60（审批决定理由）**。完整 RBAC / 策略管理和浏览器可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.61（SDK 传递审批理由）**。完整 RBAC / 策略管理和浏览器可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -72,6 +72,7 @@
 - 嵌入 token 角色目录（v0.58）：管理员可配置 `agentx.security.allowed-roles`（最多 64 个唯一合法角色，空=兼容旧行为）；非空时签发 embed token 若请求了目录外角色返回 400；admin-key `GET /v1/admin/roles` 返回 `{restricted,roles}`。只限制新签发，不授予角色，不改变既有 token/连接器 `allowed-roles`/权限校验。
 - Web Component 主题皮肤（v0.59）：`<agentx-chat theme="light|dark|auto">`；默认 light，dark 显式双主题，auto 跟随 `prefers-color-scheme`；全部颜色走 `--agentx-chat-*` CSS 变量、保留 `part` 皮肤挂点，文本仍只走 `textContent`；jsdom 3 个组件测试（含主题变量/观察属性）。
 - 审批决定理由（v0.60）：approve/reject 可选 body `{"reason":"..."}`，批量项可带 `reason`；理由 trim、最多 500 字符、空白视为 null；V12 将最终理由存 `agentx_tool_approval.decision_reason`，多审批票理由存 `agentx_tool_approval_vote.reason`；`ToolApprovalView` 追加 `decisionReason`；不改审批授权/四眼/quorum/事件字段。
+- SDK 传递审批理由（v0.61）：`AgentXEmbedClient.approve`/`reject` 支持可选第三参 `{reason}`，省略时仍发送无 body 的兼容请求；`decideBatch` 类型允许每个 decision 带 `reason`；`ToolApprovalView` 类型补 `decisionReason: string | null`。只转发纯文本，服务端仍执行 v0.60 的 strip/500 字符与全部审批授权。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -147,7 +148,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.60.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.61.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -707,7 +708,7 @@ curl "http://localhost:8080/v1/audit/tool-calls/summary?from=2026-12-24T00:00:00
 
 ### 浏览器嵌入 SDK 与 Web Component（v0.48 / v0.50，可选）
 
-`embed-sdk/agentx-embed.mjs` 是一个无依赖 ES module，封装公开 HTTP API：`createSession`、`startRun`（自动或显式 `Idempotency-Key`）、`getRun`、`cancelRun`、`listEvents`、`streamRun`（`fetch` + `ReadableStream` 解析 SSE，带 `Authorization: Bearer`，可用 `after` 续传）、`waitForRun`，以及 v0.57 的审批辅助方法 `listApprovals`、`listPendingApprovals`（返回 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`。示例、类型声明和限制见 [embed-sdk/README.md](embed-sdk/README.md)；Node 内置测试可用 `node embed-sdk/test/agentx-embed.test.mjs` 运行（5 个测试）。
+`embed-sdk/agentx-embed.mjs` 是一个无依赖 ES module，封装公开 HTTP API：`createSession`、`startRun`（自动或显式 `Idempotency-Key`）、`getRun`、`cancelRun`、`listEvents`、`streamRun`（`fetch` + `ReadableStream` 解析 SSE，带 `Authorization: Bearer`，可用 `after` 续传）、`waitForRun`，以及 v0.57 的审批辅助方法 `listApprovals`、`listPendingApprovals`（返回 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`；v0.61 起 `approve`/`reject` 可选第三参 `{reason}`（省略即保持原无 body 请求），批量项可带 `reason`。示例、类型声明和限制见 [embed-sdk/README.md](embed-sdk/README.md)；Node 内置测试可用 `node embed-sdk/test/agentx-embed.test.mjs` 运行（5 个测试）。
 
 - 宿主后端必须用 admin key 先调 `POST /v1/embed-tokens` 换取短时 embed token，再把 token 交给页面；**不要把 admin key 放在浏览器**。跨 origin 时把页面 origin 加入 `agentx.cors.allowed-origins`。
 - SDK 不发起 admin 请求，不自动重连 SSE（用最后 `sequence` 作为 `after` 再调用），不绕过 `run.owner` / 审批 / 配额 / 权限；读取 `approval.requested` 后应按既有审批 API 展示并由有权主体决定。

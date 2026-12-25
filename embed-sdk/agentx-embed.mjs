@@ -150,17 +150,19 @@ export class AgentXEmbedClient {
     };
   }
 
-  approve(runId, approvalId) {
+  approve(runId, approvalId, { reason } = {}) {
     return this.request(
       'POST',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/approve`,
+      reason === undefined ? {} : { body: { reason } },
     );
   }
 
-  reject(runId, approvalId) {
+  reject(runId, approvalId, { reason } = {}) {
     return this.request(
       'POST',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/reject`,
+      reason === undefined ? {} : { body: { reason } },
     );
   }
 

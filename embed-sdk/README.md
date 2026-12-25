@@ -1,4 +1,4 @@
-# AgentX Embed SDK（v0.48–v0.57）
+# AgentX Embed SDK（v0.48–v0.61）
 
 无依赖的 ES module，用于浏览器或任意支持 `fetch`/Web Streams 的宿主。
 
@@ -33,8 +33,8 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 - `waitForRun(runId, {intervalMs?, timeoutMs?, signal?})`：轮询 `GET /v1/runs/{runId}` 直到 `succeeded`/`failed`/`cancelled`。
 - `listApprovals(runId)`：读取 run 的审批记录（owner 或同 scope approver）。
 - `listPendingApprovals({limit?, toolName?, externalUserId?, cursor?})`：读取跨 run 待审批队列，返回 `{items, nextCursor}`；`nextCursor` 取自响应头 `X-AgentX-Approval-Next-Cursor`。必须使用带 `approver` 角色的 token。
-- `approve(runId, approvalId)` / `reject(runId, approvalId)`：复用既有审批 API；四眼/独立审批、RUNNING、quorum 门槛仍由服务端判定。v0.55 多审批门槛下未达门槛时返回 `status='pending'` 与 `approvalsReceived`/`requiredApprovals`。
-- `decideBatch([{runId, approvalId, decision}])`：`decision` 只能是 `approve`/`reject`；1–50 项、逐项非原子，语义同既有批量审批接口。
+- `approve(runId, approvalId, {reason?}?)` / `reject(runId, approvalId, {reason?}?)`：复用既有审批 API；v0.61 起可选 `reason`（省略时保持无 body 请求），v0.60 的 trim/500 字符规则由服务端执行。四眼/独立审批、RUNNING、quorum 门槛仍由服务端判定。v0.55 多审批门槛下未达门槛时返回 `status='pending'` 与 `approvalsReceived`/`requiredApprovals`，最终决定可读 `decisionReason`。
+- `decideBatch([{runId, approvalId, decision, reason?}])`：`decision` 只能是 `approve`/`reject`；每项可选 `reason`；1–50 项、逐项非原子，语义同既有批量审批接口。
 
 非 2xx 抛 `AgentXEmbedError`，含 `status` 与可选 `code`；超时使用 `code='wait_timeout'`。未知字段请以 [API.md](../architecture/API.md) 为准。跨 origin 使用时必须配置 `agentx.cors.allowed-origins` 且包含页面 origin；允许的请求头已包含 `Authorization`、`Content-Type`、`Idempotency-Key`。
 
@@ -96,7 +96,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.60.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.61.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

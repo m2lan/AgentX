@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.60）
+# 验收运行手册与当前状态（v0.61）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -46,7 +46,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.60.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.61.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -195,6 +195,10 @@ H2/SQLite 验证：`SchemaMigrationTest` 14 个（新增 2 个：历史条数/�
 ## 16. 审批决定理由（已验证，v0.60）
 
 approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `reason`。理由经 `strip()`，空白为 null，最长 500 字符；batch 在决定任何项前完成全部结构校验。V12 给 `agentx_tool_approval` 加 `decision_reason`、给 `agentx_tool_approval_vote` 加 `reason`；`ToolApprovalView.decisionReason` 返回最终票/决定理由，中间票理由仅存表。理由不进入 SSE/公开事件，且不改变四眼/quorum/RUNNING/scope 权限。H2：`ToolApprovalServiceTest` 8、`SchemaMigrationTest` 14（含 V11→V12、既有迁移 checksum 更新）；默认 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 **294/294**（`-HostPort 55451`）。
+
+## 17. SDK 传递审批理由（已验证，v0.61）
+
+`AgentXEmbedClient.approve/reject` 第三参可传 `{reason}`（只有非 undefined 才发送 JSON body，省略仍无 body）；`decideBatch` 每项可带 `reason`，`ToolApprovalView` 类型补 `decisionReason`。Node `agentx-embed.test.mjs` 仍 5 个测试（扩展验证 reason body、批量 reason、无选项空 body），全 Node 仍 10；无服务端/DB 变更，Maven 沿用 **294 run / 290 pass / 4 skipped**、PostgreSQL 16 **294/294**。
 
 ## 解除阻塞后需要补的记录
 

@@ -37,6 +37,7 @@ export interface ToolApprovalView {
   decidedBy: string | null;
   completedAt: string | null;
   error: string | null;
+  decisionReason: string | null;
   approvalsReceived: number;
   requiredApprovals: number;
 }
@@ -50,6 +51,7 @@ export type ApprovalDecisionInput = {
   runId: string;
   approvalId: string;
   decision: 'approve' | 'reject';
+  reason?: string;
 };
 
 export interface AgentXEmbedClientOptions {
@@ -80,8 +82,8 @@ export class AgentXEmbedClient {
     externalUserId?: string;
     cursor?: string;
   }): Promise<PendingApprovalPage>;
-  approve(runId: string, approvalId: string): Promise<ToolApprovalView>;
-  reject(runId: string, approvalId: string): Promise<ToolApprovalView>;
+  approve(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
+  reject(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
   decideBatch(decisions: ApprovalDecisionInput[]): Promise<unknown>;
   streamRun(
     runId: string,

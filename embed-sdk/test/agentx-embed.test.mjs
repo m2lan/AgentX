@@ -201,10 +201,12 @@ test('approval helpers use the public approval endpoints and pending cursor head
     });
     assert.deepEqual(page.items, [{ approvalId: 'apr_2' }]);
     assert.equal(page.nextCursor, 'cur_2');
-    assert.equal((await client.approve('run_1', 'apr_1')).status, 'approved');
-    assert.equal((await client.reject('run_1', 'apr_1')).status, 'rejected');
+    assert.equal((await client.approve(
+      'run_1', 'apr_1', { reason: 'looks good' })).status, 'approved');
+    assert.equal((await client.reject(
+      'run_1', 'apr_1', { reason: 'missing info' })).status, 'rejected');
     const batch = await client.decideBatch([
-      { runId: 'run_1', approvalId: 'apr_1', decision: 'approve' },
+      { runId: 'run_1', approvalId: 'apr_1', decision: 'approve', reason: 'batch ok' },
     ]);
     assert.equal(batch.results[0].ok, true);
     assert.equal(seen[0].authorization, 'Bearer embed-token');
@@ -212,10 +214,15 @@ test('approval helpers use the public approval endpoints and pending cursor head
       '?limit=5&toolName=create_refund&externalUserId=alice&cursor=cur_1');
     assert.equal(seen[2].method, 'POST');
     assert.equal(seen[2].path, '/v1/runs/run_1/approvals/apr_1/approve');
-    assert.equal(seen[2].body, '');
+    assert.deepEqual(JSON.parse(seen[2].body), { reason: 'looks good' });
     assert.equal(seen[3].path, '/v1/runs/run_1/approvals/apr_1/reject');
+    assert.deepEqual(JSON.parse(seen[3].body), { reason: 'missing info' });
     assert.deepEqual(JSON.parse(seen[4].body), {
-      decisions: [{ runId: 'run_1', approvalId: 'apr_1', decision: 'approve' }],
+      decisions: [{
+        runId: 'run_1', approvalId: 'apr_1', decision: 'approve', reason: 'batch ok',
+      }],
     });
+    assert.equal((await client.approve('run_1', 'apr_1')).status, 'approved');
+    assert.equal(seen[5].body, '');
   });
 });

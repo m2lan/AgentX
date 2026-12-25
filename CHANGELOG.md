@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.60 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.61 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -59,3 +59,4 @@
 - **v0.58**：可选的 embed token 角色目录（`agentx.security.allowed-roles`）限制新签发 token 的角色，并提供 admin-key 只读 `GET /v1/admin/roles`。
 - **v0.59**：`<agentx-chat>` 的 light/dark/auto 主题变量与 CSS parts，仍只用 `textContent` 渲染模型内容。
 - **v0.60**：审批决定可选 `reason`（单条/批量），V12 存最终审批理由与多审批票理由，`ToolApprovalView.decisionReason` 只读返回。
+- **v0.61**：嵌入 SDK 的 `approve`/`reject` 可传入可选 `{reason}`，批量项与 TypeScript 类型同步支持审批理由。
