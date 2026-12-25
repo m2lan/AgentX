@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -115,6 +116,49 @@ class JdbcQuotaStoreTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void costCountersAccumulatePerCurrencyScopeAndWindowWithoutLostUpdates() throws Exception {
+        QuotaScope alice = scope("alice");
+        QuotaScope bob = scope("bob");
+        assertAmount("0", store.costUsed(alice, 1_000, "USD"));
+        assertAmount("0.75", store.addCost(alice, 1_000, "USD", new BigDecimal("0.75")));
+        assertAmount("1.50", store.addCost(alice, 1_000, "USD", new BigDecimal("0.75")));
+        assertAmount("1.50", store.costUsed(alice, 1_000, "USD"));
+        assertAmount("1.50", store.addCost(alice, 1_000, "USD", BigDecimal.ZERO));
+        assertAmount("0", store.costUsed(alice, 1_000, "CNY"));
+        assertAmount("0", store.costUsed(alice, 61_000, "USD"));
+        assertAmount("0", store.costUsed(bob, 1_000, "USD"));
+        assertAmount("0.10", store.addCost(alice, 1_000, "CNY", new BigDecimal("0.10")));
+
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            List<Future<BigDecimal>> additions = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                additions.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                    return store.addCost(bob, 7_000, "USD", new BigDecimal("0.01"));
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            for (Future<BigDecimal> addition : additions) {
+                addition.get(10, TimeUnit.SECONDS);
+            }
+            assertAmount("0.08", store.costUsed(bob, 7_000, "USD"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void assertAmount(String expected, BigDecimal actual) {
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+            "expected " + expected + " but was " + actual);
     }
 
     private static QuotaScope scope(String user) {

@@ -45,6 +45,7 @@ public final class RunService {
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
     private static final String TOKEN_QUOTA_EXCEEDED_ERROR = "Run token quota exceeded";
+    private static final String COST_QUOTA_EXCEEDED_ERROR = "Run cost quota exceeded";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
     private final SessionService sessions;
@@ -301,16 +302,23 @@ public final class RunService {
                     } else if (output instanceof ModelUsage usage) {
                         appendWithLease(running, workerId, () -> runs.appendModelUsage(
                             running.runId(), workerId, usage, clock.instant()));
-                        if (costEstimator != null) {
-                            Optional<ModelCost> cost = costEstimator.estimate(usage);
-                            if (cost.isPresent()) {
-                                appendWithLease(running, workerId, () -> runs.appendModelCost(
-                                    running.runId(), workerId, cost.get(), clock.instant()));
-                            }
+                        Optional<ModelCost> cost = costEstimator == null
+                            ? Optional.empty()
+                            : costEstimator.estimate(usage);
+                        if (cost.isPresent()) {
+                            ModelCost estimated = cost.get();
+                            appendWithLease(running, workerId, () -> runs.appendModelCost(
+                                running.runId(), workerId, estimated, clock.instant()));
                         }
-                        if (quotas != null
-                            && quotas.recordTokens(QuotaScope.of(running), usage.totalTokens())) {
+                        boolean exceededTokens = quotas != null
+                            && quotas.recordTokens(QuotaScope.of(running), usage.totalTokens());
+                        boolean exceededCost = quotas != null && cost.isPresent()
+                            && quotas.recordCost(QuotaScope.of(running), cost.get().totalCost());
+                        if (exceededTokens) {
                             throw new TokenQuotaExceededSignal();
+                        }
+                        if (exceededCost) {
+                            throw new CostQuotaExceededSignal();
                         }
                         if (maxTotalTokens > 0
                             && usedTokens.addAndGet(usage.totalTokens()) > maxTotalTokens) {
@@ -327,6 +335,9 @@ public final class RunService {
         } catch (TokenQuotaExceededSignal ignored) {
             return failIfStillRunning(
                 running, workerId, reply.toString(), TOKEN_QUOTA_EXCEEDED_ERROR);
+        } catch (CostQuotaExceededSignal ignored) {
+            return failIfStillRunning(
+                running, workerId, reply.toString(), COST_QUOTA_EXCEEDED_ERROR);
         } catch (PersistenceFailure failure) {
             throw failure.cause;
         } catch (RuntimeException runtimeFailure) {
@@ -539,6 +550,9 @@ public final class RunService {
     }
 
     private static final class TokenQuotaExceededSignal extends RuntimeException {
+    }
+
+    private static final class CostQuotaExceededSignal extends RuntimeException {
     }
 
     private static final class PersistenceFailure extends RuntimeException {

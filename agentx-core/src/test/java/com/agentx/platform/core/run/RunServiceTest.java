@@ -461,6 +461,63 @@ class RunServiceTest {
     }
 
     @Test
+    void costQuotaExceededFailsTheRunAfterRecordingBothCostEventsAndBlocksFurtherStarts() {
+        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();
+        RunQuotaService quotas = new RunQuotaService(
+            quotaStore,
+            new RunLimitPolicy(
+                0, Duration.ofMinutes(1), 0, Duration.ofHours(24),
+                new BigDecimal("0.002"), Duration.ofHours(24)),
+            clock,
+            "USD"
+        );
+        ModelPrice price = new ModelPrice(
+            "qwen-test", new BigDecimal("0.8"), new BigDecimal("2.0"));
+        ModelCostEstimator estimator = new ModelCostEstimator(
+            name -> "qwen-test".equals(name) ? Optional.of(price) : Optional.empty(), "USD");
+        AgentRuntime runtime = request -> Flux.just(
+            new ModelUsage("call_1", "qwen-test", 1_000, 500, 0, 0, 0, 0, 1_500, 0.1),
+            new RuntimeOutput.TextDelta("partial "),
+            new ModelUsage("call_2", "qwen-test", 1_000, 500, 0, 0, 0, 0, 1_500, 0.1),
+            new RuntimeOutput.TextDelta("late")
+        );
+        RunService service = new RunService(
+            sessionService,
+            runStore,
+            runtime,
+            clock,
+            Duration.ofSeconds(5),
+            ConversationHistoryPolicy.defaults(),
+            0,
+            Duration.ofMillis(250),
+            quotas,
+            estimator
+        );
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "cost quota");
+
+        assertEquals(RunStatus.FAILED, run.status());
+        assertEquals("Run cost quota exceeded", run.error());
+        assertEquals("partial ", run.reply());
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(List.of(
+            RunEventTypes.RUN_QUEUED,
+            RunEventTypes.RUN_STARTED,
+            RunEventTypes.MODEL_USAGE,
+            RunEventTypes.MODEL_COST,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.MODEL_USAGE,
+            RunEventTypes.MODEL_COST,
+            RunEventTypes.RUN_FAILED
+        ), events.stream().map(RunEvent::type).toList());
+
+        PlatformException blocked = assertThrows(PlatformException.class,
+            () -> service.start(ALICE, session.sessionId(), "again", "cost-quota-2"));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, blocked.code());
+        assertEquals("Run cost quota exceeded", blocked.getMessage());
+    }
+
+    @Test
     void expiredLeaseBlocksWritesAndReaperFailsRunWithoutRetrying() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("never")));
         AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();

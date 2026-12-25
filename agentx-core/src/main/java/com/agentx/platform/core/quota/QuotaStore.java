@@ -1,5 +1,7 @@
 package com.agentx.platform.core.quota;
 
+import java.math.BigDecimal;
+
 /**
  * Durable fixed-window counters for principal-scoped run limits.
  *
@@ -27,4 +29,20 @@ public interface QuotaStore {
      * new total (including the added count).
      */
     long addTokens(QuotaScope scope, long windowStart, long tokens);
+
+    /**
+     * Returns the estimated cost accumulated for the scope, currency and
+     * window, or zero when no row exists.
+     */
+    BigDecimal costUsed(QuotaScope scope, long windowStart, String currency);
+
+    /**
+     * Atomically adds a non-negative estimated cost and returns the new total.
+     */
+    BigDecimal addCost(
+        QuotaScope scope,
+        long windowStart,
+        String currency,
+        BigDecimal cost
+    );
 }

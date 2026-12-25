@@ -4,6 +4,7 @@ import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +31,7 @@ class RunQuotaServiceTest {
         service.checkRunStart(ALICE);
         service.checkRunStart(ALICE);
         assertFalse(service.recordTokens(QuotaScope.of(ALICE), 1_000_000));
+        assertFalse(service.recordCost(QuotaScope.of(ALICE), BigDecimal.ONE));
     }
 
     @Test
@@ -96,6 +98,43 @@ class RunQuotaServiceTest {
         RunQuotaService nextWindow = new RunQuotaService(
             store, policy, Clock.fixed(NOW.plus(Duration.ofHours(1)), ZoneOffset.UTC));
         nextWindow.checkRunStart(ALICE);
+    }
+
+    @Test
+    void costQuotaUsesItsOwnWindowCurrencyAndStrictExcessForTheCurrentRun() {
+        InMemoryQuotaStore store = new InMemoryQuotaStore();
+        RunLimitPolicy policy = new RunLimitPolicy(
+            0, Duration.ofMinutes(1), 0, Duration.ofHours(1),
+            new BigDecimal("1.50"), Duration.ofHours(1));
+        RunQuotaService usd = new RunQuotaService(store, policy, CLOCK, "USD");
+        QuotaScope alice = QuotaScope.of(ALICE);
+
+        assertFalse(usd.recordCost(alice, new BigDecimal("0.75")));
+        assertFalse(usd.recordCost(alice, new BigDecimal("0.75")));
+        assertEquals(new BigDecimal("1.50"), store.costUsed(alice, windowStart(), "USD"));
+        PlatformException exhausted = assertThrows(
+            PlatformException.class, () -> usd.checkRunStart(ALICE));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, exhausted.code());
+        assertEquals("Run cost quota exceeded", exhausted.getMessage());
+        usd.checkRunStart(BOB);
+
+        assertTrue(usd.recordCost(alice, new BigDecimal("0.01")));
+        assertEquals(new BigDecimal("1.51"), store.costUsed(alice, windowStart(), "USD"));
+        assertFalse(usd.recordCost(alice, BigDecimal.ZERO));
+
+        RunQuotaService cny = new RunQuotaService(store, policy, CLOCK, "CNY");
+        cny.checkRunStart(ALICE);
+        assertFalse(cny.recordCost(alice, new BigDecimal("0.10")));
+        assertEquals(new BigDecimal("0.10"), store.costUsed(alice, windowStart(), "CNY"));
+
+        RunQuotaService nextWindow = new RunQuotaService(
+            store, policy, Clock.fixed(NOW.plus(Duration.ofHours(1)), ZoneOffset.UTC), "USD");
+        nextWindow.checkRunStart(ALICE);
+    }
+
+    private static long windowStart() {
+        long window = Duration.ofHours(1).toMillis();
+        return Math.floorDiv(NOW.toEpochMilli(), window) * window;
     }
 
     private static Principal principal(String user) {

@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -122,13 +123,17 @@ public class PlatformConfiguration {
         @Value("${agentx.limits.run-starts.max:0}") long maxRunStarts,
         @Value("${agentx.limits.run-starts.window-seconds:60}") long runStartWindowSeconds,
         @Value("${agentx.limits.tokens.max:0}") long maxTokens,
-        @Value("${agentx.limits.tokens.window-hours:24}") long tokenWindowHours
+        @Value("${agentx.limits.tokens.window-hours:24}") long tokenWindowHours,
+        @Value("${agentx.limits.cost.max:0}") BigDecimal maxCost,
+        @Value("${agentx.limits.cost.window-hours:24}") long costWindowHours
     ) {
         return new RunLimitPolicy(
             maxRunStarts,
             Duration.ofSeconds(runStartWindowSeconds),
             maxTokens,
-            Duration.ofHours(tokenWindowHours)
+            Duration.ofHours(tokenWindowHours),
+            maxCost,
+            Duration.ofHours(costWindowHours)
         );
     }
 
@@ -139,8 +144,13 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    RunQuotaService runQuotaService(QuotaStore quotaStore, RunLimitPolicy policy, Clock clock) {
-        return new RunQuotaService(quotaStore, policy, clock);
+    RunQuotaService runQuotaService(
+        QuotaStore quotaStore,
+        RunLimitPolicy policy,
+        Clock clock,
+        ModelCostEstimator costEstimator
+    ) {
+        return new RunQuotaService(quotaStore, policy, clock, costEstimator.currency());
     }
 
     @Bean

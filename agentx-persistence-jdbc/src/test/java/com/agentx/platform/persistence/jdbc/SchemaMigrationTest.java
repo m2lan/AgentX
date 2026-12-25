@@ -84,6 +84,7 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_run_idempotency"));
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval"));
         assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
+        assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
     }
 
     @Test
@@ -96,6 +97,7 @@ class SchemaMigrationTest {
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
 
         assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
+        assertTrue(tableExists(env.jdbc(), "agentx_cost_window"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

@@ -5,6 +5,7 @@ import com.agentx.platform.core.quota.QuotaStore;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
@@ -111,6 +112,94 @@ public final class JdbcQuotaStore implements QuotaStore {
             }
             return tokensUsed(scope, windowStart);
         }
+    }
+
+    @Override
+    public BigDecimal costUsed(QuotaScope scope, long windowStart, String currency) {
+        Objects.requireNonNull(scope, "scope");
+        Objects.requireNonNull(currency, "currency");
+        List<BigDecimal> rows = jdbc.query(
+            """
+                SELECT used_cost
+                FROM agentx_cost_window
+                WHERE tenant_id = ? AND workspace_id = ? AND agent_id = ?
+                  AND external_user_id = ? AND currency = ? AND window_start = ?
+                """,
+            (resultSet, rowNumber) -> resultSet.getBigDecimal(1),
+            scope.tenantId(),
+            scope.workspaceId(),
+            scope.agentId(),
+            scope.externalUserId(),
+            currency,
+            windowStart
+        );
+        return rows.isEmpty() ? BigDecimal.ZERO : rows.get(0);
+    }
+
+    @Override
+    public BigDecimal addCost(
+        QuotaScope scope,
+        long windowStart,
+        String currency,
+        BigDecimal cost
+    ) {
+        Objects.requireNonNull(scope, "scope");
+        Objects.requireNonNull(currency, "currency");
+        if (cost == null || cost.signum() < 0) {
+            throw new IllegalArgumentException("cost must not be negative");
+        }
+        if (cost.signum() == 0) {
+            return costUsed(scope, windowStart, currency);
+        }
+        if (incrementCost(scope, windowStart, currency, cost) == 1) {
+            return costUsed(scope, windowStart, currency);
+        }
+        try {
+            jdbc.update(
+                """
+                    INSERT INTO agentx_cost_window
+                        (tenant_id, workspace_id, agent_id, external_user_id,
+                         currency, window_start, used_cost)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                scope.tenantId(),
+                scope.workspaceId(),
+                scope.agentId(),
+                scope.externalUserId(),
+                currency,
+                windowStart,
+                cost
+            );
+            return cost;
+        } catch (DataIntegrityViolationException concurrentInsert) {
+            if (incrementCost(scope, windowStart, currency, cost) != 1) {
+                throw concurrentInsert;
+            }
+            return costUsed(scope, windowStart, currency);
+        }
+    }
+
+    private int incrementCost(
+        QuotaScope scope,
+        long windowStart,
+        String currency,
+        BigDecimal cost
+    ) {
+        return jdbc.update(
+            """
+                UPDATE agentx_cost_window
+                SET used_cost = used_cost + ?
+                WHERE tenant_id = ? AND workspace_id = ? AND agent_id = ?
+                  AND external_user_id = ? AND currency = ? AND window_start = ?
+                """,
+            cost,
+            scope.tenantId(),
+            scope.workspaceId(),
+            scope.agentId(),
+            scope.externalUserId(),
+            currency,
+            windowStart
+        );
     }
 
     private int incrementRunStart(QuotaScope scope, long windowStart, long max) {

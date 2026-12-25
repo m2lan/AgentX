@@ -1,5 +1,6 @@
 package com.agentx.platform.core.quota;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 
 /**
@@ -11,7 +12,9 @@ public record RunLimitPolicy(
     long maxRunStarts,
     Duration runStartWindow,
     long maxTokens,
-    Duration tokenWindow
+    Duration tokenWindow,
+    BigDecimal maxCost,
+    Duration costWindow
 ) {
 
     public RunLimitPolicy {
@@ -21,8 +24,25 @@ public record RunLimitPolicy(
         if (maxTokens < 0) {
             throw new IllegalArgumentException("agentx.limits.tokens.max must not be negative");
         }
+        if (maxCost == null || maxCost.signum() < 0) {
+            throw new IllegalArgumentException("agentx.limits.cost.max must not be negative");
+        }
         requirePositive(window("agentx.limits.run-starts.window-seconds", runStartWindow));
         requirePositive(window("agentx.limits.tokens.window-hours", tokenWindow));
+        requirePositive(window("agentx.limits.cost.window-hours", costWindow));
+    }
+
+    /**
+     * Compatibility constructor for policies without a monetary cost quota.
+     */
+    public RunLimitPolicy(
+        long maxRunStarts,
+        Duration runStartWindow,
+        long maxTokens,
+        Duration tokenWindow
+    ) {
+        this(maxRunStarts, runStartWindow, maxTokens, tokenWindow,
+            BigDecimal.ZERO, Duration.ofHours(24));
     }
 
     public static RunLimitPolicy disabled() {
@@ -35,6 +55,10 @@ public record RunLimitPolicy(
 
     public boolean tokenQuotaEnabled() {
         return maxTokens > 0;
+    }
+
+    public boolean costQuotaEnabled() {
+        return maxCost.signum() > 0;
     }
 
     private static Duration window(String name, Duration value) {

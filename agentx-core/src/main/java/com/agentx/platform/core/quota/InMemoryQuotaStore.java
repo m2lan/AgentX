@@ -4,6 +4,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.math.BigDecimal;
 
 /**
  * Non-durable test/dev implementation of {@link QuotaStore}. Production uses
@@ -15,6 +17,7 @@ public final class InMemoryQuotaStore implements QuotaStore {
     private static final String TOKENS = "tokens";
 
     private final Map<Key, AtomicLong> counters = new ConcurrentHashMap<>();
+    private final Map<Key, AtomicReference<BigDecimal>> costs = new ConcurrentHashMap<>();
 
     @Override
     public boolean tryConsumeRunStart(QuotaScope scope, long windowStart, long max) {
@@ -45,6 +48,31 @@ public final class InMemoryQuotaStore implements QuotaStore {
         AtomicLong counter = counters.computeIfAbsent(
             new Key(scope, TOKENS, windowStart), ignored -> new AtomicLong());
         return counter.addAndGet(tokens);
+    }
+
+    @Override
+    public BigDecimal costUsed(QuotaScope scope, long windowStart, String currency) {
+        AtomicReference<BigDecimal> cost = costs.get(costKey(scope, currency, windowStart));
+        return cost == null ? BigDecimal.ZERO : cost.get();
+    }
+
+    @Override
+    public BigDecimal addCost(
+        QuotaScope scope,
+        long windowStart,
+        String currency,
+        BigDecimal cost
+    ) {
+        if (cost == null || cost.signum() < 0) {
+            throw new IllegalArgumentException("cost must not be negative");
+        }
+        AtomicReference<BigDecimal> total = costs.computeIfAbsent(
+            costKey(scope, currency, windowStart), ignored -> new AtomicReference<>(BigDecimal.ZERO));
+        return total.updateAndGet(current -> current.add(cost));
+    }
+
+    private static Key costKey(QuotaScope scope, String currency, long windowStart) {
+        return new Key(scope, "cost:" + currency, windowStart);
     }
 
     private record Key(QuotaScope scope, String kind, long windowStart) {
