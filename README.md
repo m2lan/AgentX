@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.58（嵌入 token 角色目录）**。完整 RBAC / 策略管理和 UI 皮肤尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 292/292 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.59（Web Component 主题皮肤）**。完整 RBAC / 策略管理和浏览器可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 292/292 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -70,6 +70,7 @@
 - 迁移脚本 SHA-256 校验（v0.56）：V11 `agentx_schema_migration_history` 记录每个已应用脚本的规范化（LF）SHA-256；启动与每次迁移后核对/补齐缺失记录，已记录但校验和不匹配立即拒绝启动；不提供 down migration、签名或防恶意 DBA，也不是零停机迁移。
 - 嵌入 SDK 审批辅助方法（v0.57）：`AgentXEmbedClient` 增加 `listApprovals`、`listPendingApprovals`（解包 `X-AgentX-Approval-Next-Cursor` 到 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`；只封装既有公开审批 API，不绕过 approver 角色/scope/四眼/quorum；Node 测试从 8 增至 9。
 - 嵌入 token 角色目录（v0.58）：管理员可配置 `agentx.security.allowed-roles`（最多 64 个唯一合法角色，空=兼容旧行为）；非空时签发 embed token 若请求了目录外角色返回 400；admin-key `GET /v1/admin/roles` 返回 `{restricted,roles}`。只限制新签发，不授予角色，不改变既有 token/连接器 `allowed-roles`/权限校验。
+- Web Component 主题皮肤（v0.59）：`<agentx-chat theme="light|dark|auto">`；默认 light，dark 显式双主题，auto 跟随 `prefers-color-scheme`；全部颜色走 `--agentx-chat-*` CSS 变量、保留 `part` 皮肤挂点，文本仍只走 `textContent`；jsdom 3 个组件测试（含主题变量/观察属性）。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V11（当前 schema 版本 **11**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表与迁移校验历史等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -77,7 +78,7 @@
 - 共 **292 个测试**（288 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
 - 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 292 个默认测试；需 Node/npm）。
-- 另有 9 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（5：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时、审批/待办/批量审批辅助方法）+ `node embed-sdk/test/agentx-chat.test.mjs`（2：jsdom Web Component 流式气泡/公共事件、429 安全错误）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
+- 另有 10 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（5：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时、审批/待办/批量审批辅助方法）+ `node embed-sdk/test/agentx-chat.test.mjs`（3：jsdom Web Component 流式气泡/公共事件、429 安全错误、主题变量/观察属性）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
 
 ## 当前边界
 
@@ -145,7 +146,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.58.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.59.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -709,9 +710,9 @@ curl "http://localhost:8080/v1/audit/tool-calls/summary?from=2026-12-24T00:00:00
 
 - 宿主后端必须用 admin key 先调 `POST /v1/embed-tokens` 换取短时 embed token，再把 token 交给页面；**不要把 admin key 放在浏览器**。跨 origin 时把页面 origin 加入 `agentx.cors.allowed-origins`。
 - SDK 不发起 admin 请求，不自动重连 SSE（用最后 `sequence` 作为 `after` 再调用），不绕过 `run.owner` / 审批 / 配额 / 权限；读取 `approval.requested` 后应按既有审批 API 展示并由有权主体决定。
-- v0.50 起 `embed-sdk/agentx-chat.mjs` 自动注册 `<agentx-chat base-url="..." token="..." title="AgentX">` Web Component：shadow DOM 聊天框、用户/助手气泡（只通过 `textContent`，不把模型输出当 HTML）、`message.delta` 增量、Stop 取消、New 重置。属性 `base-url`/`token` 必填，`title`/`placeholder`/`session-title` 可选；方法 `sendMessage(text?)`/`cancel()`/`newSession()`；事件 `agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`。`agentx-approval-requested` 只转发公共事件 data（没有参数）；组件不替用户自动批准，宿主仍需按既有审批 API 获取 arguments 并决定。jsdom 测试：`node embed-sdk/test/agentx-chat.test.mjs`（2 个）。
+- v0.50 起 `embed-sdk/agentx-chat.mjs` 自动注册 `<agentx-chat base-url="..." token="..." title="AgentX">` Web Component：shadow DOM 聊天框、用户/助手气泡（只通过 `textContent`，不把模型输出当 HTML）、`message.delta` 增量、Stop 取消、New 重置。属性 `base-url`/`token` 必填，`title`/`placeholder`/`session-title` 可选；v0.59 起 `theme="light|dark|auto"` 可选（默认 light；dark 显式深色；auto 跟随 `prefers-color-scheme`），所有颜色可通过 `--agentx-chat-*` CSS 变量覆盖，元素仍有 `part` 挂点。方法 `sendMessage(text?)`/`cancel()`/`newSession()`；事件 `agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`。`agentx-approval-requested` 只转发公共事件 data（没有参数）；组件不替用户自动批准，宿主仍需按既有审批 API 获取 arguments 并决定。jsdom 测试：`node embed-sdk/test/agentx-chat.test.mjs`（3 个）。
 - v0.52 起可把 `embed-sdk/agentx-frame.html` 嵌入 iframe：`iframe.src = frameUrl + '#' + new URLSearchParams({'base-url': apiBase, token: embedToken, title: 'Support'})`。页面只从 fragment 读取配置，读取后立即 `history.replaceState` 清理 URL fragment，再渲染 `<agentx-chat>`；fragment 不会发给静态文件服务器。`agentx-frame-config.mjs` 校验 http(s) base-url/非空 token，错误不回显 token。iframe 页面仍需托管在 CORS 允许的 origin；没有浏览器 UI/沙箱策略验收。测试：`node embed-sdk/test/iframe-config.test.mjs`（2 个）。
-- 没有 UI 皮肤、自动重连或浏览器 CORS 自动化验收。v0.49 已通过 Node 22 第二宿主无头验收：`scripts/verify-embed-sdk-acceptance.ps1 -ServerJar <server jar>` 启动真实 Echo 服务，Node 宿主仅经 SDK 完成 token→session→run→SSE→waitForRun→listEvents，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测 run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，回复 `AgentX echo: hello embed sdk`。
+- v0.59 提供 light/dark/auto 主题变量和 `part` 挂点，但仍没有完整 UI 皮肤、自动重连或浏览器 CORS/可访问性自动化验收。v0.49 已通过 Node 22 第二宿主无头验收：`scripts/verify-embed-sdk-acceptance.ps1 -ServerJar <server jar>` 启动真实 Echo 服务，Node 宿主仅经 SDK 完成 token→session→run→SSE→waitForRun→listEvents，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测 run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，回复 `AgentX echo: hello embed sdk`。
 
 ### 浏览器 CORS 白名单（可选）
 
@@ -899,6 +900,6 @@ mvn -pl agentx-core -am test
 2. **连接器与业务验收**：接入真实外部 MCP 服务器和真实业务系统，验证资源级授权、租户隔离和写入链路；补 MCP 动态工具发现。
 3. **写操作治理**：补跨重启可恢复的审批挂起、副作用分级、条件审批、顺序多级审批与补偿对账，并检查上游写入的幂等实现。
 4. **可观测性与吞吐**：补指标告警、供应商账单对账、SIEM 死信/重放；评估 PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入，并补 down migration、零停机迁移和高并发 soak 验证。
-5. **嵌入体验**：补真实浏览器兼容性、iframe 沙箱、可访问性验收和 UI 皮肤。
+5. **嵌入体验**：v0.59 已有 `<agentx-chat>` 的 light/dark/auto 主题变量与 CSS parts；仍补真实浏览器兼容性、iframe 沙箱、可访问性验收和完整 UI 皮肤。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

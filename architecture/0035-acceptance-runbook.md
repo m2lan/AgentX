@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.58）
+# 验收运行手册与当前状态（v0.59）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -11,7 +11,7 @@
 | 全量本地测试 | 通过 | `mvn test`：292 run / 288 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：5 tests，0 fail（含审批辅助方法/待办响应头/批量体）；无可计 Maven 测试数，无运行时第三方依赖 |
 | 嵌入 token 角色目录（v0.58） | 通过（2026-12-25） | `RoleCatalogTest`（2：空目录兼容、受限目录/非法配置）；`EmbedTokenRoleCatalogControllerTest`（1：目录外签发 400、允许角色成功、admin-key `GET /v1/admin/roles`）；无数据库迁移 |
-| 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：2 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误；不是浏览器 UI 验收 |
+| 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：3 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误、主题变量/观察属性；不是浏览器 UI 验收 |
 | iframe 嵌入页配置（Node） | 通过（2026-12-25） | `node embed-sdk/test/iframe-config.test.mjs`：2 tests，0 fail；fragment base-url/token 解析、URL 规范化、缺失/不安全输入/超长 token 拒绝且错误不回显 token；不是浏览器沙箱/CORS UI 验收 |
 | SIEM 自动调度与持久游标（H2，v0.53） | 通过（2026-12-25） | `AuditSiemSchedulerTest`（2）、`JdbcAuditSiemCursorStoreTest`（2）、`AuditSiemPropertiesTest`（3）、`SchemaMigrationTest`（10，含 V8→V9）；真实 loopback webhook，模拟/真实 JDBC 游标租约与升序查询；未做多实例真实 PostgreSQL 调度 soak |
 | Prometheus 指标抓取（v0.54） | 通过（2026-12-25） | `RuntimeMetricsPrometheusTest`（1：文本格式/排序/label 转义）、`AdminMetricsControllerTest`（2：快照/HTTP 风格响应与 Prometheus 鉴权/内容类型）；只验证同一 H2 快照的渲染，不是外部 Prometheus server 抓取验收 |
@@ -45,7 +45,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.58.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.59.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -186,6 +186,10 @@ H2/SQLite 验证：`SchemaMigrationTest` 13 个（新增 2 个：历史条数/�
 ## 14. 嵌入 token 角色目录（已验证，v0.58）
 
 `agentx.security.allowed-roles` 为空=保留旧有角色名格式校验；非空时只允许最多 64 个唯一合法角色（`[A-Za-z][A-Za-z0-9_.:-]{0,63}`，排序），非法/重复/超量启动失败。`POST /v1/embed-tokens` 请求了目录外角色返回 `400 invalid_request`；已签发 token 不回溯撤销，连接器 `allowed-roles`/访问策略不受此目录限制。`GET /v1/admin/roles` 需 `X-AgentX-Admin-Key`，返回 `{restricted,roles}`，不开放 CORS。H2 测试：`RoleCatalogTest` 2、`EmbedTokenRoleCatalogControllerTest` 1；默认 **292 run / 288 pass / 4 skipped**，Docker PostgreSQL 16 **292/292**（`-HostPort 55449`）；schema 仍 11。
+
+## 15. Web Component 主题皮肤（已验证，v0.59）
+
+`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；没有真实浏览器视觉/可访问性验收。默认 Maven 仍 **292 run / 288 pass / 4 skipped**，PostgreSQL 16 仍 **292/292**。
 
 ## 解除阻塞后需要补的记录
 

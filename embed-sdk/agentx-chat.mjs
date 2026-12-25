@@ -16,22 +16,89 @@ const BaseElement = typeof globalThis.HTMLElement !== 'undefined'
 
 const TEMPLATE = `
 <style>
-  :host { display: block; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }
-  .chat { border: 1px solid #d1d5db; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
+  :host {
+    --agentx-chat-bg: #fff;
+    --agentx-chat-panel: #f8fafc;
+    --agentx-chat-border: #d1d5db;
+    --agentx-chat-border-soft: #e5e7eb;
+    --agentx-chat-text: #1f2937;
+    --agentx-chat-muted: #6b7280;
+    --agentx-chat-input-bg: #fff;
+    --agentx-chat-button-bg: #fff;
+    --agentx-chat-button-text: #1f2937;
+    --agentx-chat-button-border: #cbd5e1;
+    --agentx-chat-user-bg: #2563eb;
+    --agentx-chat-user-text: #fff;
+    --agentx-chat-assistant-bg: #f3f4f6;
+    --agentx-chat-assistant-text: #111827;
+    --agentx-chat-error-bg: #fef2f2;
+    --agentx-chat-error-border: #fecaca;
+    --agentx-chat-error-text: #991b1b;
+    --agentx-chat-shadow: 0 2px 12px rgba(0,0,0,.06);
+    color-scheme: light;
+    display: block;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--agentx-chat-text);
+  }
+  :host([theme="dark"]) {
+    --agentx-chat-bg: #111827;
+    --agentx-chat-panel: #1f2937;
+    --agentx-chat-border: #4b5563;
+    --agentx-chat-border-soft: #374151;
+    --agentx-chat-text: #f9fafb;
+    --agentx-chat-muted: #9ca3af;
+    --agentx-chat-input-bg: #111827;
+    --agentx-chat-button-bg: #1f2937;
+    --agentx-chat-button-text: #f9fafb;
+    --agentx-chat-button-border: #4b5563;
+    --agentx-chat-user-bg: #2563eb;
+    --agentx-chat-user-text: #fff;
+    --agentx-chat-assistant-bg: #1f2937;
+    --agentx-chat-assistant-text: #f9fafb;
+    --agentx-chat-error-bg: #450a0a;
+    --agentx-chat-error-border: #7f1d1d;
+    --agentx-chat-error-text: #fecaca;
+    --agentx-chat-shadow: none;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :host([theme="auto"]) {
+      --agentx-chat-bg: #111827;
+      --agentx-chat-panel: #1f2937;
+      --agentx-chat-border: #4b5563;
+      --agentx-chat-border-soft: #374151;
+      --agentx-chat-text: #f9fafb;
+      --agentx-chat-muted: #9ca3af;
+      --agentx-chat-input-bg: #111827;
+      --agentx-chat-button-bg: #1f2937;
+      --agentx-chat-button-text: #f9fafb;
+      --agentx-chat-button-border: #4b5563;
+      --agentx-chat-user-bg: #2563eb;
+      --agentx-chat-user-text: #fff;
+      --agentx-chat-assistant-bg: #1f2937;
+      --agentx-chat-assistant-text: #f9fafb;
+      --agentx-chat-error-bg: #450a0a;
+      --agentx-chat-error-border: #7f1d1d;
+      --agentx-chat-error-text: #fecaca;
+      --agentx-chat-shadow: none;
+      color-scheme: dark;
+    }
+  }
+  .chat { border: 1px solid var(--agentx-chat-border); border-radius: 14px; overflow: hidden; background: var(--agentx-chat-bg); box-shadow: var(--agentx-chat-shadow); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--agentx-chat-panel); border-bottom: 1px solid var(--agentx-chat-border-soft); }
   .title { font-weight: 650; font-size: 15px; }
-  button { border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1f2937; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button { border: 1px solid var(--agentx-chat-button-border); border-radius: 8px; background: var(--agentx-chat-button-bg); color: var(--agentx-chat-button-text); padding: 6px 10px; cursor: pointer; font: inherit; }
   button:disabled { opacity: .5; cursor: default; }
   .messages { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 110px; max-height: 420px; overflow: auto; }
   .bubble { max-width: 88%; padding: 8px 11px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
-  .bubble.user { align-self: flex-end; background: #2563eb; color: #fff; }
-  .bubble.assistant { align-self: flex-start; background: #f3f4f6; color: #111827; }
-  .bubble.assistant:empty::before { content: "…"; color: #6b7280; }
-  .bubble.error { align-self: flex-start; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
-  form { display: flex; gap: 8px; align-items: flex-end; padding: 8px; border-top: 1px solid #e5e7eb; }
-  textarea { flex: 1; min-height: 42px; max-height: 140px; resize: vertical; border: 1px solid #cbd5e1; border-radius: 9px; padding: 8px; font: inherit; }
+  .bubble.user { align-self: flex-end; background: var(--agentx-chat-user-bg); color: var(--agentx-chat-user-text); }
+  .bubble.assistant { align-self: flex-start; background: var(--agentx-chat-assistant-bg); color: var(--agentx-chat-assistant-text); }
+  .bubble.assistant:empty::before { content: "…"; color: var(--agentx-chat-muted); }
+  .bubble.error { align-self: flex-start; background: var(--agentx-chat-error-bg); color: var(--agentx-chat-error-text); border: 1px solid var(--agentx-chat-error-border); }
+  form { display: flex; gap: 8px; align-items: flex-end; padding: 8px; border-top: 1px solid var(--agentx-chat-border-soft); }
+  textarea { flex: 1; min-height: 42px; max-height: 140px; resize: vertical; border: 1px solid var(--agentx-chat-button-border); border-radius: 9px; padding: 8px; font: inherit; background: var(--agentx-chat-input-bg); color: var(--agentx-chat-text); }
   .actions { display: flex; gap: 6px; }
-  .status { min-height: 20px; padding: 0 12px 8px; color: #6b7280; font-size: 12px; }
+  .status { min-height: 20px; padding: 0 12px 8px; color: var(--agentx-chat-muted); font-size: 12px; }
 </style>
 <section class="chat" part="root">
   <header part="header">
@@ -51,7 +118,7 @@ const TEMPLATE = `
 
 export class AgentXChatElement extends BaseElement {
   static get observedAttributes() {
-    return ['base-url', 'token', 'title', 'placeholder'];
+    return ['base-url', 'token', 'title', 'placeholder', 'theme'];
   }
 
   constructor() {

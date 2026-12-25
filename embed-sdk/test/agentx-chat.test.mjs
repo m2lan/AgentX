@@ -150,3 +150,19 @@ test('Web Component shows a safe error bubble and emits agentx-error for a 429',
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
   element.remove();
 });
+
+test('theme attribute exposes dark/auto CSS skin variables and is observed', () => {
+  const element = document.createElement(AGENTX_CHAT_TAG);
+  element.setAttribute('theme', 'dark');
+  document.body.append(element);
+
+  const style = element.shadowRoot.querySelector('style').textContent;
+  assert.ok(element.constructor.observedAttributes.includes('theme'));
+  assert.ok(style.includes(':host([theme="dark"])'));
+  assert.ok(style.includes(':host([theme="auto"])'));
+  assert.ok(style.includes('prefers-color-scheme: dark'));
+  assert.ok(style.includes('--agentx-chat-bg'));
+  assert.ok(style.includes('--agentx-chat-user-bg'));
+  assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+  element.remove();
+});

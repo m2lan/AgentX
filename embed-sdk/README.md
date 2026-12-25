@@ -54,7 +54,7 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 </script>
 ```
 
-- 属性：`base-url`、`token` 必填；`title`、`placeholder`、`session-title` 可选。改变 base-url/token 会丢弃旧 client 并中止当前流。
+- 属性：`base-url`、`token` 必填；`title`、`placeholder`、`session-title` 可选。`theme="light|dark|auto"`（v0.59）可选，默认 light；auto 跟随 `prefers-color-scheme`。全部颜色走 `--agentx-chat-*` CSS 变量，保留 `part` 挂点（root/header/title/new-session/messages/form/input/send/cancel/status）。
 - 方法：`sendMessage(text?)`、`cancel()`（调用 `POST /v1/runs/{id}/cancel` 后等待终态事件）、`newSession()`（清空 DOM 与 session）。
 - 事件：`agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`；均为 `CustomEvent`，`composed/bubbles`，detail 为对应公开视图/安全消息。
 - 所有用户与模型输出用 `textContent` 写入 bubble；静态 shadow template 不含动态内容。无自动轮询重连、无 iframe、无审批面板/UI 皮肤；`qa`/可访问性仍需浏览器级验收。`jsdom` 只是开发测试依赖（devDependency），SDK 运行时无第三方依赖。
@@ -87,7 +87,7 @@ node embed-sdk/test/agentx-chat.test.mjs
 node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 5 个 SDK 测试中的审批辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误；`iframe-config.test.mjs` 覆盖 fragment 配置。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 5 个 SDK 测试中的审批辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性；`iframe-config.test.mjs` 覆盖 fragment 配置。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -96,7 +96,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.58.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.59.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。
