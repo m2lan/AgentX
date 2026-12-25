@@ -11,8 +11,12 @@ import com.agentx.platform.core.tool.ToolInvocationContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,9 +31,11 @@ public final class ToolApprovalService implements ToolApprovalGate {
 
     public static final int DEFAULT_PENDING_LIMIT = 50;
     public static final int MAX_PENDING_LIMIT = 200;
+    public static final int MAX_BATCH_DECISIONS = 50;
 
     private static final int MAX_PENDING_FILTER_LENGTH = 128;
     private static final int MAX_CURSOR_LENGTH = 512;
+    private static final int MAX_BATCH_ID_LENGTH = 160;
 
     private final RunStore runs;
     private final ToolApprovalStore approvals;
@@ -171,6 +177,61 @@ public final class ToolApprovalService implements ToolApprovalGate {
                 "An independent approver is required to decide this approval");
         }
         return decide(runId, approvalId, approve, actor.externalUserId());
+    }
+
+    /**
+     * Applies a bounded batch of decisions through the same authorization,
+     * scope and conditional-transition rules as {@link #decide(Principal,
+     * String, String, boolean)}. Structural errors in the request reject the
+     * whole batch before anything is decided; per-item authorization, missing
+     * resource and state conflicts are returned in the result list. Items are
+     * independent and are not rolled back when a later item fails.
+     */
+    public List<ApprovalBatchResult> decideBatch(
+        Principal actor,
+        List<ApprovalDecision> decisions
+    ) {
+        Objects.requireNonNull(actor, "actor");
+        if (decisions == null || decisions.isEmpty()
+            || decisions.size() > MAX_BATCH_DECISIONS) {
+            throw PlatformException.invalid(
+                "decisions must contain between 1 and " + MAX_BATCH_DECISIONS + " items");
+        }
+        Set<String> approvalIds = new HashSet<>();
+        for (int index = 0; index < decisions.size(); index++) {
+            ApprovalDecision decision = decisions.get(index);
+            if (decision == null) {
+                throw PlatformException.invalid("decisions[" + index + "] must not be null");
+            }
+            requireBatchId("runId", decision.runId());
+            requireBatchId("approvalId", decision.approvalId());
+            if (!approvalIds.add(decision.approvalId())) {
+                throw PlatformException.invalid("Duplicate approvalId in batch");
+            }
+        }
+        List<ApprovalBatchResult> results = new ArrayList<>(decisions.size());
+        for (int index = 0; index < decisions.size(); index++) {
+            ApprovalDecision decision = decisions.get(index);
+            try {
+                ToolApproval approval = decide(
+                    actor, decision.runId(), decision.approvalId(), decision.approve());
+                results.add(new ApprovalBatchResult(index, approval, null, null));
+            } catch (PlatformException failure) {
+                results.add(new ApprovalBatchResult(
+                    index,
+                    null,
+                    failure.code().name().toLowerCase(Locale.ROOT),
+                    failure.getMessage()));
+            }
+        }
+        return List.copyOf(results);
+    }
+
+    private static void requireBatchId(String field, String value) {
+        if (value == null || value.isBlank() || value.length() > MAX_BATCH_ID_LENGTH) {
+            throw PlatformException.invalid(
+                field + " must be between 1 and " + MAX_BATCH_ID_LENGTH + " characters");
+        }
     }
 
     /**

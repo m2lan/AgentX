@@ -1,21 +1,31 @@
 package com.agentx.platform.server.web;
 
+import com.agentx.platform.core.approval.ApprovalBatchResult;
+import com.agentx.platform.core.approval.ApprovalDecision;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.PendingApprovalPage;
 import com.agentx.platform.core.approval.PendingApprovalQuery;
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.protocol.ApprovalBatchDecision;
+import com.agentx.platform.protocol.ApprovalBatchRequest;
+import com.agentx.platform.protocol.ApprovalBatchResponse;
+import com.agentx.platform.protocol.ApprovalBatchResultView;
+import com.agentx.platform.protocol.ErrorView;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.server.security.RequestAuthentication;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -94,6 +104,55 @@ public class ApprovalController {
         @PathVariable String approvalId
     ) {
         return decide(authorization, runId, approvalId, false);
+    }
+
+    /**
+     * Applies a bounded batch of approve/reject decisions with the same
+     * authorization and conditional-transition rules as a single decision.
+     * The HTTP status is 200 for a structurally valid batch; each item reports
+     * its own success or safe error and earlier items are not rolled back.
+     */
+    @PostMapping("/approvals/batch-decide")
+    public ApprovalBatchResponse batchDecide(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestBody ApprovalBatchRequest request
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        if (request == null || request.decisions() == null) {
+            throw PlatformException.invalid("decisions must contain between 1 and "
+                + ToolApprovalService.MAX_BATCH_DECISIONS + " items");
+        }
+        if (request.decisions().isEmpty()
+            || request.decisions().size() > ToolApprovalService.MAX_BATCH_DECISIONS) {
+            throw PlatformException.invalid("decisions must contain between 1 and "
+                + ToolApprovalService.MAX_BATCH_DECISIONS + " items");
+        }
+        List<ApprovalDecision> decisions = new ArrayList<>(request.decisions().size());
+        for (int index = 0; index < request.decisions().size(); index++) {
+            ApprovalBatchDecision item = request.decisions().get(index);
+            if (item == null) {
+                throw PlatformException.invalid("decisions[" + index + "] must not be null");
+            }
+            boolean approve;
+            if ("approve".equals(item.decision())) {
+                approve = true;
+            } else if ("reject".equals(item.decision())) {
+                approve = false;
+            } else {
+                throw PlatformException.invalid("decision must be approve or reject");
+            }
+            decisions.add(new ApprovalDecision(item.runId(), item.approvalId(), approve));
+        }
+        List<ApprovalBatchResult> results = approvals.decideBatch(principal, decisions);
+        return new ApprovalBatchResponse(results.stream()
+            .map(result -> new ApprovalBatchResultView(
+                result.index(),
+                result.ok(),
+                result.approval() == null ? null : ApiViews.approval(result.approval()),
+                result.errorCode() == null
+                    ? null
+                    : new ErrorView(result.errorCode(), result.errorMessage())))
+            .toList());
     }
 
     private ToolApprovalView decide(

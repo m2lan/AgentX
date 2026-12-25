@@ -194,7 +194,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 | `externalUserId` | 可选，精确匹配请求所属用户（run owner），1–128 字符。 |
 | `cursor` | 可选，上一页响应头 `X-AgentX-Approval-Next-Cursor` 的不透明值；非法游标返回 `400 invalid_request`。 |
 
-过滤值不能为空或超长，非法值返回 `400 invalid_request`；所有过滤条件都只在原队列内继续收窄，不能改变 tenant/workspace/agent 作用域、排除自己的 run、`running`/`pending` 条件或排序。返回 `ToolApprovalView[]`，结构与 `GET /v1/runs/{runId}/approvals` 相同，**包含 `arguments`**（只有 approver 角色可读取）；响应体形状保持旧客户端兼容。只要还有更多待办，响应头 `X-AgentX-Approval-Next-Cursor` 就返回游标，把该值原样作为下一次请求的 `cursor` 即可继续，最后一页不返回该头。游标只编码上一页最后一条的 `(createdAt, approvalId)` keyset 排序位置，不是授权凭证。没有推送；批准/拒绝仍调用下面的 run 级 approve/reject 接口，并由 `ApprovalAccessPolicy` 再次校验四眼规则。
+过滤值不能为空或超长，非法值返回 `400 invalid_request`；所有过滤条件都只在原队列内继续收窄，不能改变 tenant/workspace/agent 作用域、排除自己的 run、`running`/`pending` 条件或排序。返回 `ToolApprovalView[]`，结构与 `GET /v1/runs/{runId}/approvals` 相同，**包含 `arguments`**（只有 approver 角色可读取）；响应体形状保持旧客户端兼容。只要还有更多待办，响应头 `X-AgentX-Approval-Next-Cursor` 就返回游标，把该值原样作为下一次请求的 `cursor` 即可继续，最后一页不返回该头。游标只编码上一页最后一条的 `(createdAt, approvalId)` keyset 排序位置，不是授权凭证。没有推送；批准/拒绝仍调用下面的 run 级 approve/reject 接口或批量决策接口，并由 `ApprovalAccessPolicy` 再次校验四眼规则。
 
 ```json
 [
@@ -229,6 +229,19 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只影响启动时注册的 `WriteTool` 配置，不新增或改变公共 HTTP 路由、审批视图或事件。被显式允许的写操作仍以普通 `WriteTool` 身份出现在 run 的工具集中，必须先走本节的审批；导入不提供跳过审批、放宽作用域或读取 spec security schemes 的路径。见 [ADR 0026](0026-openapi-write-import.md)。
 
 受控 MCP 客户端（v0.25）：`agentx.connectors.mcp` 启动时读取 `tools/list` 快照，只把 `allowed-tools` 中白名单工具映射到既有 `ReadOnlyTool`/`WriteTool` 端口；只有 `read-only-tools` 是只读，其余允许工具仍是本节的审批写工具。没有新增公共路由、事件、审批字段或幂等字段；MCP 写调用只把 `approvalId` 放进 `tools/call` 的 `_meta["agentx/idempotencyKey"]` 扩展。见 [ADR 0027](0027-mcp-client.md)。
+
+### POST /v1/approvals/batch-decide（v0.26）
+
+一次提交 1–50 条显式审批决定。需要 embed bearer token；每一项仍按单条 approve/reject 的 `ApprovalAccessPolicy` 校验作用域、`approver` 角色、四眼模式和 RUNNING/PENDING 条件，批量不授予额外权限：
+
+```json
+{"decisions":[
+  {"runId":"run_...","approvalId":"apr_...","decision":"approve"},
+  {"runId":"run_...","approvalId":"apr_...","decision":"reject"}
+]}
+```
+
+结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/多级批准或释放 worker 槽位。见 [ADR 0028](0028-batch-approval-decisions.md)。
 
 ### GET /v1/audit/tool-calls
 
