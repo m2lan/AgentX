@@ -42,3 +42,15 @@ node embed-sdk/test/agentx-embed.test.mjs
 ```
 
 Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时。无第三方依赖，不进入 Maven 测试计数。当前只提供客户端 SDK，未提供 iframe/Web Component 或 UI 皮肤。
+
+## 第二宿主（Node 22）无头验收
+
+先构建服务端 jar，然后启动一次性 Echo 服务并运行 Node 宿主脚本：
+
+```powershell
+cd agentx-platform
+mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.49.0-SNAPSHOT.jar
+```
+
+脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

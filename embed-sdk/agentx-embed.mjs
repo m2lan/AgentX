@@ -191,6 +191,11 @@ export class AgentXEmbedClient {
         }
       }
     } finally {
+      try {
+        await reader.cancel();
+      } catch {
+        // The stream may already be closed; releasing the lock is still required.
+      }
       reader.releaseLock();
     }
   }

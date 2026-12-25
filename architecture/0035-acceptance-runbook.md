@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.48）
+# 验收运行手册与当前状态（v0.49）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -10,6 +10,7 @@
 |---|---|---|
 | 全量本地测试 | 通过 | `mvn test`：275 run / 271 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：4 tests，0 fail；不依赖第三方 npm 包，不计入 Maven 测试数 |
+| 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55443 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **275 run / 275 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55443/agentx_test` |
 | PostgreSQL 16 备份/恢复演练 | 通过（2026-12-25） | `./scripts/verify-postgres-backup-restore.ps1`：全量实库测试后 `pg_dump -Fc`，`pg_restore` 到新库 `agentx_restore`，schema 版本 8、全部 AgentX 表行数一致；一次性容器已清理；未做 down migration/checksum |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
@@ -37,7 +38,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.48.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.49.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -142,6 +143,18 @@ cd agentx-platform
 脚本通过 `verify-postgres.ps1 -KeepContainer` 在一次性 `postgres:16-alpine` 容器（默认 `agentx-pg-backup`，HostPort 55450）跑全量实库测试，然后执行 `pg_dump -U agentx -d agentx_test -Fc`，创建新库 `agentx_restore` 并 `pg_restore --no-owner --exit-on-error`；比较 schema 版本及 `agentx_schema_version`/`agentx_session`/`agentx_run`/`agentx_run_event`/`agentx_run_idempotency`/`agentx_tool_approval`/`agentx_quota_window`/`agentx_cost_window`/`agentx_oauth_authorization_state`/`agentx_oauth_user_connection` 的行数，全部一致才输出 `POSTGRES BACKUP/RESTORE DRILL PASSED`。本次实测：schema 版本 8，恢复后 `agentx_session=1`、`agentx_run=1`、`agentx_run_event=7`、`agentx_run_idempotency=1`，其余表计数与源库一致并在结束时删除容器。
 
 这是**恢复演练**而不是迁移回滚：没有 down migration、checksum、时间点恢复或生产定时备份策略；恢复数据后仍应使用目标版本的应用验证。
+
+## 9. 嵌入 SDK 第二宿主无头验收（已验证，v0.49）
+
+```powershell
+cd agentx-platform
+mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.49.0-SNAPSHOT.jar
+```
+
+脚本在随机 loopback 端口启动真实 Spring Boot Echo 服务，使用临时 SQLite 与临时 admin/signing secret；`embed-sdk/acceptance/node-host.mjs` 作为与 Java/Spring 不同的 Node 22 宿主，先用 admin key 换取短时 embed token，然后**只用 `AgentXEmbedClient`**：`createSession → startRun → streamRun`（SSE）→ `waitForRun` → `listEvents`。本次实测输出：`session=sess_9918baec3e664057b31edcdb99a7fe23`、`run=run_a03d8c558eb846eaaaf9809f2afaac80`、`terminal=run.completed`、`events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`、`lastSequence=7`、`reply=AgentX echo: hello embed sdk`、`EMBED SDK NODE HOST ACCEPTANCE PASSED`。服务进程和临时数据库在 finally 清理，admin/embed token 均未写入日志。
+
+这是第二宿主技术栈的无头 API 验收，不是浏览器 UI 验收；仍未提供 iframe、Web Component 或 UI 皮肤。
 
 ## 解除阻塞后需要补的记录
 
