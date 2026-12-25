@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.62（真实无头浏览器验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.63（真实浏览器 iframe 嵌入 smoke）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -74,6 +74,7 @@
 - 审批决定理由（v0.60）：approve/reject 可选 body `{"reason":"..."}`，批量项可带 `reason`；理由 trim、最多 500 字符、空白视为 null；V12 将最终理由存 `agentx_tool_approval.decision_reason`，多审批票理由存 `agentx_tool_approval_vote.reason`；`ToolApprovalView` 追加 `decisionReason`；不改审批授权/四眼/quorum/事件字段。
 - SDK 传递审批理由（v0.61）：`AgentXEmbedClient.approve`/`reject` 支持可选第三参 `{reason}`，省略时仍发送无 body 的兼容请求；`decideBatch` 类型允许每个 decision 带 `reason`；`ToolApprovalView` 类型补 `decisionReason: string | null`。只转发纯文本，服务端仍执行 v0.60 的 strip/500 字符与全部审批授权。
 - 真实无头浏览器验收（v0.62）：`scripts/verify-browser-embed-acceptance.ps1` 启动真实 Echo 服务、临时 SQLite、允许 CORS 的临时静态 origin 和无头 Edge/Chrome；页面经 fragment 接收短时 embed token 后清除 URL，由 SDK 完成 session→run→SSE→waitForRun→events，再由 `<agentx-chat theme="dark">` 提交消息并验证 `agentx-run-complete`、两个气泡、回复和 `--agentx-chat-bg=#111827`。同时修复 `AgentXEmbedClient` 保存 fetch 为方法导致真实浏览器 `Illegal invocation` 的 bug（现包成箭头函数）。无头 Windows 实测通过：SDK run `run_389b08a0fca849a7bdbaa355a12437fb`，chat run `run_d4dc5d8651044ab6abf30d90247a3067`，`message.delta=4`、`lastSequence=7`。仅 smoke，不是跨浏览器矩阵、iframe 沙箱或可访问性验收。
+- 真实浏览器 iframe 嵌入 smoke（v0.63）：同一无头 Edge 验收再加载 `agentx-frame.html#base-url&token&title` iframe，验证 iframe fragment 在渲染后被清空、`<agentx-chat>` 得到 fragment title、经 iframe 内聊天组件发消息并收到 `agentx-run-complete`/正确回复/气泡；随后移除 iframe。实测 SDK `run_15acc7def703447a9fb878ca194b54bd`、chat `run_e2b19a5318c5429db7bef4fd24995996`、iframe `run_52198b7810714ee5b2c0ce81c27b774c`。仍不是带严格 sandbox/CSP 的安全验收或可访问性验收。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -149,7 +150,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.62.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.63.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -715,7 +716,7 @@ curl "http://localhost:8080/v1/audit/tool-calls/summary?from=2026-12-24T00:00:00
 - SDK 不发起 admin 请求，不自动重连 SSE（用最后 `sequence` 作为 `after` 再调用），不绕过 `run.owner` / 审批 / 配额 / 权限；读取 `approval.requested` 后应按既有审批 API 展示并由有权主体决定。
 - v0.50 起 `embed-sdk/agentx-chat.mjs` 自动注册 `<agentx-chat base-url="..." token="..." title="AgentX">` Web Component：shadow DOM 聊天框、用户/助手气泡（只通过 `textContent`，不把模型输出当 HTML）、`message.delta` 增量、Stop 取消、New 重置。属性 `base-url`/`token` 必填，`title`/`placeholder`/`session-title` 可选；v0.59 起 `theme="light|dark|auto"` 可选（默认 light；dark 显式深色；auto 跟随 `prefers-color-scheme`），所有颜色可通过 `--agentx-chat-*` CSS 变量覆盖，元素仍有 `part` 挂点。方法 `sendMessage(text?)`/`cancel()`/`newSession()`；事件 `agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`。`agentx-approval-requested` 只转发公共事件 data（没有参数）；组件不替用户自动批准，宿主仍需按既有审批 API 获取 arguments 并决定。jsdom 测试：`node embed-sdk/test/agentx-chat.test.mjs`（3 个）。
 - v0.52 起可把 `embed-sdk/agentx-frame.html` 嵌入 iframe：`iframe.src = frameUrl + '#' + new URLSearchParams({'base-url': apiBase, token: embedToken, title: 'Support'})`。页面只从 fragment 读取配置，读取后立即 `history.replaceState` 清理 URL fragment，再渲染 `<agentx-chat>`；fragment 不会发给静态文件服务器。`agentx-frame-config.mjs` 校验 http(s) base-url/非空 token，错误不回显 token。iframe 页面仍需托管在 CORS 允许的 origin；没有浏览器 UI/沙箱策略验收。测试：`node embed-sdk/test/iframe-config.test.mjs`（2 个）。
-- v0.59 提供 light/dark/auto 主题变量和 `part` 挂点；v0.62 起 `scripts/verify-browser-embed-acceptance.ps1` 在真实无头 Edge/Chrome 中通过临时 CORS origin 验收 SDK 和 `<agentx-chat theme="dark">`（需本机浏览器，显式运行）。仍没有完整 UI 皮肤、自动重连、iframe 沙箱或可访问性自动化验收。v0.49 已通过 Node 22 第二宿主无头验收：`scripts/verify-embed-sdk-acceptance.ps1 -ServerJar <server jar>` 启动真实 Echo 服务，Node 宿主仅经 SDK 完成 token→session→run→SSE→waitForRun→listEvents，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测 run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，回复 `AgentX echo: hello embed sdk`。
+- v0.59 提供 light/dark/auto 主题变量和 `part` 挂点；v0.62 起 `scripts/verify-browser-embed-acceptance.ps1` 在真实无头 Edge/Chrome 中通过临时 CORS origin 验收 SDK 和 `<agentx-chat theme="dark">`（需本机浏览器，显式运行）；v0.63 同一次运行还加载非 sandbox 的 `agentx-frame.html` iframe，验证 fragment 清除、title 和 iframe 内聊天。仍没有完整 UI 皮肤、自动重连、严格 iframe 沙箱/CSP 或可访问性自动化验收。v0.49 已通过 Node 22 第二宿主无头验收：`scripts/verify-embed-sdk-acceptance.ps1 -ServerJar <server jar>` 启动真实 Echo 服务，Node 宿主仅经 SDK 完成 token→session→run→SSE→waitForRun→listEvents，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测 run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，回复 `AgentX echo: hello embed sdk`。
 
 ### 浏览器 CORS 白名单（可选）
 
@@ -904,6 +905,6 @@ mvn -pl agentx-core -am test
 2. **连接器与业务验收**：接入真实外部 MCP 服务器和真实业务系统，验证资源级授权、租户隔离和写入链路；补 MCP 动态工具发现。
 3. **写操作治理**：补跨重启可恢复的审批挂起、副作用分级、条件审批、顺序多级审批与补偿对账，并检查上游写入的幂等实现。
 4. **可观测性与吞吐**：补指标告警、供应商账单对账、SIEM 死信/重放；评估 PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入，并补 down migration、零停机迁移和高并发 soak 验证。
-5. **嵌入体验**：v0.59 已有 `<agentx-chat>` 的 light/dark/auto 主题变量与 CSS parts；v0.62 已有真实无头 Edge 的 SDK/聊天组件 smoke；仍补跨浏览器矩阵、iframe 沙箱、可访问性验收和完整 UI 皮肤。
+5. **嵌入体验**：v0.59 已有 `<agentx-chat>` 的 light/dark/auto 主题变量与 CSS parts；v0.62 已有真实无头 Edge 的 SDK/聊天组件 smoke，v0.63 增加 iframe 嵌入 smoke；仍补跨浏览器矩阵、严格 iframe 沙箱/CSP、可访问性验收和完整 UI 皮肤。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

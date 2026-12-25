@@ -101,10 +101,61 @@ try {
 
   // Remove the token-bearing attribute before the DOM is dumped.
   chat.remove();
+
+  const frame = document.createElement('iframe');
+  frame.title = 'AgentX iframe acceptance';
+  frame.style.width = '480px';
+  frame.style.height = '420px';
+  const frameLoaded = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('iframe did not load in time')), 15_000);
+    frame.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+  frame.src = `/agentx-frame.html#${new URLSearchParams({
+    'base-url': baseUrl,
+    token,
+    title: 'Iframe acceptance',
+  }).toString()}`;
+  document.body.append(frame);
+  await frameLoaded;
+  const frameWindow = frame.contentWindow;
+  const frameDoc = frame.contentDocument;
+  if (!frameWindow || !frameDoc) throw new Error('iframe document was not accessible');
+  if (frameWindow.location.hash !== '') {
+    throw new Error('iframe page did not clear the fragment');
+  }
+  const frameChat = frameDoc.querySelector('agentx-chat');
+  if (!frameChat) throw new Error('iframe did not render agentx-chat');
+  if (frameChat.getAttribute('title') !== 'Iframe acceptance') {
+    throw new Error('iframe did not apply the fragment title');
+  }
+  const frameCompleted = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('iframe chat timed out')), 30_000);
+    frameChat.addEventListener('agentx-run-complete', (event) => {
+      clearTimeout(timer);
+      resolve(event.detail);
+    }, { once: true });
+    frameChat.addEventListener('agentx-error', (event) => {
+      clearTimeout(timer);
+      reject(new Error(event.detail?.message || 'iframe chat failed'));
+    }, { once: true });
+  });
+  const frameSent = frameChat.sendMessage(message);
+  const frameRun = await frameCompleted;
+  await frameSent;
+  if (frameRun.status !== 'succeeded') throw new Error('iframe chat run did not succeed');
+  if (frameRun.reply !== expectedReply) {
+    throw new Error('iframe chat reply did not match expected');
+  }
+  if (!frameChat.shadowRoot.textContent.includes(expectedReply)) {
+    throw new Error('iframe chat did not render the expected reply');
+  }
+  frame.remove();
+
   report('passed', [
     'BROWSER SDK ACCEPTANCE PASSED',
     `sdkRun=${started.runId}`,
     `chatRun=${chatRun.runId}`,
+    `iframeRun=${frameRun.runId}`,
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
     `theme=${themeBg}`,

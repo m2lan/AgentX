@@ -62,6 +62,8 @@ if (!issued?.token) throw new Error('embed token response did not contain a toke
 const assets = new Map([
   ['/', { type: 'text/html; charset=utf-8', file: path.join(sdkRoot, 'acceptance', 'browser-host.html') }],
   ['/browser-host.html', { type: 'text/html; charset=utf-8', file: path.join(sdkRoot, 'acceptance', 'browser-host.html') }],
+  ['/agentx-frame.html', { type: 'text/html; charset=utf-8', file: path.join(sdkRoot, 'agentx-frame.html') }],
+  ['/agentx-frame-config.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-frame-config.mjs') }],
   ['/agentx-embed.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-embed.mjs') }],
   ['/agentx-chat.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-chat.mjs') }],
 ]);

@@ -96,12 +96,12 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.62.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.63.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。
 
-## 真实无头浏览器验收（v0.62）
+## 真实无头浏览器验收（v0.62–v0.63）
 
 需要已构建 server jar、Node 22+ 和本机 Edge/Chrome；Windows 下须给无头浏览器 wider sandbox：
 
@@ -109,4 +109,4 @@ mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
 ./scripts/verify-browser-embed-acceptance.ps1
 ```
 
-脚本用临时 Echo 服务、临时 SQLite、只允许随机静态 origin 的 CORS 和一次性浏览器 profile。页面只从 URL fragment 读取短时 token 并立即 `history.replaceState` 清除。真实 headless Edge/Chrome 中验证：`AgentXEmbedClient` 的 session→run→SSE→waitForRun→events；`<agentx-chat theme="dark">` 的发送、`agentx-run-complete`、用户/助手气泡、reply 及 computed `--agentx-chat-bg=#111827`。本次实测 SDK run `run_389b08a0fca849a7bdbaa355a12437fb`、chat run `run_d4dc5d8651044ab6abf30d90247a3067`，`lastSequence=7`，输出 `BROWSER SDK ACCEPTANCE PASSED`。该验收还发现并修复了把 `window.fetch` 存为实例方法后在真实浏览器触发 `Illegal invocation` 的 bug（v0.62 改为箭头函数调用）。这是 smoke，不是跨浏览器矩阵、iframe 沙箱、可访问性或完整 UI 验收。
+脚本用临时 Echo 服务、临时 SQLite、只允许随机静态 origin 的 CORS 和一次性浏览器 profile。页面只从 URL fragment 读取短时 token 并立即 `history.replaceState` 清除。真实 headless Edge/Chrome 中验证：`AgentXEmbedClient` 的 session→run→SSE→waitForRun→events；`<agentx-chat theme="dark">` 的发送、`agentx-run-complete`、用户/助手气泡、reply 及 computed `--agentx-chat-bg=#111827`；v0.63 还加载 `agentx-frame.html#base-url&token&title` iframe，验证 fragment 被清除、title、iframe 内聊天完成与 reply。本次实测 SDK run `run_15acc7def703447a9fb878ca194b54bd`、chat run `run_e2b19a5318c5429db7bef4fd24995996`、iframe run `run_52198b7810714ee5b2c0ce81c27b774c`，`lastSequence=7`，输出 `BROWSER SDK ACCEPTANCE PASSED`。该验收还发现并修复了把 `window.fetch` 存为实例方法后在真实浏览器触发 `Illegal invocation` 的 bug（v0.62 改为箭头函数调用）。这是 smoke，不是跨浏览器矩阵、严格 iframe 沙箱/CSP、可访问性或完整 UI 验收。
