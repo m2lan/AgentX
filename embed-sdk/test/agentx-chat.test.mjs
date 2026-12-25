@@ -1,0 +1,152 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'https://host.example/',
+});
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.customElements = dom.window.customElements;
+globalThis.Event = dom.window.Event;
+globalThis.CustomEvent = dom.window.CustomEvent;
+
+const { AGENTX_CHAT_TAG } = await import('../agentx-chat.mjs');
+
+const EVENTS = [
+  { runId: 'run_chat', sequence: 1, type: 'run.started' },
+  { runId: 'run_chat', sequence: 2, type: 'message.delta', text: 'AgentX ' },
+  { runId: 'run_chat', sequence: 3, type: 'message.delta', text: 'echo: hello' },
+  { runId: 'run_chat', sequence: 4, type: 'run.completed' },
+];
+
+function jsonResponse(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function fakeTransport({ failSession = false } = {}) {
+  const requests = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    requests.push({
+      method: init.method || 'GET',
+      path: url.pathname,
+      authorization: init.headers?.Authorization,
+      headers: init.headers,
+      body: init.body,
+    });
+    if (url.pathname === '/v1/sessions') {
+      return failSession
+        ? jsonResponse(429, {
+          code: 'too_many_requests',
+          message: 'Run token quota exceeded',
+        })
+        : jsonResponse(200, { sessionId: 'sess_chat' });
+    }
+    if (url.pathname === '/v1/sessions/sess_chat/runs') {
+      return jsonResponse(202, {
+        runId: 'run_chat',
+        sessionId: 'sess_chat',
+        status: 'queued',
+      });
+    }
+    if (url.pathname === '/v1/runs/run_chat/events/stream') {
+      const sse = EVENTS.map((event) =>
+        `id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+      return new Response(sse, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    if (url.pathname === '/v1/runs/run_chat') {
+      return jsonResponse(200, {
+        runId: 'run_chat',
+        sessionId: 'sess_chat',
+        status: 'succeeded',
+        reply: 'AgentX echo: hello',
+        error: null,
+      });
+    }
+    if (url.pathname === '/v1/runs/run_chat/events') {
+      return jsonResponse(200, EVENTS);
+    }
+    return jsonResponse(404, { code: 'not_found', message: 'not found' });
+  };
+  return requests;
+}
+
+function mount() {
+  const element = document.createElement(AGENTX_CHAT_TAG);
+  element.setAttribute('base-url', 'https://agentx.example');
+  element.setAttribute('token', 'embed-token');
+  document.body.append(element);
+  return element;
+}
+
+function submit(element, message) {
+  const textarea = element.shadowRoot.querySelector('textarea');
+  textarea.value = message;
+  const form = element.shadowRoot.querySelector('form');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+test('Web Component creates a session, streams text into a bubble and emits events', async () => {
+  const requests = fakeTransport();
+  const element = mount();
+  const completed = new Promise((resolve) => {
+    element.addEventListener('agentx-run-complete', (event) => resolve(event.detail), {
+      once: true,
+    });
+  });
+  const seenEvents = [];
+  element.addEventListener('agentx-event', (event) => seenEvents.push(event.detail.type));
+
+  submit(element, 'hello');
+  const run = await completed;
+
+  assert.equal(run.status, 'succeeded');
+  assert.equal(run.reply, 'AgentX echo: hello');
+  assert.equal(
+    element.shadowRoot.querySelector('.bubble.assistant').textContent,
+    'AgentX echo: hello',
+  );
+  assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Done');
+  assert.deepEqual(seenEvents, ['run.started', 'message.delta', 'message.delta', 'run.completed']);
+  assert.equal(requests[0].authorization, 'Bearer embed-token');
+  assert.equal(requests[0].method, 'POST');
+  assert.ok(requests.every((request) =>
+    request.authorization === 'Bearer embed-token' || request.path.endsWith('/events/stream')));
+  assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+  element.remove();
+});
+
+test('Web Component shows a safe error bubble and emits agentx-error for a 429', async () => {
+  fakeTransport({ failSession: true });
+  const element = mount();
+  const errorEvent = new Promise((resolve) => {
+    element.addEventListener('agentx-error', (event) => resolve(event.detail), {
+      once: true,
+    });
+  });
+
+  submit(element, 'hello');
+  const error = await errorEvent;
+
+  assert.equal(error.code, 'too_many_requests');
+  assert.equal(error.status, 429);
+  assert.equal(error.message, 'Run token quota exceeded');
+  assert.equal(
+    element.shadowRoot.querySelector('.bubble.error').textContent,
+    'Run token quota exceeded',
+  );
+  assert.equal(
+    element.shadowRoot.querySelector('.status').textContent,
+    'Run token quota exceeded',
+  );
+  assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+  element.remove();
+});

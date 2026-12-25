@@ -34,14 +34,36 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 
 非 2xx 抛 `AgentXEmbedError`，含 `status` 与可选 `code`；超时使用 `code='wait_timeout'`。未知字段请以 [API.md](../architecture/API.md) 为准。跨 origin 使用时必须配置 `agentx.cors.allowed-origins` 且包含页面 origin；允许的请求头已包含 `Authorization`、`Content-Type`、`Idempotency-Key`。
 
+## `<agentx-chat>` Web Component（v0.50）
+
+```html
+<script type="module" src="./agentx-chat.mjs"></script>
+<agentx-chat base-url="https://agentx.example.com" token="…短时 embed token…"
+  title="Support" placeholder="Ask AgentX…"></agentx-chat>
+<script type="module">
+  const chat = document.querySelector('agentx-chat');
+  chat.addEventListener('agentx-approval-requested', (event) => {
+    // 这里只收到公共事件的 data（approvalId/toolCallId/toolName/status）；
+    // 参数仍须用有权主体的 token 从既有审批 API 读取，组件不会自动批准。
+  });
+  chat.addEventListener('agentx-run-complete', (event) => console.log(event.detail.reply));
+</script>
+```
+
+- 属性：`base-url`、`token` 必填；`title`、`placeholder`、`session-title` 可选。改变 base-url/token 会丢弃旧 client 并中止当前流。
+- 方法：`sendMessage(text?)`、`cancel()`（调用 `POST /v1/runs/{id}/cancel` 后等待终态事件）、`newSession()`（清空 DOM 与 session）。
+- 事件：`agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`；均为 `CustomEvent`，`composed/bubbles`，detail 为对应公开视图/安全消息。
+- 所有用户与模型输出用 `textContent` 写入 bubble；静态 shadow template 不含动态内容。无自动轮询重连、无 iframe、无审批面板/UI 皮肤；`qa`/可访问性仍需浏览器级验收。`jsdom` 只是开发测试依赖（devDependency），SDK 运行时无第三方依赖。
+
 ## 测试
 
 ```powershell
 cd agentx-platform
 node embed-sdk/test/agentx-embed.test.mjs
+node embed-sdk/test/agentx-chat.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时。无第三方依赖，不进入 Maven 测试计数。当前只提供客户端 SDK，未提供 iframe/Web Component 或 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有 iframe、审批面板或 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -50,7 +72,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.49.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.50.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

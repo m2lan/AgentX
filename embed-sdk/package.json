@@ -1,0 +1,9 @@
+{
+  "name": "agentx-embed-sdk",
+  "private": true,
+  "type": "module",
+  "description": "Zero-runtime-dependency ES module SDK and optional Web Component for AgentX",
+  "devDependencies": {
+    "jsdom": "^27.4.0"
+  }
+}

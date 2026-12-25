@@ -1,0 +1,279 @@
+/**
+ * Optional zero-dependency Web Component built on AgentXEmbedClient.
+ *
+ * Importing this module in a browser registers <agentx-chat>. It is a
+ * minimal chat surface (shadow DOM, text-only model output, cancel button and
+ * approval event forwarding), not a full application or a replacement for
+ * the host's own consent/approval UI.
+ */
+
+import { AgentXEmbedClient } from './agentx-embed.mjs';
+
+export const AGENTX_CHAT_TAG = 'agentx-chat';
+const BaseElement = typeof globalThis.HTMLElement !== 'undefined'
+  ? globalThis.HTMLElement
+  : class {};
+
+const TEMPLATE = `
+<style>
+  :host { display: block; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }
+  .chat { border: 1px solid #d1d5db; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
+  .title { font-weight: 650; font-size: 15px; }
+  button { border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1f2937; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  .messages { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 110px; max-height: 420px; overflow: auto; }
+  .bubble { max-width: 88%; padding: 8px 11px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+  .bubble.user { align-self: flex-end; background: #2563eb; color: #fff; }
+  .bubble.assistant { align-self: flex-start; background: #f3f4f6; color: #111827; }
+  .bubble.assistant:empty::before { content: "…"; color: #6b7280; }
+  .bubble.error { align-self: flex-start; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  form { display: flex; gap: 8px; align-items: flex-end; padding: 8px; border-top: 1px solid #e5e7eb; }
+  textarea { flex: 1; min-height: 42px; max-height: 140px; resize: vertical; border: 1px solid #cbd5e1; border-radius: 9px; padding: 8px; font: inherit; }
+  .actions { display: flex; gap: 6px; }
+  .status { min-height: 20px; padding: 0 12px 8px; color: #6b7280; font-size: 12px; }
+</style>
+<section class="chat" part="root">
+  <header part="header">
+    <span class="title" part="title"></span>
+    <button class="new" type="button" part="new-session">New</button>
+  </header>
+  <div class="messages" part="messages" role="log" aria-live="polite"></div>
+  <form part="form">
+    <textarea part="input" rows="2" aria-label="Message"></textarea>
+    <div class="actions">
+      <button class="cancel" type="button" part="cancel" hidden>Stop</button>
+      <button class="send" type="submit" part="send">Send</button>
+    </div>
+  </form>
+  <div class="status" part="status" role="status"></div>
+</section>`;
+
+export class AgentXChatElement extends BaseElement {
+  static get observedAttributes() {
+    return ['base-url', 'token', 'title', 'placeholder'];
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.shadowRoot.innerHTML = TEMPLATE;
+    this._client = null;
+    this._sessionId = null;
+    this._runId = null;
+    this._abort = null;
+    this._sending = false;
+    this._title = this.shadowRoot.querySelector('.title');
+    this._messages = this.shadowRoot.querySelector('.messages');
+    this._form = this.shadowRoot.querySelector('form');
+    this._textarea = this.shadowRoot.querySelector('textarea');
+    this._send = this.shadowRoot.querySelector('.send');
+    this._cancel = this.shadowRoot.querySelector('.cancel');
+    this._status = this.shadowRoot.querySelector('.status');
+    this._form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.sendMessage();
+    });
+    this._textarea.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        void this.sendMessage();
+      }
+    });
+    this._cancel.addEventListener('click', () => {
+      void this.cancel();
+    });
+    this.shadowRoot.querySelector('.new').addEventListener('click', () => {
+      this.newSession();
+    });
+    this._refreshLabels();
+  }
+
+  connectedCallback() {
+    this._refreshLabels();
+  }
+
+  disconnectedCallback() {
+    this._abort?.abort();
+  }
+
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (oldValue === newValue) return;
+    this._refreshLabels();
+    if (name === 'base-url' || name === 'token') {
+      this._client = null;
+      this._abort?.abort();
+    }
+  }
+
+  _refreshLabels() {
+    const title = this.getAttribute('title') || 'AgentX';
+    const placeholder = this.getAttribute('placeholder') || 'Ask AgentX…';
+    if (this._title) this._title.textContent = title;
+    if (this._textarea) this._textarea.placeholder = placeholder;
+  }
+
+  _ensureClient() {
+    if (!this._client) {
+      this._client = new AgentXEmbedClient({
+        baseUrl: this.getAttribute('base-url'),
+        token: this.getAttribute('token'),
+      });
+    }
+    return this._client;
+  }
+
+  _setBusy(busy) {
+    this._send.disabled = busy;
+    this._cancel.hidden = !busy;
+    this._cancel.disabled = !busy;
+    this._textarea.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  _statusText(text) {
+    this._status.textContent = text;
+  }
+
+  _append(role, text) {
+    const bubble = this.shadowRoot.ownerDocument.createElement('div');
+    bubble.className = `bubble ${role}`;
+    bubble.textContent = text;
+    this._messages.append(bubble);
+    this._messages.scrollTop = this._messages.scrollHeight;
+    return bubble;
+  }
+
+  _dispatch(name, detail) {
+    this.dispatchEvent(new CustomEvent(name, {
+      detail,
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  newSession() {
+    this._abort?.abort();
+    this._sessionId = null;
+    this._runId = null;
+    this._messages.replaceChildren();
+    this._statusText('');
+  }
+
+  async cancel() {
+    if (!this._client || !this._runId || !this._sending) return;
+    try {
+      await this._client.cancelRun(this._runId);
+      this._statusText('Cancelling…');
+    } catch (error) {
+      this._dispatchError(error);
+    }
+  }
+
+  /**
+   * Sends one message. When called from the form it uses the textarea;
+   * programmatic callers may pass the text explicitly.
+   */
+  async sendMessage(text) {
+    const message = (text ?? this._textarea.value).trim();
+    if (!message || this._sending) return;
+    const client = this._ensureClient();
+    this._textarea.value = '';
+    this._sending = true;
+    this._setBusy(true);
+    this._append('user', message);
+    const assistant = this._append('assistant', '');
+    this._statusText('Connecting…');
+    const controller = new AbortController();
+    this._abort = controller;
+    try {
+      if (!this._sessionId) {
+        const session = await client.createSession({
+          title: this.getAttribute('session-title') || 'AgentX chat',
+        });
+        this._sessionId = session.sessionId;
+      }
+      const started = await client.startRun(this._sessionId, message);
+      this._runId = started.runId;
+      this._dispatch('agentx-run-started', {
+        runId: started.runId,
+        sessionId: this._sessionId,
+      });
+      let terminal = null;
+      for await (const event of client.streamRun(started.runId, {
+        after: 0,
+        signal: controller.signal,
+      })) {
+        if (controller.signal.aborted) break;
+        this._dispatch('agentx-event', event);
+        if (event.type === 'message.delta' && typeof event.text === 'string') {
+          assistant.textContent += event.text;
+        } else if (event.type === 'approval.requested') {
+          this._statusText('Approval required');
+          this._dispatch('agentx-approval-requested', event.data ?? {});
+        }
+        if (event.type === 'run.completed' || event.type === 'run.failed'
+            || event.type === 'run.cancelled') {
+          terminal = event;
+          break;
+        }
+      }
+      if (terminal?.type === 'run.completed') {
+        const finalRun = await client.waitForRun(started.runId, {
+          intervalMs: 50,
+          timeoutMs: 10_000,
+          signal: controller.signal,
+        });
+        if (typeof finalRun.reply === 'string') assistant.textContent = finalRun.reply;
+        this._statusText('Done');
+        this._dispatch('agentx-run-complete', finalRun);
+      } else if (terminal) {
+        const message = terminal.type === 'run.failed'
+          ? (terminal.error || 'Run failed')
+          : 'Run cancelled';
+        this._statusText(message);
+        this._append('error', message);
+        this._dispatch('agentx-run-terminal', terminal);
+      } else {
+        throw new Error('SSE stream ended without a terminal event');
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError' || controller.signal.aborted) {
+        this._statusText('Stopped');
+      } else {
+        this._statusText(error?.message || 'AgentX request failed');
+        this._append('error', error?.message || 'AgentX request failed');
+        this._dispatchError(error);
+      }
+    } finally {
+      if (this._abort === controller) this._abort = null;
+      this._sending = false;
+      this._setBusy(false);
+    }
+  }
+
+  _dispatchError(error) {
+    this._dispatch('agentx-error', {
+      message: error?.message || 'AgentX request failed',
+      status: error?.status ?? 0,
+      code: error?.code ?? null,
+    });
+  }
+}
+
+/**
+ * Registers the custom element on the supplied window/global (browser by
+ * default). Returns false when already registered.
+ */
+export function registerAgentXChat(target = globalThis) {
+  if (!target?.customElements || !target?.HTMLElement) {
+    throw new TypeError('customElements and HTMLElement are required');
+  }
+  if (target.customElements.get(AGENTX_CHAT_TAG)) return false;
+  target.customElements.define(AGENTX_CHAT_TAG, AgentXChatElement);
+  return true;
+}
+
+if (typeof globalThis.customElements !== 'undefined'
+  && typeof globalThis.HTMLElement !== 'undefined') {
+  registerAgentXChat();
+}
