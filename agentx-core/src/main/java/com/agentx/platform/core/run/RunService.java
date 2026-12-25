@@ -2,6 +2,8 @@ package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.quota.QuotaScope;
+import com.agentx.platform.core.quota.RunQuotaService;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
@@ -22,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
@@ -39,6 +42,7 @@ public final class RunService {
     private static final Duration DEFAULT_CANCEL_CHECK_INTERVAL = Duration.ofMillis(250);
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
+    private static final String TOKEN_QUOTA_EXCEEDED_ERROR = "Run token quota exceeded";
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
     private final SessionService sessions;
@@ -49,6 +53,7 @@ public final class RunService {
     private final ConversationHistoryPolicy historyPolicy;
     private final long maxTotalTokens;
     private final Duration cancelCheckInterval;
+    private final RunQuotaService quotas;
 
     public RunService(
         SessionService sessions,
@@ -126,6 +131,21 @@ public final class RunService {
         long maxTotalTokens,
         Duration cancelCheckInterval
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, historyPolicy, maxTotalTokens,
+            cancelCheckInterval, null);
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens,
+        Duration cancelCheckInterval,
+        RunQuotaService quotas
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
@@ -141,6 +161,7 @@ public final class RunService {
         }
         this.maxTotalTokens = maxTotalTokens;
         this.cancelCheckInterval = cancelCheckInterval;
+        this.quotas = quotas;
     }
 
     public RunStartResult start(
@@ -152,6 +173,22 @@ public final class RunService {
         validateMessage(message);
         String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
         AgentSession session = sessions.requireOwned(principal, sessionId);
+        if (normalizedKey != null) {
+            Optional<AgentRun> existing = runs.findByIdempotencyKey(sessionId, normalizedKey);
+            if (existing.isPresent()) {
+                AgentRun run = existing.get();
+                if (!run.input().equals(message)) {
+                    throw new PlatformException(
+                        PlatformException.Code.CONFLICT,
+                        "Idempotency-Key was already used with a different message"
+                    );
+                }
+                return new RunStartResult(run, false);
+            }
+        }
+        if (quotas != null) {
+            quotas.checkRunStart(principal);
+        }
         Instant now = clock.instant();
         AgentRun queued = new AgentRun(
             "run_" + UUID.randomUUID().toString().replace("-", ""),
@@ -244,6 +281,10 @@ public final class RunService {
                     } else if (output instanceof ModelUsage usage) {
                         appendWithLease(running, workerId, () -> runs.appendModelUsage(
                             running.runId(), workerId, usage, clock.instant()));
+                        if (quotas != null
+                            && quotas.recordTokens(QuotaScope.of(running), usage.totalTokens())) {
+                            throw new TokenQuotaExceededSignal();
+                        }
                         if (maxTotalTokens > 0
                             && usedTokens.addAndGet(usage.totalTokens()) > maxTotalTokens) {
                             throw new TokenBudgetExceededSignal();
@@ -256,6 +297,9 @@ public final class RunService {
         } catch (TokenBudgetExceededSignal ignored) {
             return failIfStillRunning(
                 running, workerId, reply.toString(), TOKEN_BUDGET_EXCEEDED_ERROR);
+        } catch (TokenQuotaExceededSignal ignored) {
+            return failIfStillRunning(
+                running, workerId, reply.toString(), TOKEN_QUOTA_EXCEEDED_ERROR);
         } catch (PersistenceFailure failure) {
             throw failure.cause;
         } catch (RuntimeException runtimeFailure) {
@@ -465,6 +509,9 @@ public final class RunService {
     }
 
     private static final class TokenBudgetExceededSignal extends RuntimeException {
+    }
+
+    private static final class TokenQuotaExceededSignal extends RuntimeException {
     }
 
     private static final class PersistenceFailure extends RuntimeException {

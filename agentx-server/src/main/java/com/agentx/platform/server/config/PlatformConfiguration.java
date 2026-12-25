@@ -7,6 +7,9 @@ import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
+import com.agentx.platform.core.quota.QuotaStore;
+import com.agentx.platform.core.quota.RunLimitPolicy;
+import com.agentx.platform.core.quota.RunQuotaService;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.run.ConversationHistoryPolicy;
@@ -15,6 +18,7 @@ import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
+import com.agentx.platform.persistence.jdbc.JdbcQuotaStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
@@ -98,6 +102,32 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    RunLimitPolicy runLimitPolicy(
+        @Value("${agentx.limits.run-starts.max:0}") long maxRunStarts,
+        @Value("${agentx.limits.run-starts.window-seconds:60}") long runStartWindowSeconds,
+        @Value("${agentx.limits.tokens.max:0}") long maxTokens,
+        @Value("${agentx.limits.tokens.window-hours:24}") long tokenWindowHours
+    ) {
+        return new RunLimitPolicy(
+            maxRunStarts,
+            Duration.ofSeconds(runStartWindowSeconds),
+            maxTokens,
+            Duration.ofHours(tokenWindowHours)
+        );
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    QuotaStore quotaStore(JdbcTemplate jdbc) {
+        return new JdbcQuotaStore(jdbc);
+    }
+
+    @Bean
+    RunQuotaService runQuotaService(QuotaStore quotaStore, RunLimitPolicy policy, Clock clock) {
+        return new RunQuotaService(quotaStore, policy, clock);
+    }
+
+    @Bean
     @DependsOn("schemaMigrator")
     ToolApprovalStore toolApprovalStore(
         JdbcTemplate jdbc,
@@ -154,7 +184,8 @@ public class PlatformConfiguration {
         @Value("${agentx.history.max-chars:32000}") int maxHistoryChars,
         @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens,
         @Value("${agentx.run.timeout-ms:300000}") long timeoutMs,
-        @Value("${agentx.run.cancel-check-interval-ms:250}") long cancelCheckIntervalMs
+        @Value("${agentx.run.cancel-check-interval-ms:250}") long cancelCheckIntervalMs,
+        RunQuotaService quotaService
     ) {
         return new RunService(
             sessions,
@@ -164,7 +195,8 @@ public class PlatformConfiguration {
             Duration.ofMillis(timeoutMs),
             new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars),
             maxTotalTokens,
-            Duration.ofMillis(cancelCheckIntervalMs)
+            Duration.ofMillis(cancelCheckIntervalMs),
+            quotaService
         );
     }
 }

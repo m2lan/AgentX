@@ -29,6 +29,13 @@ public interface RunStore {
         return create(queuedRun, null);
     }
 
+    /**
+     * Looks up the run previously created under this session's idempotency
+     * key without consuming a new run or changing any state. A null key or
+     * session has no match.
+     */
+    Optional<AgentRun> findByIdempotencyKey(String sessionId, String idempotencyKey);
+
     AgentRun markRunning(String runId, String workerId, Instant startedAt, Instant leaseExpiresAt);
 
     boolean renewLease(

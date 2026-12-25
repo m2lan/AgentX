@@ -83,6 +83,21 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_run_event", "data_json"));
         assertTrue(tableExists(env.jdbc(), "agentx_run_idempotency"));
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval"));
+        assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
+    }
+
+    @Test
+    void upgradesV05DatabaseByApplyingTheQuotaWindowMigration() {
+        Env env = env("v05-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_quota_window");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 5 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_quota_window"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
     }
 
     @Test

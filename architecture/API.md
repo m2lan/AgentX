@@ -94,6 +94,8 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 同一会话重复使用同一个 `Idempotency-Key` 且消息相同时，返回原 run 和 `200 OK`，不会创建新 run；消息不同返回 `409 conflict`。没有 key 的请求重试可能重复创建。空消息、过长消息、非法 key 和错误请求体返回 `400`。
 
+运行限流与 token 配额（v0.30）：配置 `agentx.limits.run-starts.max`/`window-seconds` 与 `agentx.limits.tokens.max`/`window-hours` 后（默认 0 关闭），平台按 token 中的 tenant/workspace/agent/externalUserId 主体、在按 Unix epoch 对齐的固定窗口内计数。已存在的幂等键重放先返回原 run (200)，不消耗额度；无效 message/session 不进入限额检查。token 配额先检查（当前窗口 `used >= max` 返回 `429 too_many_requests`、`Run token quota exceeded`），通过后新 run 消耗一次 start 计数（窗口已满返回 `429 too_many_requests`、`Run rate limit exceeded`）。被拒绝的请求不创建 run。每次 `model.usage` 写入后把 `totalTokens` 记入该主体当前窗口，累计严格大于 max 时当前 run 失败为 `error="Run token quota exceeded"` 并保留已记录的 usage 与部分回复。计数存于 `agentx_quota_window`（schema V6）；并发 run 之间没有 token 预留，配额是 provider 报告后的用量控制，不是调用前预估/计费。详见 [ADR 0032](0032-run-rate-limits-and-token-quota.md)。
+
 ### GET /v1/runs/{runId}
 
 只对 run 所属用户返回运行视图，否则 `404`。
@@ -335,6 +337,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 | 403 | `forbidden` | 身份有效但缺少动作权限（如四眼模式下 owner 尝试决定自己的审批、无 `approver` 角色访问审批队列、无 `auditor` 角色访问审计） |
 | 404 | `not_found` | 资源不存在或不属于 token 主体 |
 | 409 | `conflict` | 幂等键被不同消息复用、资源已终结或并发状态冲突 |
+| 429 | `too_many_requests` | 运行起始频率超限（`Run rate limit exceeded`）或当前主体 token 配额耗尽（`Run token quota exceeded`） |
 | 500 | `internal_error` | 未预期错误 |
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
@@ -345,6 +348,6 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 - 双人/多级审批、审批条件和写操作补偿。
 - 真实 MCP 业务服务器验收、OAuth 授权/刷新流程、Agent 配置、模型配置与评测 API。
-- OpenID Connect / 宿主令牌交换、配额、审计投递。
+- OpenID Connect / 宿主令牌交换、策略引擎与差异化配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

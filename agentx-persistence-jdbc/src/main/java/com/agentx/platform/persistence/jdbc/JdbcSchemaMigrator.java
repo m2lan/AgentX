@@ -37,9 +37,10 @@ public final class JdbcSchemaMigrator {
         new Migration(2, "db/migration/V2__run_leases.sql"),
         new Migration(3, "db/migration/V3__structured_event_data.sql"),
         new Migration(4, "db/migration/V4__write_tool_approvals.sql"),
-        new Migration(5, "db/migration/V5__run_role_snapshot.sql")
+        new Migration(5, "db/migration/V5__run_role_snapshot.sql"),
+        new Migration(6, "db/migration/V6__run_quota_windows.sql")
     );
-    public static final int CURRENT_VERSION = 5;
+    public static final int CURRENT_VERSION = 6;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);

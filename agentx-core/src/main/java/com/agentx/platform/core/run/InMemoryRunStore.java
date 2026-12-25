@@ -48,6 +48,18 @@ public final class InMemoryRunStore implements RunStore {
     }
 
     @Override
+    public synchronized Optional<AgentRun> findByIdempotencyKey(
+        String sessionId,
+        String idempotencyKey
+    ) {
+        if (sessionId == null || idempotencyKey == null) {
+            return Optional.empty();
+        }
+        String runId = idempotencyRuns.get(key(sessionId, idempotencyKey));
+        return runId == null ? Optional.empty() : Optional.ofNullable(runs.get(runId));
+    }
+
+    @Override
     public synchronized AgentRun markRunning(
         String runId,
         String workerId,

@@ -1,0 +1,106 @@
+package com.agentx.platform.core.quota;
+
+import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class RunQuotaServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-23T04:00:30.500Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final Principal ALICE = principal("alice");
+    private static final Principal BOB = principal("bob");
+
+    @Test
+    void disabledPolicyDoesNotChargeStartsOrTokens() {
+        RunQuotaService service = new RunQuotaService(
+            new InMemoryQuotaStore(), RunLimitPolicy.disabled(), CLOCK);
+
+        service.checkRunStart(ALICE);
+        service.checkRunStart(ALICE);
+        assertFalse(service.recordTokens(QuotaScope.of(ALICE), 1_000_000));
+    }
+
+    @Test
+    void runStartLimitIsPerScopeAlignedAndConsumesOneStartPerAcceptedCheck() {
+        InMemoryQuotaStore store = new InMemoryQuotaStore();
+        RunQuotaService service = new RunQuotaService(
+            store,
+            new RunLimitPolicy(2, Duration.ofSeconds(60), 0, Duration.ofHours(1)),
+            CLOCK
+        );
+
+        service.checkRunStart(ALICE);
+        service.checkRunStart(ALICE);
+        PlatformException limited = assertThrows(
+            PlatformException.class, () -> service.checkRunStart(ALICE));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, limited.code());
+        assertEquals("Run rate limit exceeded", limited.getMessage());
+
+        // A different server-resolved principal has its own counter.
+        service.checkRunStart(BOB);
+
+        // A new fixed window starts at the next aligned minute.
+        RunQuotaService nextWindow = new RunQuotaService(
+            store,
+            new RunLimitPolicy(2, Duration.ofSeconds(60), 0, Duration.ofHours(1)),
+            Clock.fixed(NOW.plusSeconds(60), ZoneOffset.UTC)
+        );
+        nextWindow.checkRunStart(ALICE);
+    }
+
+    @Test
+    void tokenQuotaCountsUsageInTheFixedWindowAndExcessFailsOnlyTheCurrentScope() {
+        InMemoryQuotaStore store = new InMemoryQuotaStore();
+        RunLimitPolicy policy = new RunLimitPolicy(
+            0, Duration.ofMinutes(1), 25, Duration.ofHours(1));
+        RunQuotaService service = new RunQuotaService(store, policy, CLOCK);
+        QuotaScope alice = QuotaScope.of(ALICE);
+
+        assertFalse(service.recordTokens(alice, 10));
+        assertFalse(service.recordTokens(alice, 15));
+        long windowStart = Math.floorDiv(NOW.toEpochMilli(), Duration.ofHours(1).toMillis())
+            * Duration.ofHours(1).toMillis();
+        assertEquals(25, store.tokensUsed(alice, windowStart));
+
+        PlatformException exhausted = assertThrows(
+            PlatformException.class, () -> service.checkRunStart(ALICE));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, exhausted.code());
+        assertEquals("Run token quota exceeded", exhausted.getMessage());
+        service.checkRunStart(BOB);
+
+        // The usage event that crosses the maximum is still counted; the
+        // calling run is then failed by RunService (not silently allowed).
+        assertTrue(service.recordTokens(alice, 1));
+        assertEquals(26, store.tokensUsed(alice, windowStart));
+        assertTrue(service.recordTokens(alice, 5));
+        assertEquals(31, store.tokensUsed(alice, windowStart));
+
+        // Zero or negative usage never changes a counter or crosses a limit.
+        assertFalse(service.recordTokens(alice, 0));
+        assertFalse(service.recordTokens(alice, -10));
+        assertEquals(31, store.tokensUsed(alice, windowStart));
+
+        // A new aligned window has its own quota.
+        RunQuotaService nextWindow = new RunQuotaService(
+            store, policy, Clock.fixed(NOW.plus(Duration.ofHours(1)), ZoneOffset.UTC));
+        nextWindow.checkRunStart(ALICE);
+    }
+
+    private static Principal principal(String user) {
+        return new Principal(
+            "tenant-a", "workspace-1", user, "agent-1", "embed",
+            NOW.plusSeconds(60), Set.of());
+    }
+}

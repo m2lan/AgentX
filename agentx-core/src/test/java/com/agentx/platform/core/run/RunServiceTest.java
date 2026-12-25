@@ -2,6 +2,9 @@ package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.quota.InMemoryQuotaStore;
+import com.agentx.platform.core.quota.RunLimitPolicy;
+import com.agentx.platform.core.quota.RunQuotaService;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
@@ -350,6 +353,58 @@ class RunServiceTest {
     }
 
     @Test
+    void runStartRateLimitCountsNewStartsButIdempotentReplayReturnsTheExistingRun() {
+        RunQuotaService quotas = new RunQuotaService(
+            new InMemoryQuotaStore(),
+            new RunLimitPolicy(1, Duration.ofMinutes(1), 0, Duration.ofHours(24)),
+            clock
+        );
+        RunService service = service(
+            request -> Flux.just(new RuntimeOutput.TextDelta("ok")), quotas);
+
+        RunStartResult first = service.start(ALICE, session.sessionId(), "hello", "limit-key");
+        assertTrue(first.created());
+        RunStartResult replay = service.start(ALICE, session.sessionId(), "hello", "limit-key");
+        assertFalse(replay.created());
+        assertEquals(first.run().runId(), replay.run().runId());
+
+        PlatformException limited = assertThrows(PlatformException.class,
+            () -> service.start(ALICE, session.sessionId(), "second", "limit-key-2"));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, limited.code());
+        assertEquals("Run rate limit exceeded", limited.getMessage());
+        assertFalse(service.start(ALICE, session.sessionId(), "hello", "limit-key").created());
+    }
+
+    @Test
+    void tokenQuotaExceededFailsTheRunAfterRecordingUsageAndBlocksFurtherStarts() {
+        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();
+        RunQuotaService quotas = new RunQuotaService(
+            quotaStore,
+            new RunLimitPolicy(0, Duration.ofMinutes(1), 25, Duration.ofHours(24)),
+            clock
+        );
+        RunService service = service(request -> Flux.just(
+            new ModelUsage("call_1", "qwen-test", 20, 0, 0, 0, 0, 0, 20, 0.1),
+            new RuntimeOutput.TextDelta("partial "),
+            new ModelUsage("call_2", "qwen-test", 10, 0, 0, 0, 0, 0, 10, 0.1),
+            new RuntimeOutput.TextDelta("late")
+        ), quotas);
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "token-quota");
+
+        assertEquals(RunStatus.FAILED, run.status());
+        assertEquals("Run token quota exceeded", run.error());
+        assertEquals("partial ", run.reply());
+        assertEquals(2, service.events(ALICE, run.runId()).stream()
+            .filter(event -> RunEventTypes.MODEL_USAGE.equals(event.type())).count());
+
+        PlatformException exhausted = assertThrows(PlatformException.class,
+            () -> service.start(ALICE, session.sessionId(), "again", "token-quota-2"));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, exhausted.code());
+        assertEquals("Run token quota exceeded", exhausted.getMessage());
+    }
+
+    @Test
     void expiredLeaseBlocksWritesAndReaperFailsRunWithoutRetrying() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("never")));
         AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
@@ -419,6 +474,20 @@ class RunServiceTest {
             Duration.ofSeconds(5),
             ConversationHistoryPolicy.defaults(),
             maxTotalTokens
+        );
+    }
+
+    private RunService service(AgentRuntime runtime, RunQuotaService quotas) {
+        return new RunService(
+            sessionService,
+            runStore,
+            runtime,
+            clock,
+            Duration.ofSeconds(5),
+            ConversationHistoryPolicy.defaults(),
+            0,
+            Duration.ofMillis(250),
+            quotas
         );
     }
 

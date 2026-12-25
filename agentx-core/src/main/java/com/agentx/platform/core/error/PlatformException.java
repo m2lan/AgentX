@@ -8,6 +8,7 @@ public final class PlatformException extends RuntimeException {
         FORBIDDEN,
         NOT_FOUND,
         CONFLICT,
+        TOO_MANY_REQUESTS,
         INTERNAL
     }
 
@@ -37,6 +38,10 @@ public final class PlatformException extends RuntimeException {
 
     public static PlatformException notFound(String message) {
         return new PlatformException(Code.NOT_FOUND, message);
+    }
+
+    public static PlatformException tooManyRequests(String message) {
+        return new PlatformException(Code.TOO_MANY_REQUESTS, message);
     }
 
     public static PlatformException internal(String message, Throwable cause) {

@@ -118,6 +118,14 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
+    public Optional<AgentRun> findByIdempotencyKey(String sessionId, String idempotencyKey) {
+        if (sessionId == null || idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return findIdempotent(sessionId, idempotencyKey);
+    }
+
+    @Override
     public AgentRun markRunning(
         String runId,
         String workerId,
