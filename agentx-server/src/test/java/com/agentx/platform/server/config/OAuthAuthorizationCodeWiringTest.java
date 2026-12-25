@@ -2,14 +2,21 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.server.AgentxPlatformApplication;
+import com.agentx.platform.server.oauth.OAuthAuthorizationCodeProviderConfig;
+import com.agentx.platform.server.oauth.OAuthClientConfig;
 import com.agentx.platform.server.oauth.OAuthUserAuthorizationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OAuthAuthorizationCodeWiringTest {
 
@@ -59,5 +66,41 @@ class OAuthAuthorizationCodeWiringTest {
             context.getBean(org.springframework.jdbc.core.JdbcTemplate.class).queryForObject(
                 "SELECT COUNT(*) FROM agentx_oauth_user_connection", Long.class);
         }
+    }
+
+    @Test
+    void sharedAndPerUserOAuthProvidersCannotClaimTheSameTool() {
+        OAuthClientsProperties shared = new OAuthClientsProperties();
+        OAuthClientsProperties.Client client = new OAuthClientsProperties.Client();
+        client.setName("crm-shared");
+        client.setTokenUri("http://127.0.0.1:1/token");
+        client.setClientId("client-id");
+        client.setClientSecret("client-secret");
+        client.setAllowedTools(List.of("lookup_customer"));
+        shared.setClients(List.of(client));
+
+        OAuthAuthorizationCodeProviderConfig userProvider =
+            new OAuthAuthorizationCodeProviderConfig(
+                "crm-user",
+                "http://127.0.0.1:1/authorize",
+                "http://127.0.0.1:1/token",
+                "http://127.0.0.1:1/revoke",
+                "client-id",
+                "client-secret",
+                "http://localhost/callback",
+                List.of("crm.read"),
+                List.of("lookup_customer"),
+                5,
+                1_000
+            );
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+            () -> OAuthAuthorizationCodeConfiguration.rejectSharedToolOverlap(
+                List.of(userProvider), shared.toClients()));
+        assertTrue(error.getMessage().contains("lookup_customer"));
+
+        client.setAllowedTools(List.of("other_tool"));
+        assertDoesNotThrow(() -> OAuthAuthorizationCodeConfiguration.rejectSharedToolOverlap(
+            List.of(userProvider), shared.toClients()));
     }
 }

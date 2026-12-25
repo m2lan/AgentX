@@ -34,7 +34,7 @@ agentx:
 
 - `OAuthAuthorizationCodeConfiguration` 由 `agentx.oauth.authorization-code.enabled=true` 条件启用，`OAuthAuthorizationCodeProperties` 绑定该前缀，`toProviders()` 构造不可变 `OAuthAuthorizationCodeProviderConfig` 并登记为 `OAuthUserAuthorizationService` 的 provider 列表。
 - 缺少/小于 32 个 UTF-8 字节的 `encryption-key` 启动失败（`OAuthTokenCipher`）；没有 provider、provider 名重复、`allowed-tools` 跨 provider 重复、URI 非绝对 http(s) 或含 userinfo/query/fragment、redirect-uri 非绝对 http(s) 或含 userinfo/fragment、空白 scope、非法工具名、负数/过大的 skew/timeout 均启动失败。`client-secret` 不进入各配置对象的 `toString`、日志、异常。
-- 该配置与 `agentx.oauth.clients[]` 独立。没有跨两种配置的 `allowed-tools` 冲突校验；`OAuthUserAuthorizationService` 实现 `Ordered` 返回 -100，`CredentialProviderWiring.combine` 按 Spring 的 orderedStream 组合 provider 时它先于无 order 的 client-credentials provider；文档明确同一工具不要同时映射两种 OAuth 身份，用户 provider 先返回则优先。
+- 该配置与 `agentx.oauth.clients[]` 独立，但 v0.39 起两者的 `allowed-tools` 不得重叠：`OAuthAuthorizationCodeConfiguration` 在构建用户 provider 时若发现 `OAuthClientsProperties` 中也声明了同一工具，启动立即失败（不得依赖 provider 顺序）。`OAuthUserAuthorizationService` 仍实现 `Ordered` 返回 -100，作为合法的 Spring 组合顺序提示。
 
 ### 2. Host-mediated authorization-code + PKCE
 
@@ -50,7 +50,7 @@ agentx:
 - V8 迁移（`JdbcSchemaMigrator.CURRENT_VERSION=8`）追加 `agentx_oauth_authorization_state` 与 `agentx_oauth_user_connection` 两表；连接主键为 `(provider, tenant_id, workspace_id, agent_id, external_user_id)`。state 按 10 分钟过期并索引 expires_at，authorize 时清理过期 state；成功 `complete` 删除；用户 disconnect 删除连接。
 - token 字段（access/refresh）只以 `OAuthTokenCipher` 的 AES-256-GCM 密文存储：key = SHA-256(encryption-key UTF-8)，每次加密随机 12 字节 nonce，base64url(nonce || ciphertext+tag)；解密失败抛固定异常（service 按空凭据处理）。明文 token/加密 secret 不写入日志、公共事件、错误或响应；两个模型/客户端事件不含 token。密钥更换会使旧密文不可解密，用户必须重新连接。
 - `OAuthUserAuthorizationService implements DelegatedCredentialProvider`：`credentialFor(ToolInvocationContext, toolName)` 只按 provider 的精确 `allowed-tools` 选择 client，scope 只取 context 的 tenant/workspace/agent/externalUserId；未连接/解密失败/刷新失败返回 `Optional.empty()`（连接器固定 `No delegated credential available` 失败，不联系上游）。
-- 若 `now < accessExpiresAt - expiry-skew`，解密 access token 返回 `DelegatedCredential("Bearer " + token)`；否则在进程内按 provider+scope 的锁中解密 refresh token，用 `grant_type=refresh_token` 向固定 token-uri 交换；解析规则与 authorize-code 相同，新 access 必填，省略 refresh_token 时保留旧的，提供则替换保存；保存新的 `accessExpiresAt/updatedAt` 与密文。进程内锁不覆盖多实例并发刷新/refresh_token rotation 的 last-write-wins 竞争（无分布式 CAS）；需要单实例或上游容忍。没有后台刷新线程，刷新发生在工具调用前。
+- 若 `now < accessExpiresAt - expiry-skew`，解密 access token 返回 `DelegatedCredential("Bearer " + token)`；否则在进程内固定 64 条带锁（按 provider+scope hash 选一条；v0.39 起不再按用户组合无限增长锁对象）中解密 refresh token，用 `grant_type=refresh_token` 向固定 token-uri 交换；解析规则与 authorize-code 相同，新 access 必填，省略 refresh_token 时保留旧的，提供则替换保存；保存新的 `accessExpiresAt/updatedAt` 与密文。进程内锁不覆盖多实例并发刷新/refresh_token rotation 的 last-write-wins 竞争（无分布式 CAS）；需要单实例或上游容忍。没有后台刷新线程，刷新发生在工具调用前。
 
 ### 4. 边界与实现
 
@@ -68,7 +68,7 @@ agentx:
 ## 验证
 
 - `OAuthUserAuthorizationServiceTest`（2 个，H2 + loopback OAuth server）：authorize 生成的 URL/state/PKCE challenge 与服务器保存的 verifier 匹配、错误主体不能消费 state、correct complete 的 code/verifier/redirect/Basic 请求、state 单次使用；密文不等于明文并可解密；按 `allowed-tools`/用户作用域解析 token、未连接/其他用户/未知工具不请求 provider；56 秒后（60s 生命周期、5s skew）用 refresh_token 刷新并更新密文；revoke 用 refresh token 调用并删除连接；过期 state、缺加密 key/错误密钥长度失败。
-- `OAuthAuthorizationCodeWiringTest`（1 个，Spring Boot + H2）：`agentx.oauth.authorization-code.enabled=true` + provider 属性创建 `OAuthUserAuthorizationService`（也是 `DelegatedCredentialProvider`），并在启动迁移创建两张 V8 表。
+- `OAuthAuthorizationCodeWiringTest`（2 个）：Spring Boot + H2 验证启用配置创建 `OAuthUserAuthorizationService`（也是 `DelegatedCredentialProvider`）和两张 V8 表；另验证同一工具同时被共享 client-credentials 与按用户 provider 声明时 `rejectSharedToolOverlap` 抛 `IllegalArgumentException`，不同工具则不抛。
 - `OAuthUserConnectionApiTest`（1 个，真实 Spring HTTP + H2 + loopback OAuth server）：未带 bearer 的 authorize 返回 401；alice 的 authorize/complete 成功、bob 用 alice 的 state 返回 400；complete/list 响应不含 token；bob 的列表为空；state 重放 400；未知 provider 404；服务按用户解析出正确 access token、未知工具为空；revoke 后列表/凭据为空。
 - `SchemaMigrationTest` 扩展：全新库与 schema 5→8 升级包含 `agentx_oauth_authorization_state`/`agentx_oauth_user_connection`，CURRENT_VERSION=8。
-- 全量 `mvn test`：**261 个测试，257 通过 / 0 failures / 0 errors / 4 skipped**（4 个 PostgreSQL 实库验收跳过）；基线 v0.37 为 257。
+- 全量 `mvn test`：**262 个测试，258 通过 / 0 failures / 0 errors / 4 skipped**（4 个 PostgreSQL 实库验收跳过）。

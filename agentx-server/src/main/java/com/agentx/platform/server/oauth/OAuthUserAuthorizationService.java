@@ -37,7 +37,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -60,6 +59,7 @@ public final class OAuthUserAuthorizationService
         LoggerFactory.getLogger(OAuthUserAuthorizationService.class);
     private static final Duration STATE_TTL = Duration.ofMinutes(10);
     private static final int MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
+    private static final int LOCK_STRIPES = 64;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Map<String, OAuthAuthorizationCodeProviderConfig> providersByName;
@@ -69,7 +69,7 @@ public final class OAuthUserAuthorizationService
     private final Clock clock;
     private final HttpClient http;
     private final JsonMapper json;
-    private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    private final Object[] locks = new Object[LOCK_STRIPES];
 
     public OAuthUserAuthorizationService(
         List<OAuthAuthorizationCodeProviderConfig> providers,
@@ -106,6 +106,9 @@ public final class OAuthUserAuthorizationService
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
         this.json = JsonMapper.builder().build();
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new Object();
+        }
     }
 
     @Override
@@ -272,7 +275,7 @@ public final class OAuthUserAuthorizationService
         String lockKey = provider.name() + "\n" + context.tenantId() + "\n"
             + context.workspaceId() + "\n" + context.agentId() + "\n"
             + context.externalUserId();
-        Object lock = locks.computeIfAbsent(lockKey, ignored -> new Object());
+        Object lock = locks[Math.floorMod(lockKey.hashCode(), locks.length)];
         synchronized (lock) {
             Optional<OAuthUserConnection> found = store.findConnection(
                 provider.name(), context.tenantId(), context.workspaceId(),
