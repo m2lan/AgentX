@@ -1,0 +1,57 @@
+# AgentX Platform 版本记录
+
+这里归档 v0.12–v0.56 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+
+## 运行与治理基础（v0.12–v0.22）
+
+- **v0.12**：PostgreSQL 16 实库验收；取消传播与工具/HTTP 中断；HTTP 写连接器和幂等请求头；审批 `requested`/`decided` 公共事件与参数保留期脱敏。
+- **v0.13**：按用户委派连接器凭据 SPI；凭据缺失或提供方异常时安全失败，不回退共享 token。
+- **v0.14**：embed token 签名密钥轮换，使用 key id；旧密钥只用于验证，兼容旧的无 key id token。
+- **v0.15**：宿主签发 `approver` 角色，支持可选四眼审批；run owner 不可自批。
+- **v0.16**：`approver` 的跨 run 待审批队列，按作用域过滤并排除自己的 run。
+- **v0.17**：run 角色快照，以及 HTTP 连接器的 `allowed-roles` 角色门。
+- **v0.18**：`auditor` 的工具调用审计接口，只返回生命周期元数据。
+- **v0.19**：浏览器 CORS 精确 origin 白名单，不开放管理员密钥请求头。
+- **v0.20**：审计查询过滤与 keyset 游标分页。
+- **v0.21**：审计元数据 CSV/JSONL 有界导出，并中和 CSV 公式注入。
+- **v0.22**：待审批队列过滤与 keyset 游标分页。
+
+## 连接器、凭据与模型（v0.23–v0.41）
+
+- **v0.23**：OpenAPI 3.0/3.1 只读 GET 操作的显式 allowlist 受控导入。
+- **v0.24**：独立的 OpenAPI 写操作受控导入，沿用审批、角色快照、凭据委派和幂等边界。
+- **v0.25**：受控 Streamable HTTP MCP 客户端，支持启动握手、分页 `tools/list`、JSON/SSE 响应和显式读写分类。
+- **v0.26**：`POST /v1/approvals/batch-decide` 批量决定，1–50 项、逐项处理且非原子。
+- **v0.27**：MCP 按用户委派凭据，使用 `credential-header` 和 `DelegatedCredentialProvider`。
+- **v0.28**：工具调用审计聚合，时间窗最长 31 天，只返回计数。
+- **v0.29**：等待审批的 run 释放 worker 执行槽位，结束后重新取得 permit；没有跨重启的持久化挂起。
+- **v0.30**：按服务端主体的固定窗口 run-start 限流和 token 配额，跨实例持久计数。
+- **v0.31**：连接器访问策略，只收窄工具可见性；deny 优先，列出和调用前都检查。
+- **v0.32**：OAuth 2.0 client-credentials 连接器凭据，连接器级共享身份，支持缓存、刷新和管理员撤销。
+- **v0.33**：公共 HTTP 验收脚本 `scripts/acceptance-smoke.ps1` 与验收运行手册。
+- **v0.34**：基于管理员价格表的 `model.cost` 模型成本估算。
+- **v0.35**：用官方 MCP TypeScript SDK 的本地回环对端完成 McpConnector 协议验收。
+- **v0.36**：按主体、币种和固定窗口累计的成本配额。
+- **v0.37**：OAuth client-credentials token 响应改为 64 KiB 有界流式读取。
+- **v0.38**：按用户 OAuth 2.0 授权码 + PKCE(S256) 连接，加密存储 token，支持刷新与撤销。
+- **v0.39**：两种 OAuth 模式的 `allowed-tools` 互斥；用户刷新锁改为固定 64 条带锁。
+- **v0.40**：真实 AgentScope `qwen-plus` 在线模型 smoke 通过。
+- **v0.41**：真实 `qwen-plus` 经 AgentScope 调用官方 MCP SDK 本地只读工具通过；本地回环对端，不是外部 MCP 验收。
+
+## 交付、可观测性与数据库（v0.42–v0.56）
+
+- **v0.42**：Docker PostgreSQL 16 实库全套验收通过。
+- **v0.43**：新增 `GET /v1/limits/current`，查询当前认证主体的限流、token 和成本用量。
+- **v0.44**：通过 `agentx.limits.overrides[]` 按主体维度覆盖配额上限，窗口不变。
+- **v0.45**：可选的手动 SIEM webhook 投递，`auditor` 按既有过滤条件分页发送 JSONL 审计元数据。
+- **v0.46**：管理员连接器策略快照与策略模拟接口；只读，模拟不执行工具，也不替代真实授权。
+- **v0.47**：PostgreSQL 16 备份/恢复演练：`pg_dump`、`pg_restore` 后比对 schema 版本和全部 AgentX 表行数。
+- **v0.48**：无依赖浏览器 embed SDK，支持带 Bearer 的 SSE、`after` 续传、终态轮询和类型声明。
+- **v0.49**：Node 22 第二宿主无头验收，仅用 embed SDK 完成会话、run、SSE 和事件查询。
+- **v0.50**：`<agentx-chat>` Web Component，含 Shadow DOM 聊天 UI、取消/新会话和公共事件。
+- **v0.51**：管理员运维指标快照，仅返回聚合计数和用量数据。
+- **v0.52**：iframe 嵌入页从 URL fragment 读取配置并清除 fragment，复用 `<agentx-chat>`。
+- **v0.53**：可选 SIEM 自动调度，使用持久 cursor 和租约，至少一次投递，失败保留旧 cursor。
+- **v0.54**：管理员 Prometheus 文本抓取端点，实时读取同一运维快照，不内置历史时间序列。
+- **v0.55**：多人审批门槛，按不同 `externalUserId` 记录批准票；达到门槛才批准，任一合格审批人拒绝即拒绝。
+- **v0.56**：迁移资源 SHA-256 校验历史，使用 V11 表；校验和不匹配拒绝启动，缺失记录自动补齐，不包含 down migration。

@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
@@ -12,8 +13,14 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -40,11 +47,12 @@ public final class JdbcSchemaMigrator {
         new Migration(5, "db/migration/V5__run_role_snapshot.sql"),
         new Migration(6, "db/migration/V6__run_quota_windows.sql"),
         new Migration(7, "db/migration/V7__cost_quota_windows.sql"),
-new Migration(8, "db/migration/V8__oauth_user_connections.sql"),
-new Migration(9, "db/migration/V9__audit_siem_delivery_cursor.sql"),
-new Migration(10, "db/migration/V10__approval_votes.sql")
+        new Migration(8, "db/migration/V8__oauth_user_connections.sql"),
+        new Migration(9, "db/migration/V9__audit_siem_delivery_cursor.sql"),
+        new Migration(10, "db/migration/V10__approval_votes.sql"),
+        new Migration(11, "db/migration/V11__schema_migration_history.sql")
     );
-public static final int CURRENT_VERSION = 10;
+public static final int CURRENT_VERSION = 11;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);
@@ -81,6 +89,7 @@ public static final int CURRENT_VERSION = 10;
         int version = readVersion();
         requireSupported(version);
         if (version == CURRENT_VERSION) {
+            syncChecksumHistory();
             return version;
         }
 
@@ -90,6 +99,7 @@ public static final int CURRENT_VERSION = 10;
             int current = readVersion();
             requireSupported(current);
             if (current == CURRENT_VERSION) {
+                syncChecksumHistory();
                 return current;
             }
             for (Migration migration : MIGRATIONS) {
@@ -99,6 +109,7 @@ public static final int CURRENT_VERSION = 10;
                 apply(owner, migration);
                 current = migration.version();
             }
+            syncChecksumHistory();
             return readVersion();
         } finally {
             releaseLock(owner);
@@ -173,6 +184,81 @@ public static final int CURRENT_VERSION = 10;
             throw new IllegalStateException("agentx_schema_version row is missing");
         }
         return version;
+    }
+
+    /**
+     * Records/verifies SHA-256 checksums of every migration resource after
+     * normalization of line endings. Existing rows are never silently
+     * repaired: a mismatch refuses startup. Missing rows are backfilled for
+     * databases that just gained V11 or after a crash between V11 and the
+     * first checksum sync. Checksums are baseline metadata, not a signature:
+     * they detect accidental edits or resource drift, not a malicious DBA.
+     */
+    private void syncChecksumHistory() {
+        Map<Integer, String> recorded = new HashMap<>();
+        try {
+            jdbc.query(
+                "SELECT version, checksum FROM agentx_schema_migration_history",
+                resultSet -> {
+                    recorded.put(resultSet.getInt(1), resultSet.getString(2));
+                });
+        } catch (DataAccessException failure) {
+            throw new IllegalStateException(
+                "AgentX schema migration history is missing; migrate from the previous schema",
+                failure);
+        }
+        Set<Integer> known = new HashSet<>();
+        for (Migration migration : MIGRATIONS) {
+            known.add(migration.version());
+            String checksum = checksum(migration.resource());
+            String previous = recorded.get(migration.version());
+            if (previous == null) {
+                try {
+                    jdbc.update(
+                        """
+                            INSERT INTO agentx_schema_migration_history
+                                (version, resource, checksum, recorded_at)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                        migration.version(), migration.resource(), checksum, clock.millis());
+                } catch (DataIntegrityViolationException concurrentInsert) {
+                    String stored = jdbc.queryForObject(
+                        "SELECT checksum FROM agentx_schema_migration_history WHERE version = ?",
+                        String.class, migration.version());
+                    if (stored == null || !stored.equalsIgnoreCase(checksum)) {
+                        throw checksumMismatch(migration);
+                    }
+                }
+            } else if (!previous.equalsIgnoreCase(checksum)) {
+                throw checksumMismatch(migration);
+            }
+        }
+        for (Integer version : recorded.keySet()) {
+            if (!known.contains(version)) {
+                throw new IllegalStateException(
+                    "AgentX migration history contains unknown version " + version);
+            }
+        }
+    }
+
+    private static IllegalStateException checksumMismatch(Migration migration) {
+        return new IllegalStateException(
+            "AgentX migration checksum mismatch for V" + migration.version()
+                + "; refusing to start with modified migration resources");
+    }
+
+    private static String checksum(String resource) {
+        try (InputStream input = new ClassPathResource(resource).getInputStream()) {
+            String normalized = new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                .replace("\r\n", "\n")
+                .replace('\r', '\n');
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(normalized.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (IOException | NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(
+                "Could not checksum AgentX migration resource " + resource, failure);
+        }
     }
 
     private static void requireSupported(int version) {

@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.55（多人审批门槛）**。完整 RBAC / 策略管理和 UI 皮肤尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 287/287 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.56（迁移脚本 SHA-256 校验）**。完整 RBAC / 策略管理和 UI 皮肤尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 289/289 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -67,13 +67,14 @@
 - 审计 SIEM 自动调度（v0.53）：`agentx.audit.siem.schedule.enabled=true` 配置 tenant/workspace/agent 与 `interval-ms`（默认 60s）后，内部单线程按 `(occurredAt, sequence, runId)` 升序读取同一作用域的审计元数据，每 tick 最多 `max-rows` 行；webhook 成功后才用 V9 `agentx_audit_siem_cursor` 持久化游标（条件 UPDATE 租约，多实例单执行者）；失败保留旧游标，下一 tick 可重试；**至少一次**投递（崩溃窗口可能重复，接收端去重）；无死信/回退/时间序列。
 - Prometheus 指标抓取（v0.54）：admin-key `GET /v1/admin/metrics/prometheus` 把同一运维快照渲染为 Prometheus text 0.0.4（`agentx_runs`/`agentx_tool_events`/`agentx_approvals` 标签计数、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、OAuth 计数和生成时间）；每次抓取即时查询数据库，不是内置历史时序存储；标签值转义，admin key/非 CORS。
 - 多人审批门槛（v0.55）：`agentx.approval.required-approvals`（默认 1，1..10）允许要求 N 个不同 externalUserId 的批准票；票持久化到 V10 `agentx_tool_approval_vote`，达到门槛才 APPROVED 并写一次 `approval.decided`，任何合格审批人拒绝立即 REJECTED；`ToolApprovalView` 追加 `approvalsReceived`/`requiredApprovals`；没有顺序链/条件批准。
+- 迁移脚本 SHA-256 校验（v0.56）：V11 `agentx_schema_migration_history` 记录每个已应用脚本的规范化（LF）SHA-256；启动与每次迁移后核对/补齐缺失记录，已记录但校验和不匹配立即拒绝启动；不提供 down migration、签名或防恶意 DBA，也不是零停机迁移。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
-- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V10（当前 schema 版本 **10**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标与审批投票表等变更，重复启动不会重复执行。
+- 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V11（当前 schema 版本 **11**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表与迁移校验历史等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **287 个测试**（283 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
+- 共 **289 个测试**（285 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
-- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 287 个默认测试；需 Node/npm）。
+- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 289 个默认测试；需 Node/npm）。
 - 另有 8 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（4：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时）+ `node embed-sdk/test/agentx-chat.test.mjs`（2：jsdom Web Component 流式气泡/公共事件、429 安全错误）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
 
 ## 当前边界
@@ -88,11 +89,11 @@
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批默认仍是同一用户确认；可选四眼不是多人复核**：默认由 run 所属用户的 embed token 确认；打开 `agentx.approval.require-independent-approver` 后，同 tenant/workspace/agent 且带 `approver` 角色的另一个用户才能决定，owner 只能查看（带角色也不能自批）。这只是“发起人 ≠ 批准人”，不是两名或多名审批人依次批准；已有 `GET /v1/approvals/pending` 跨 run 待审批队列（仅 `approver` 角色、同作用域、排除自己的 run、limit 1–200、按 `created_at`/`approval_id` 升序，v0.22 可按 `toolName`/`externalUserId` 过滤并用 `X-AgentX-Approval-Next-Cursor` keyset 游标翻页，无推送），但没有审批人目录、权限等级、条件批准或审批原因/评论；v0.26 只提供 1–50 项的逐项批量决定（非原子，不绕过四眼），不是自动/条件批准。v0.29 起等待审批的 run 会释放 worker 并发执行槽位（等待线程仍阻塞；`max-active-runs` 限制执行中与等待中的 run 总数），但没有可跨重启恢复的持久化挂起/恢复。
-- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合（按事件类型与工具名计数，不返回事件行）。仍没有通用审计平台、后台导出任务、保留期配置、时间分桶/多维度聚合或 SIEM 推送。
+- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合（按事件类型与工具名计数，不返回事件行）；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度。仍没有通用审计平台、保留期配置、时间分桶/多维度聚合或死信/重放队列。
 - **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`，v0.22 增加 `X-AgentX-Approval-Next-Cursor`（均不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
-- **PostgreSQL 备份/恢复演练已完成（v0.47），但迁移回滚仍未做**：一次性 PostgreSQL 16 容器上已实跑 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本与全部 AgentX 表行数（`scripts/verify-postgres-backup-restore.ps1`）；仍无迁移回滚（down migration）、checksum 校验、生产级定时备份策略和长时间高并发 soak 测试。
-- **迁移没有回滚或校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；v0.47 已做 PostgreSQL 备份/恢复演练，但没有 down migration、脚本 checksum 或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
+- **PostgreSQL 备份/恢复演练已完成（v0.47），但迁移回滚仍未做**：一次性 PostgreSQL 16 容器上已实跑 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本与全部 AgentX 表行数（`scripts/verify-postgres-backup-restore.ps1`）；v0.56 已有迁移脚本 SHA-256 校验；仍无迁移回滚（down migration）、生产级定时备份策略和长时间高并发 soak 测试。
+- **迁移没有回滚，v0.56 起有校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；v0.47 已做 PostgreSQL 备份/恢复演练，v0.56 在 V11 历史表中记录/校验脚本 SHA-256，但没有 down migration 或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
 - **取消是协作式的，不回滚外部已发出的写**：取消后约一个 `cancel-check-interval`（默认 250ms）内取消模型订阅、中断工具线程并取消 HTTP 交换；但跨实例检测依赖数据库读取可见性，已经开始的外部写调用不会被撤销，模型若忽略中断也不能保证毫秒级强杀。非 HTTP 宿主自定义 `WriteTool` 若自行吞掉 `InterruptedException` 仍需自行配合中断。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
@@ -114,6 +115,7 @@ agentx-platform/
 ├── agentx-server/     Spring MVC HTTP 适配器与开发用运行时
 ├── scripts/           verify-postgres.ps1 实库验收脚本
 ├── architecture/      平台决策、边界和公共 API 说明
+├── CHANGELOG.md       已完成版本的里程碑记录
 ├── AGENTS.md          本子项目的开发约束
 └── pom.xml            独立 Maven reactor
 ```
@@ -141,12 +143,12 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.55.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.56.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
 
-默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V10` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
+默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V11` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
 
 ```powershell
 $env:AGENTX_DB_URL = "jdbc:postgresql://<host>:5432/agentx"
@@ -164,15 +166,15 @@ $env:AGENTX_DB_PASSWORD = "<db-password>"
 
 ### 数据库迁移
 
-平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **10**：
+平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **11**：
 
-- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10。
-- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json、V4 approvals、V5 角色快照、V6 配额窗口、V7 成本窗口、V8 OAuth 用户连接/state 表、V9 SIEM 调度游标表和 V10 审批投票表。
-- v0.4/v0.5 库：识别为 schema 2，追加 V3、V4、V5、V6、V7、V8、V9 和 V10。
-- v0.6–v0.9 库：识别为 schema 3，追加 V4、V5、V6、V7、V8、V9 和 V10。
-- v0.10+ 库：按已记录版本继续应用尚未执行的后续迁移（v0.16 的 schema 4 补 V5 `agentx_run.roles_json`；v0.30 的 schema 5 补 V6 `agentx_quota_window`；v0.36 的 schema 6 补 V7 `agentx_cost_window`；v0.38 的 schema 7 补 V8 OAuth 用户连接/state 表；v0.52 的 schema 8 补 V9 `agentx_audit_siem_cursor`；v0.54 的 schema 9 补 V10 `agentx_tool_approval_vote` 并回填已批准历史票）。
+- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10 → V11。
+- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json、V4 approvals、V5 角色快照、V6 配额窗口、V7 成本窗口、V8 OAuth 用户连接/state 表、V9 SIEM 调度游标表、V10 审批投票表和 V11 迁移校验历史。
+- v0.4/v0.5 库：识别为 schema 2，追加 V3、V4、V5、V6、V7、V8、V9、V10 和 V11。
+- v0.6–v0.9 库：识别为 schema 3，追加 V4、V5、V6、V7、V8、V9、V10 和 V11。
+- v0.10+ 库：按已记录版本继续应用尚未执行的后续迁移（v0.16 的 schema 4 补 V5 `agentx_run.roles_json`；v0.30 的 schema 5 补 V6 `agentx_quota_window`；v0.36 的 schema 6 补 V7 `agentx_cost_window`；v0.38 的 schema 7 补 V8 OAuth 用户连接/state 表；v0.52 的 schema 8 补 V9 `agentx_audit_siem_cursor`；v0.54 的 schema 9 补 V10 `agentx_tool_approval_vote` 并回填已批准历史票；v0.55 的 schema 10 补 V11 `agentx_schema_migration_history`）。
 
-迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。迁移只向前，发布前仍应备份；不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md)。
+迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。**v0.56 起** `agentx_schema_migration_history` 对每个迁移资源的 UTF-8 内容做行尾规范化（CRLF/CR→LF）后计算 SHA-256：已记录校验和不匹配时启动失败；缺失记录会自动补齐（用于 V11 升级或崩溃恢复）；校验和只防脚本意外变更/资源漂移，不是签名，也不防有数据库管理权限的攻击者。迁移只向前，没有 down migration；发布前仍应备份，不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md) 和 [ADR 0056](architecture/0056-migration-checksum-history.md)。
 
 ### PostgreSQL 备份/恢复演练（v0.47）
 
@@ -862,8 +864,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**283 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.55 已在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55447`，已清理）：全量 **287 个测试，287 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.55 的 JDBC/迁移/HTTP API 验收（V1–V10，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、运维指标快照、SIEM 调度游标/升序查询与审批投票表）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 283 通过 / 4 skipped。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**285 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.56 已在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55448`，已清理）：全量 **289 个测试，289 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.56 的 JDBC/迁移/HTTP API 验收（V1–V11，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、运维指标快照、SIEM 调度游标/升序查询、审批投票表与迁移校验历史）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 285 通过 / 4 skipped。
 
 ### 验收脚本与真实环境状态（v0.33）
 
@@ -874,7 +876,7 @@ mvn -pl agentx-core -am test
   -AdminKey $env:AGENTX_ACCEPTANCE_ADMIN_KEY -Message "acceptance smoke"
 ```
 
-当前状态（2026-12-25）：本地全量测试、Echo HTTP smoke 与**官方 MCP TypeScript SDK 本地 Streamable HTTP 协议验收**已通过；**真实 AgentScope 在线模型 qwen-plus 验收也已通过**：run `run_6ffbe9b79bc2435eb934d110391a236c` succeeded，回复 `agentx-ok`，事件含 `model.usage=1`、`message.delta=2`、`run.completed=1`（`DASHSCOPE_API_KEY` 只从用户环境变量加载到进程，未写入仓库/日志）。另一次**真实模型 qwen-plus + 官方 MCP SDK 本地只读工具链**也已通过：run `run_b2552455611f48a8810b969d45a2845b` succeeded，回复 `agentx-tool`，`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`（工具 `sdk_echo`，loopback 官方 SDK 对端；不是外部 MCP 服务器验收）。**PostgreSQL 16 实库验收也已通过**：Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，已清理），**287 个测试全部 287 通过 / 0 skipped**，覆盖 V1–V10 迁移、JDBC 并发/配额、SIEM 调度游标、Prometheus 指标快照、审批投票门槛、服务重启与 HTTP API。**真实外部 MCP 服务器与真实业务系统连接器验收尚未执行**——没有可用的真实 MCP/业务端点和凭据。官方 SDK 验收是独立实现的本地对端（`acceptance/mcp-sdk`，通过 `./scripts/verify-mcp-sdk-acceptance.ps1` 显式运行），不是默认 `mvn test` 套件，也不能当作真实外部 MCP 验收。启动真实服务、验收标准和解除阻塞后的记录要求见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+当前状态（2026-12-25）：本地全量测试、Echo HTTP smoke 与**官方 MCP TypeScript SDK 本地 Streamable HTTP 协议验收**已通过；**真实 AgentScope 在线模型 qwen-plus 验收也已通过**：run `run_6ffbe9b79bc2435eb934d110391a236c` succeeded，回复 `agentx-ok`，事件含 `model.usage=1`、`message.delta=2`、`run.completed=1`（`DASHSCOPE_API_KEY` 只从用户环境变量加载到进程，未写入仓库/日志）。另一次**真实模型 qwen-plus + 官方 MCP SDK 本地只读工具链**也已通过：run `run_b2552455611f48a8810b969d45a2845b` succeeded，回复 `agentx-tool`，`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`（工具 `sdk_echo`，loopback 官方 SDK 对端；不是外部 MCP 服务器验收）。**PostgreSQL 16 实库验收也已通过**：Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，已清理），**289 个测试全部 289 通过 / 0 skipped**，覆盖 V1–V11 迁移、JDBC 并发/配额、SIEM 调度游标、Prometheus 指标快照、审批投票门槛、迁移校验历史、服务重启与 HTTP API。**真实外部 MCP 服务器与真实业务系统连接器验收尚未执行**——没有可用的真实 MCP/业务端点和凭据。官方 SDK 验收是独立实现的本地对端（`acceptance/mcp-sdk`，通过 `./scripts/verify-mcp-sdk-acceptance.ps1` 显式运行），不是默认 `mvn test` 套件，也不能当作真实外部 MCP 验收。启动真实服务、验收标准和解除阻塞后的记录要求见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 设计起点
 
@@ -887,12 +889,12 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。v0.18 已完成：`auditor` 角色的只读连接器工具调用审计（`GET /v1/audit/tool-calls`，按 token 作用域、仅事件元数据）。v0.19 已完成：浏览器 CORS 白名单（显式 origin、无通配符、不开放管理员密钥 header）。v0.20 已完成：审计查询按 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 收窄，并以 `(occurredAt, sequence, runId)` keyset 游标翻页（游标经 `X-AgentX-Audit-Next-Cursor` 响应头返回）。v0.21 已完成：审计元数据 CSV/JSON Lines 有界导出，沿用同一作用域/过滤/游标，`maxRows` 上限 5000，CSV 中和公式注入。v0.22 已完成：`approver` 待审批队列按 `toolName`/`externalUserId` 过滤，并以 `(createdAt, approvalId)` keyset 游标翻页（游标经 `X-AgentX-Approval-Next-Cursor` 返回）。v0.23 已完成：OpenAPI 3.0/3.1 JSON 只读 GET 操作的显式 operationId 受控导入（path/query 标量参数、显式 scope/header/凭据/超时）。v0.24 已完成：OpenAPI 3.0/3.1 JSON 写操作（POST/PUT/PATCH/DELETE）的独立 `openapi-write` 显式 operationId 受控导入（path/query 与 `application/json` 对象标量 body，沿用审批、run 角色快照、凭据委派与 `approvalId` 幂等边界）。v0.25 已完成：受控 Streamable HTTP MCP 客户端（显式服务器与 `allowed-tools`/`read-only-tools` 白名单，启动握手与分页 `tools/list`，JSON/SSE 响应，忽略 `readOnlyHint` 默认按写处理，沿用审批/角色/作用域边界）。v0.26 已完成：`POST /v1/approvals/batch-decide` 批量审批（1–50 条，逐项复用单条授权/四眼/条件状态迁移，结构错误整体 400，逐项失败返回安全 error，非原子且无自动/条件批准）。v0.27 已完成：MCP 按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`，发现用静态引导 header，`tools/call` 按受信任上下文解析并替换，缺失/异常不联系上游、不回退共享 token）。v0.28 已完成：`GET /v1/audit/tool-calls/summary` 时间窗有界的工具调用审计聚合（按事件类型与工具名计数，沿用 `auditor` 角色、token 作用域和过滤，不返回事件行或内容，窗口最长 31 天）。v0.29 已完成：审批等待释放 worker 并发执行槽位（`ToolApprovalWaitListener` + `WorkerSlots`，等待结束重新取得 permit，等待 run 继续续租且仍为 RUNNING，`max-active-runs` 限制执行中与等待中的 run 总数；未做跨重启持久化挂起）。v0.30 已完成：按服务端解析主体的固定窗口 run-start 限流和 token 配额（`agentx.limits.*`，超出返回 429，`agentx_quota_window` 跨实例原子累加，usage 事件后续检查并以固定错误失败当前 run）。v0.31 已完成：连接器访问策略（`agentx.connectors.access-policy` 按工具名、read/write、租户/工作区/Agent/用户/角色配置只收窄的 allow/deny；deny 优先；在工具列出和 invoke 前各检查一次，`ToolInvocationContext` 携带 run 角色快照；拒绝返回固定安全文案，不调用底层工具）。v0.32 已完成：OAuth 2.0 client-credentials 连接器凭据（`agentx.oauth.clients[]` 按 `allowed-tools` 获取/刷新 Bearer token，内存缓存、到期前刷新，管理员 `POST /v1/oauth/clients/{name}/revoke` 调用 revocation 端点并清空缓存；多个 `DelegatedCredentialProvider` 按序组合且异常不回退；仍不是用户授权码流程）。v0.34 已完成：模型成本估算（`agentx.cost.models.<model>` 的每百万输入/输出 token 单价与 `agentx.cost.currency`；每次已接受的 `model.usage` 后追加 12 位小数的 `model.cost` 事件；未配置价格不产生事件；无账单/换算/费用控制）。v0.35 已完成：用官方 MCP TypeScript SDK 的独立 Streamable HTTP 本地对端完成 `McpConnector` 的握手、分页 `tools/list`、只读/写分类和 `tools/call` 协议验收（`acceptance/mcp-sdk` + `scripts/verify-mcp-sdk-acceptance.ps1`，显式运行，不计入默认测试；不是外部真实 MCP/真实模型验收）。v0.36 已完成：成本配额（`agentx.limits.cost.max`/`window-hours` 按主体、币种、固定窗口累加 `model.cost.totalCost`，起始 `>=` 与事件后 `>` 时以固定 `Run cost quota exceeded` 失败；V7 `agentx_cost_window` 跨实例原子计数）。v0.37 已完成：OAuth client-credentials token 响应改为有界流式读取（64KiB 上限、超时覆盖 body），超限/超时/错误即安全失败。v0.38 已完成：按用户 OAuth 2.0 授权码 + PKCE(S256) 连接（host-mediated authorize/complete/list/revoke、state 绑定主体且单次过期、token AES-256-GCM 存 V8 表、过期前 refresh_token 刷新、按用户 DelegatedCredentialProvider、撤销）。v0.39 已完成：client-credentials 与按用户 authorization-code 的 allowed-tools 重叠时启动失败，刷新锁改为固定 64 条带锁。v0.40 已完成：真实 AgentScope `qwen-plus` 在线模型 smoke（`run_6ffbe9b79bc2435eb934d110391a236c` succeeded，reply `agentx-ok`，`model.usage=1`；未调用工具）。v0.41 已完成：真实模型经 AgentScope 调用官方 MCP SDK 本地只读工具 `sdk_echo`（`run_b2552455611f48a8810b969d45a2845b` succeeded，reply `agentx-tool`，`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`；loopback 对端，非外部 MCP 服务器）。v0.42 已完成：Docker PostgreSQL 16 实库全套验收，264 测试全部通过/0 skipped（详见运行手册）。v0.43 已完成：新增 `GET /v1/limits/current` 配额使用查询 API（run-start/token/成本限额、已用值与窗口边界，仅当前认证主体、只读不消耗计数；JDBC/HTTP/PG 测试均通过）。v0.44 已完成：`agentx.limits.overrides[]` 按主体维度覆盖配额上限（最具体匹配生效、window 不变；run 起始/usage 判定与 quota usage 查询一致）；默认 287 测试 283 通过/4 skipped，PostgreSQL 实库 287/287 通过。v0.45 已完成：`agentx.audit.siem` 配置固定 webhook，`auditor` 用 `POST /v1/audit/tool-calls/deliver` 按现有 cursor 手动投递一页 JSONL 审计元数据（无调度/重试；webhook 失败固定 500）；v0.46 已完成：admin-key 的 `GET /v1/connectors/access-policy` 快照和 `POST .../simulate` 策略模拟（只读，不触达工具/审批/上游）。v0.47 已完成：PostgreSQL 16 实库 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本/全部 AgentX 表行数的备份恢复演练（一次性 Docker 容器，已清理）。v0.48 已完成：无依赖浏览器嵌入 SDK（会话/run/cancel/events、带 Bearer 的流式 SSE、after 续传、轮询终态、类型声明），Node 4 个测试通过；未做 Web Component/iframe。v0.49 已完成：Node 22 第二宿主无头验收（真实 Echo 服务 + `scripts/verify-embed-sdk-acceptance.ps1` + `embed-sdk/acceptance/node-host.mjs`：token→session→run→SSE→waitForRun→listEvents，回复 `AgentX echo: hello embed sdk`）。v0.50 已完成：`<agentx-chat>` Web Component（shadow DOM 聊天 UI、流式 delta、取消/新会话、公共事件、安全 textContent；jsdom 2 个测试）。v0.51 已完成：admin-key `GET /v1/admin/metrics` 运维指标快照（run/审批/工具事件计数、session 数、run-start/token 累计、按币种成本累计、配额行数、OAuth 连接/state 数、generatedAt；无用户 ID/参数/结果/事件文本）。v0.52 已完成：`embed-sdk/agentx-frame.html` iframe 嵌入页（fragment 配置、清理 URL、复用 `<agentx-chat>`），`agentx-frame-config.mjs` 校验与 2 个 Node 测试。v0.53 已完成：SIEM 审计自动调度（`schedule.enabled`、按配置作用域 auditor、升序 forward cursor、V9 `agentx_audit_siem_cursor`、条件 UPDATE 租约、成功后提交游标、失败重试、至少一次语义）。v0.54 已完成：admin-key `GET /v1/admin/metrics/prometheus` 从同一运维快照实时渲染 Prometheus text 0.0.4（标签计数/配额与成本累计/OAuth 计数/生成时间；label 转义；无内置历史时序）。v0.55 已完成：多人审批门槛 `agentx.approval.required-approvals`（默认 1，1..10），V10 `agentx_tool_approval_vote` 记录不同 externalUserId 的批准票；达到门槛才 APPROVED 并写一次事件，任何合格审批人拒绝即 REJECTED；视图追加 approvalsReceived/requiredApprovals。后续按价值与风险排序：
+已完成版本与里程碑见 [CHANGELOG.md](CHANGELOG.md)。下面只列尚未完成的工作，按价值与风险排序：
 
-1. **凭据治理补全**：完整连接器级 RBAC/策略（v0.45 已补手动 SIEM webhook 投递，v0.53 已有内部调度与持久游标，仍无死信/重放；v0.32 已有连接器级 client-credentials 的授权/刷新/管理员撤销；v0.38 已有按用户 OAuth 授权码 + PKCE 连接、加密存储、刷新与撤销；v0.31 已有静态可配置的收窄策略）。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列，v0.17 已有 run 角色快照和 `allowed-roles` 工具门，v0.31 已有仅收窄的 `agentx.connectors.access-policy` 规则（工具/读写/主体/角色），v0.18 已有 `auditor` 的只读工具调用审计，v0.20 已补审计过滤与 keyset 游标分页，v0.21 已补 CSV/JSON Lines 有界导出，v0.22 已补审批队列过滤与 keyset 游标；但角色仍只来自管理员签发的 token，缺角色管理、策略模板与真正连接器级授权引擎，宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，v0.55 已有多个不同 externalUserId 的批准票门槛；仍缺顺序多级审批、条件批准和按需批量批准。
-2. **连接器扩展与真实业务验收**：v0.23 已有 OpenAPI 只读 GET 的受控导入，v0.24 已有 OpenAPI 写操作的受控导入，v0.25 已有受控 MCP 客户端（启动时工具快照、明确只读/写分类），v0.27 已有 MCP 按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`），v0.32 已有 OAuth client-credentials 的连接器级授权/刷新/管理员撤销，v0.35 已通过官方 MCP SDK 的本地 Streamable HTTP 协议验收，v0.38 已有按用户 OAuth 授权码连接；仍待接真实业务系统做端到端验收、真实外部 MCP 服务器与动态工具刷新。若提供 `DASHSCOPE_API_KEY`，同时补 AgentScope 真实模型在线冒烟与工具评测。
-3. **写操作强治理增强**：v0.29 已实现进程内的审批等待释放 worker 执行槽位；v0.55 已有 N 个不同 externalUserId 的批准票门槛（V10 投票表 + 视图计数）；待做可跨重启的持久化挂起/恢复、副作用分级、条件批准、顺序多级审批与补偿对账工具；v0.26 已有 1–50 条逐项、非原子的批量决定基础接口；上游写幂等落实检查。
-4. **运行观测、配额与吞吐**：v0.28 已有时间窗有界、按事件类型与工具名计数的审计聚合；v0.30 已有按主体的固定窗口 run-start 限流与 token 配额；v0.34 已有基于管理员价格表的 `model.cost` 估算；v0.36 已有按主体、币种和固定窗口的成本配额；v0.43 已有 `GET /v1/limits/current` 当前主体配额使用查询；v0.44 已有按主体维度覆盖配额上限；v0.51 已有 admin-key 运维指标快照（非时间序列）；v0.54 已有 Prometheus text 抓取端点（每次 scrape 即时查询，由 Prometheus 服务端存储时间序列）；仍待内置历史指标、告警与供应商账单对账；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；v0.47 已有 PostgreSQL 备份/恢复演练，仍待 down migration/checksum 与零停机迁移演练。
-5. **嵌入体验**：CORS 白名单已有（v0.19）；v0.48 已有无依赖浏览器嵌入 SDK（含 SSE/续传/轮询）；v0.49 已有 Node 第二宿主无头验收；v0.50 已有 `<agentx-chat>` Web Component（shadow DOM、流式气泡、取消/新会话、公共事件）；v0.52 已有 iframe 嵌入页；待做 UI 皮肤和浏览器级可访问性验收。
+1. **身份与凭据治理**：补全连接器级 RBAC、角色管理和策略模板；补 KMS、自动轮换与更完整的凭据生命周期，并验证真实外部 OAuth 提供商。
+2. **连接器与业务验收**：接入真实外部 MCP 服务器和真实业务系统，验证资源级授权、租户隔离和写入链路；补 MCP 动态工具发现。
+3. **写操作治理**：补跨重启可恢复的审批挂起、副作用分级、条件审批、顺序多级审批与补偿对账，并检查上游写入的幂等实现。
+4. **可观测性与吞吐**：补指标告警、供应商账单对账、SIEM 死信/重放；评估 PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入，并补 down migration、零停机迁移和高并发 soak 验证。
+5. **嵌入体验**：补真实浏览器兼容性、iframe 沙箱、可访问性验收和 UI 皮肤。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

@@ -139,6 +139,49 @@ class SchemaMigrationTest {
     }
 
     @Test
+    void recordsMigrationChecksumsAndRefusesModifiedHistory() {
+        Env env = env("checksums");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, (int) env.jdbc().queryForObject(
+            "SELECT COUNT(*) FROM agentx_schema_migration_history", Integer.class));
+        String original = env.jdbc().queryForObject(
+            "SELECT checksum FROM agentx_schema_migration_history WHERE version = 1",
+            String.class);
+        assertEquals(64, original.length());
+        assertTrue(original.matches("[0-9a-f]{64}"));
+
+        env.jdbc().update(
+            "UPDATE agentx_schema_migration_history SET checksum = ? WHERE version = 1",
+            "0".repeat(64));
+        IllegalStateException mismatch = assertThrows(
+            IllegalStateException.class, () -> env.migrator().migrate());
+        assertTrue(mismatch.getMessage().contains("checksum mismatch"));
+
+        env.jdbc().update(
+            "UPDATE agentx_schema_migration_history SET checksum = ? WHERE version = 1",
+            original);
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+    }
+
+    @Test
+    void backfillsAMissingChecksumRowWithoutChangingExistingRows() {
+        Env env = env("checksum-backfill");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        String original = env.jdbc().queryForObject(
+            "SELECT checksum FROM agentx_schema_migration_history WHERE version = 1",
+            String.class);
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertEquals(original, env.jdbc().queryForObject(
+            "SELECT checksum FROM agentx_schema_migration_history WHERE version = 1",
+            String.class));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, (int) env.jdbc().queryForObject(
+            "SELECT COUNT(*) FROM agentx_schema_migration_history", Integer.class));
+    }
+
+    @Test
     void upgradesV03SchemaWithoutLosingExistingData() {
         Env env = env("v03");
         apply(env.dataSource(), "db/migration/V1__durable_async_runs.sql");
