@@ -1,0 +1,11 @@
+{
+  "name": "agentx-mcp-sdk-acceptance",
+  "private": true,
+  "type": "module",
+  "description": "Official MCP TypeScript SDK Streamable HTTP server for AgentX acceptance",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "express": "^5.1.0",
+    "zod": "^4.6.7"
+  }
+}
