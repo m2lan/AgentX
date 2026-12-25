@@ -228,6 +228,8 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只影响启动时注册的 `WriteTool` 配置，不新增或改变公共 HTTP 路由、审批视图或事件。被显式允许的写操作仍以普通 `WriteTool` 身份出现在 run 的工具集中，必须先走本节的审批；导入不提供跳过审批、放宽作用域或读取 spec security schemes 的路径。见 [ADR 0026](0026-openapi-write-import.md)。
 
+受控 MCP 客户端（v0.25）：`agentx.connectors.mcp` 启动时读取 `tools/list` 快照，只把 `allowed-tools` 中白名单工具映射到既有 `ReadOnlyTool`/`WriteTool` 端口；只有 `read-only-tools` 是只读，其余允许工具仍是本节的审批写工具。没有新增公共路由、事件、审批字段或幂等字段；MCP 写调用只把 `approvalId` 放进 `tools/call` 的 `_meta["agentx/idempotencyKey"]` 扩展。见 [ADR 0027](0027-mcp-client.md)。
+
 ### GET /v1/audit/tool-calls
 
 只读连接器工具调用审计（v0.18；v0.20 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，按 `occurred_at`、`sequence`、`run_id` 降序（最新在前）；不按 run owner 过滤，包含 auditor 自己的 run。所有过滤条件都只在 token 作用域内继续收窄，不能改变作用域。
@@ -298,7 +300,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
-- MCP 客户端连接器、Agent 配置、模型配置与评测 API。
+- 真实 MCP 业务服务器验收、MCP 按用户凭据/OAuth、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

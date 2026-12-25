@@ -1,0 +1,222 @@
+package com.agentx.platform.connector.mcp;
+
+import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.ReadOnlyTool;
+import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.ToolDescriptor;
+import com.agentx.platform.core.tool.ToolInvocation;
+import com.agentx.platform.core.tool.ToolResult;
+import com.agentx.platform.core.tool.WriteTool;
+import com.agentx.platform.core.tool.WriteToolProvider;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Connects to explicitly configured MCP servers, discovers their tool
+ * catalogs once at startup, and exposes only allowlisted tools through the
+ * existing read-only and write provider ports.
+ *
+ * <p>Read-only classification comes only from {@code readOnlyTools} in
+ * administrator configuration. MCP {@code annotations.readOnlyHint} and other
+ * server-supplied hints are deliberately ignored, so every allowed tool that
+ * is not explicitly read-only is an approval-gated write tool.</p>
+ */
+public final class McpConnector {
+
+    private static final int MAX_DESCRIPTION_LENGTH = 2_000;
+
+    private final List<BoundServer> servers;
+
+    public McpConnector(List<McpServerConfig> configs) {
+        this(configs, Set.of());
+    }
+
+    /**
+     * @param reservedToolNames names already owned by another connector;
+     *                          compared case-insensitively to the explicit
+     *                          allowed tool names before any network call
+     */
+    public McpConnector(List<McpServerConfig> configs, Set<String> reservedToolNames) {
+        Objects.requireNonNull(configs, "configs");
+        if (configs.isEmpty()) {
+            throw new IllegalArgumentException("At least one MCP server must be configured");
+        }
+        Set<String> serverNames = new HashSet<>();
+        Set<String> toolNames = new HashSet<>();
+        if (reservedToolNames != null) {
+            for (String name : reservedToolNames) {
+                if (name != null) {
+                    toolNames.add(name.toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        for (McpServerConfig config : configs) {
+            Objects.requireNonNull(config, "config");
+            if (!serverNames.add(config.name().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("Duplicate MCP server name: " + config.name());
+            }
+            for (String tool : config.allowedTools()) {
+                if (!toolNames.add(tool.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException(
+                        "Duplicate connector/MCP tool name: " + tool);
+                }
+            }
+        }
+        List<BoundServer> bound = new ArrayList<>();
+        for (McpServerConfig config : configs) {
+            try {
+                McpClient client = new McpClient(config);
+                client.initialize();
+                Map<String, McpToolInfo> discovered = new LinkedHashMap<>();
+                for (McpToolInfo info : client.listTools()) {
+                    discovered.put(info.name(), info);
+                }
+                List<ReadOnlyTool> readOnly = new ArrayList<>();
+                List<WriteTool> write = new ArrayList<>();
+                for (String allowed : config.allowedTools()) {
+                    McpToolInfo info = discovered.get(allowed);
+                    if (info == null) {
+                        throw new IllegalArgumentException(
+                            "does not expose allowed tool: " + allowed);
+                    }
+                    ToolDescriptor descriptor = descriptor(config.name(), info);
+                    if (config.readOnlyTools().contains(allowed)) {
+                        readOnly.add(new McpReadOnlyTool(client, descriptor));
+                    } else {
+                        write.add(new McpWriteTool(client, descriptor));
+                    }
+                }
+                bound.add(new BoundServer(config, List.copyOf(readOnly), List.copyOf(write)));
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                    "Invalid MCP connector '" + config.name() + "': " + e.getMessage(), e);
+            }
+        }
+        this.servers = List.copyOf(bound);
+    }
+
+    public ReadOnlyToolProvider readOnlyToolProvider() {
+        return request -> {
+            Objects.requireNonNull(request, "request");
+            return servers.stream()
+                .filter(server -> server.matches(request))
+                .flatMap(server -> server.readOnlyTools().stream())
+                .toList();
+        };
+    }
+
+    public WriteToolProvider writeToolProvider() {
+        return request -> {
+            Objects.requireNonNull(request, "request");
+            return servers.stream()
+                .filter(server -> server.matches(request))
+                .flatMap(server -> server.writeTools().stream())
+                .toList();
+        };
+    }
+
+    private static ToolDescriptor descriptor(String serverName, McpToolInfo info) {
+        Map<String, Object> schema = info.inputSchema();
+        if (!"object".equals(schema.get("type"))) {
+            throw new IllegalArgumentException(
+                "tool '" + info.name() + "' inputSchema must have type object");
+        }
+        String description = info.description();
+        if (description == null || description.isBlank()) {
+            description = "MCP tool " + info.name();
+        } else {
+            description = description.strip();
+        }
+        if (description.length() > MAX_DESCRIPTION_LENGTH) {
+            description = description.substring(0, MAX_DESCRIPTION_LENGTH - 3) + "...";
+        }
+        try {
+            return new ToolDescriptor(info.name(), description, schema);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                "MCP server '" + serverName + "' tool '" + info.name() + "': "
+                    + e.getMessage(), e);
+        }
+    }
+
+    private record BoundServer(
+        McpServerConfig config,
+        List<ReadOnlyTool> readOnlyTools,
+        List<WriteTool> writeTools
+    ) {
+
+        private boolean matches(RuntimeRequest request) {
+            return config.allowedTenants().contains(request.tenantId())
+                && (config.allowedWorkspaces().isEmpty()
+                    || config.allowedWorkspaces().contains(request.workspaceId()))
+                && (config.allowedAgents().isEmpty()
+                    || config.allowedAgents().contains(request.agentId()))
+                && (config.allowedUsers().isEmpty()
+                    || config.allowedUsers().contains(request.externalUserId()))
+                && (config.allowedRoles().isEmpty()
+                    || request.roles().stream().anyMatch(config.allowedRoles()::contains));
+        }
+    }
+
+    private static final class McpReadOnlyTool implements ReadOnlyTool {
+
+        private final McpClient client;
+        private final ToolDescriptor descriptor;
+
+        private McpReadOnlyTool(McpClient client, ToolDescriptor descriptor) {
+            this.client = client;
+            this.descriptor = descriptor;
+        }
+
+        @Override
+        public ToolDescriptor descriptor() {
+            return descriptor;
+        }
+
+        @Override
+        public ToolResult invoke(ToolInvocation invocation) {
+            if (invocation == null) {
+                return ToolResult.failure("Invalid MCP tool invocation");
+            }
+            if (!descriptor.name().equals(invocation.toolName())) {
+                return ToolResult.failure("Tool name does not match the configured tool");
+            }
+            return client.callTool(descriptor.name(), invocation.arguments(), null);
+        }
+    }
+
+    private static final class McpWriteTool implements WriteTool {
+
+        private final McpClient client;
+        private final ToolDescriptor descriptor;
+
+        private McpWriteTool(McpClient client, ToolDescriptor descriptor) {
+            this.client = client;
+            this.descriptor = descriptor;
+        }
+
+        @Override
+        public ToolDescriptor descriptor() {
+            return descriptor;
+        }
+
+        @Override
+        public ToolResult invoke(ToolInvocation invocation) {
+            if (invocation == null) {
+                return ToolResult.failure("Invalid MCP tool invocation");
+            }
+            if (!descriptor.name().equals(invocation.toolName())) {
+                return ToolResult.failure("Tool name does not match the configured tool");
+            }
+            return client.callTool(
+                descriptor.name(), invocation.arguments(), invocation.idempotencyKey());
+        }
+    }
+}
