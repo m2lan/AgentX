@@ -367,6 +367,14 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
 
+### GET /v1/connectors/access-policy（v0.46）
+
+需要 `X-AgentX-Admin-Key`（不是 embed bearer token；CORS 不开放该 header）。只读返回当前启动时 `agentx.connectors.access-policy`：`{"defaultEffect":"allow|deny","rules":[{"tool":string|null,"access":"any|read|write","effect":"allow|deny","tenants":[],"workspaces":[],"agents":[],"users":[],"roles":[]}]}`；空数组表示该维度不限制，`tool:null` 表示任意工具，规则保持配置顺序。不能修改/热加载；非规则型自定义 policy 不可快照时返回固定 `500 internal_error`。
+
+### POST /v1/connectors/access-policy/simulate（v0.46）
+
+相同 admin key；请求体 `{"toolName":"lookup_customer","access":"read|write","tenantId":"...","workspaceId":"...","agentId":"...","externalUserId":"...","roles":["sales"]}`。字段要求非空、≤128 字符；`roles` 可空。返回 `200 {"allowed":true|false}`，仅表示当前收窄策略对假设输入的结果；不调用工具、不改变状态，也**不代表**真实授权（未检查连接器 allowlist、token 作用域、角色门、写审批或上游资源权限）。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
