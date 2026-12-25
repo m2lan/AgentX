@@ -4,6 +4,8 @@ import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditCursor;
 import com.agentx.platform.core.audit.ToolCallAuditFilter;
+import com.agentx.platform.core.audit.ToolCallAuditSummary;
+import com.agentx.platform.core.audit.ToolCallAuditSummaryAccumulator;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -38,41 +40,10 @@ public final class JdbcAuditStore implements AuditStore {
         ToolCallAuditCursor after,
         int limit
     ) {
-        StringBuilder sql = new StringBuilder(
-            """
-                SELECT e.run_id, e.sequence, e.type, e.occurred_at, e.data_json,
-                       r.external_user_id
-                FROM agentx_run_event e
-                JOIN agentx_run r ON r.run_id = e.run_id
-                WHERE e.type IN ('tool.call.started', 'tool.call.completed', 'tool.call.failed')
-                  AND r.tenant_id = ?
-                  AND r.workspace_id = ?
-                  AND r.agent_id = ?
-                """);
-        List<Object> arguments = new ArrayList<>();
-        arguments.add(tenantId);
-        arguments.add(workspaceId);
-        arguments.add(agentId);
-        if (filter.eventType() != null) {
-            sql.append(" AND e.type = ?");
-            arguments.add(filter.eventType());
-        }
-        if (filter.runId() != null) {
-            sql.append(" AND e.run_id = ?");
-            arguments.add(filter.runId());
-        }
-        if (filter.externalUserId() != null) {
-            sql.append(" AND r.external_user_id = ?");
-            arguments.add(filter.externalUserId());
-        }
-        if (filter.from() != null) {
-            sql.append(" AND e.occurred_at >= ?");
-            arguments.add(millis(filter.from()));
-        }
-        if (filter.to() != null) {
-            sql.append(" AND e.occurred_at < ?");
-            arguments.add(millis(filter.to()));
-        }
+        StringBuilder sql = selectEvents(
+            "e.run_id, e.sequence, e.type, e.occurred_at, e.data_json, r.external_user_id");
+        List<Object> arguments = scopeArguments(tenantId, workspaceId, agentId);
+        appendFilter(sql, arguments, filter);
         if (after != null) {
             sql.append(
                 """
@@ -111,6 +82,84 @@ public final class JdbcAuditStore implements AuditStore {
             },
             arguments.toArray()
         );
+    }
+
+    @Override
+    public ToolCallAuditSummary summarizeToolCalls(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        ToolCallAuditFilter filter
+    ) {
+        StringBuilder sql = selectEvents("e.type, e.data_json");
+        List<Object> arguments = scopeArguments(tenantId, workspaceId, agentId);
+        appendFilter(sql, arguments, filter);
+        ToolCallAuditSummaryAccumulator accumulator = new ToolCallAuditSummaryAccumulator();
+        return jdbc.query(sql.toString(), resultSet -> {
+            while (resultSet.next()) {
+                Map<String, Object> data =
+                    JdbcRunEvents.readData(json, resultSet.getString("data_json"));
+                String toolName = stringData(data, "toolName", "unknown-tool");
+                if (filter.toolName() == null || filter.toolName().equals(toolName)) {
+                    accumulator.add(resultSet.getString("type"), toolName);
+                }
+            }
+            return accumulator.finish();
+        }, arguments.toArray());
+    }
+
+    private static StringBuilder selectEvents(String columns) {
+        return new StringBuilder("SELECT ")
+            .append(columns)
+            .append('\n')
+            .append(
+                """
+                FROM agentx_run_event e
+                JOIN agentx_run r ON r.run_id = e.run_id
+                WHERE e.type IN ('tool.call.started', 'tool.call.completed', 'tool.call.failed')
+                  AND r.tenant_id = ?
+                  AND r.workspace_id = ?
+                  AND r.agent_id = ?
+                """);
+    }
+
+    private static List<Object> scopeArguments(
+        String tenantId,
+        String workspaceId,
+        String agentId
+    ) {
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(tenantId);
+        arguments.add(workspaceId);
+        arguments.add(agentId);
+        return arguments;
+    }
+
+    private static void appendFilter(
+        StringBuilder sql,
+        List<Object> arguments,
+        ToolCallAuditFilter filter
+    ) {
+        if (filter.eventType() != null) {
+            sql.append(" AND e.type = ?");
+            arguments.add(filter.eventType());
+        }
+        if (filter.runId() != null) {
+            sql.append(" AND e.run_id = ?");
+            arguments.add(filter.runId());
+        }
+        if (filter.externalUserId() != null) {
+            sql.append(" AND r.external_user_id = ?");
+            arguments.add(filter.externalUserId());
+        }
+        if (filter.from() != null) {
+            sql.append(" AND e.occurred_at >= ?");
+            arguments.add(millis(filter.from()));
+        }
+        if (filter.to() != null) {
+            sql.append(" AND e.occurred_at < ?");
+            arguments.add(millis(filter.to()));
+        }
     }
 
     /**

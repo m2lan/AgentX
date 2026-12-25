@@ -4,6 +4,8 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditCursor;
 import com.agentx.platform.core.audit.ToolCallAuditFilter;
+import com.agentx.platform.core.audit.ToolCallAuditSummary;
+import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
@@ -489,6 +491,130 @@ class JdbcPersistenceTest {
             "tenant-b", workspace, agent,
             new ToolCallAuditFilter("run_audit_a", null, null, null, null, null),
             null, 10).isEmpty());
+    }
+
+    @Test
+    void auditSummaryAggregatesWithinScopeAndHonoursTheSameFilters() {
+        AgentSession aliceSession = createSession("sess_audit_summary");
+        AgentSession bobSession = sessions.create(new AgentSession(
+            "sess_audit_summary_bob", "tenant-a", "workspace-1", "bob", "agent-1",
+            "test", Map.of(), NOW, NOW));
+        AgentRun runA = newRun("run_audit_sum_a", aliceSession, NOW);
+        AgentRun runB = newRun("run_audit_sum_b", bobSession, NOW);
+        for (AgentRun run : List.of(runA, runB)) {
+            runs.create(run, null);
+            runs.markRunning(
+                run.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(120));
+        }
+        Instant t11 = NOW.plusSeconds(11);
+        Instant t12 = NOW.plusSeconds(12);
+        Instant t13 = NOW.plusSeconds(13);
+        Instant t14 = NOW.plusSeconds(14);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_a1", "lookup_customer", null, t11);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_a2", "lookup_customer", null, t12);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_FAILED,
+            "call_a3", "lookup_customer", "safe failure", t13);
+        runs.appendToolEvent(runA.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_a4", "create_note", null, t14);
+        runs.appendToolEvent(runB.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_b1", "lookup_customer", null, t11);
+        runs.appendToolEvent(runB.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_b2", "lookup_customer", null, t12);
+        runs.appendToolEvent(runB.runId(), WORKER, RunEventTypes.TOOL_CALL_COMPLETED,
+            "call_b3", "create_note", null, t13);
+        JdbcAuditStore audit = new JdbcAuditStore(jdbc, JsonMapper.builder().build());
+        String tenant = "tenant-a";
+        String workspace = "workspace-1";
+        String agent = "agent-1";
+        Instant from = t11;
+        Instant to = t14.plusSeconds(1);
+        ToolCallAuditFilter window = new ToolCallAuditFilter(
+            null, null, null, null, from, to);
+
+        ToolCallAuditSummary all = audit.summarizeToolCalls(
+            tenant, workspace, agent, window);
+
+        assertEquals(7, all.totalEvents());
+        assertEquals(3, all.startedEvents());
+        assertEquals(3, all.completedEvents());
+        assertEquals(1, all.failedEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 5, 2, 2, 1),
+            new ToolCallAuditToolSummary("create_note", 2, 1, 1, 0)
+        ), all.tools());
+        assertFalse(all.toString().contains("safe failure"));
+
+        // from is inclusive, to is exclusive; zero matches yields empty tools.
+        ToolCallAuditSummary early = audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, null, null, t11, t14));
+        assertEquals(6, early.totalEvents());
+        assertEquals(2, early.startedEvents());
+        assertEquals(3, early.completedEvents());
+        assertEquals(1, early.failedEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 5, 2, 2, 1),
+            new ToolCallAuditToolSummary("create_note", 1, 0, 1, 0)
+        ), early.tools());
+        assertTrue(audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, null, null, t13, t13)).tools().isEmpty());
+
+        ToolCallAuditSummary failedOnly = audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, null, RunEventTypes.TOOL_CALL_FAILED,
+                from, to));
+        assertEquals(1, failedOnly.totalEvents());
+        assertEquals(0, failedOnly.startedEvents());
+        assertEquals(0, failedOnly.completedEvents());
+        assertEquals(1, failedOnly.failedEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 1, 0, 0, 1)
+        ), failedOnly.tools());
+
+        ToolCallAuditSummary bob = audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, "bob", null, null, from, to));
+        assertEquals(3, bob.totalEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 2, 1, 1, 0),
+            new ToolCallAuditToolSummary("create_note", 1, 0, 1, 0)
+        ), bob.tools());
+
+        ToolCallAuditSummary runASummary = audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(runA.runId(), null, null, null, from, to));
+        assertEquals(4, runASummary.totalEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 3, 1, 1, 1),
+            new ToolCallAuditToolSummary("create_note", 1, 1, 0, 0)
+        ), runASummary.tools());
+
+        ToolCallAuditSummary onlyCreateNote = audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, "create_note", null, from, to));
+        assertEquals(2, onlyCreateNote.totalEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("create_note", 2, 1, 1, 0)
+        ), onlyCreateNote.tools());
+        assertTrue(audit.summarizeToolCalls(
+            tenant, workspace, agent,
+            new ToolCallAuditFilter(null, null, "missing_tool", null, from, to))
+            .tools().isEmpty());
+
+        for (String[] scope : List.of(
+            new String[]{"tenant-b", workspace, agent},
+            new String[]{tenant, "workspace-2", agent},
+            new String[]{tenant, workspace, "agent-2"}
+        )) {
+            ToolCallAuditSummary other = audit.summarizeToolCalls(
+                scope[0], scope[1], scope[2],
+                new ToolCallAuditFilter(null, null, null, null, from, to));
+            assertEquals(0, other.totalEvents());
+            assertTrue(other.tools().isEmpty());
+        }
     }
 
     private AgentSession createSession(String sessionId) {

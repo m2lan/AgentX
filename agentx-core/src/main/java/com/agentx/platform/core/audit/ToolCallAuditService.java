@@ -4,6 +4,7 @@ import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.RunEventTypes;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -19,6 +20,7 @@ public final class ToolCallAuditService {
     public static final int MAX_LIMIT = 500;
     public static final int DEFAULT_EXPORT_MAX_ROWS = 1000;
     public static final int MAX_EXPORT_MAX_ROWS = 5000;
+    public static final Duration MAX_SUMMARY_WINDOW = Duration.ofDays(31);
 
     private static final Set<String> TOOL_EVENT_TYPES = Set.of(
         RunEventTypes.TOOL_CALL_STARTED,
@@ -70,38 +72,78 @@ public final class ToolCallAuditService {
         return read(actor, validated, maxRows);
     }
 
-    private ValidatedAudit validate(Principal actor, ToolCallAuditQuery query) {
-        Objects.requireNonNull(actor, "actor");
+    /**
+     * Counts matching audit events by event type and tool name without
+     * returning event rows or any tool content. The token scope is mandatory
+     * and the time window is required and bounded so a summary cannot trigger
+     * an unbounded scan.
+     */
+    public ToolCallAuditSummary summary(Principal actor, ToolCallAuditSummaryQuery query) {
         Objects.requireNonNull(query, "query");
-        if (!actor.roles().contains(AUDITOR_ROLE)) {
-            throw new PlatformException(
-                PlatformException.Code.FORBIDDEN, "The auditor role is required");
-        }
-        if (query.eventType() != null && !TOOL_EVENT_TYPES.contains(query.eventType())) {
-            throw PlatformException.invalid(
-                "eventType must be one of tool.call.started, tool.call.completed, tool.call.failed");
-        }
-        requireBounded("runId", query.runId(), MAX_RUN_ID_LENGTH);
-        requireBounded("externalUserId", query.externalUserId(), MAX_EXTERNAL_USER_ID_LENGTH);
-        requireBounded("toolName", query.toolName(), MAX_TOOL_NAME_LENGTH);
-        Instant from = query.from();
-        Instant to = query.to();
-        if (from != null && to != null && from.isAfter(to)) {
-            throw PlatformException.invalid("from must not be after to");
-        }
-        requireMillisecondRange(from, to);
-        ToolCallAuditCursor after = query.cursor() == null
-            ? null
-            : decodeCursor(query.cursor());
-        ToolCallAuditFilter filter = new ToolCallAuditFilter(
+        ToolCallAuditFilter filter = validateFilter(
+            actor,
             query.runId(),
             query.externalUserId(),
             query.toolName(),
             query.eventType(),
-            from,
-            to
+            query.from(),
+            query.to()
         );
+        if (filter.from() == null || filter.to() == null) {
+            throw PlatformException.invalid(
+                "from and to are required for tool-call summary");
+        }
+        if (Duration.between(filter.from(), filter.to()).compareTo(MAX_SUMMARY_WINDOW) > 0) {
+            throw PlatformException.invalid(
+                "tool-call summary time window must not exceed 31 days");
+        }
+        return audit.summarizeToolCalls(
+            actor.tenantId(), actor.workspaceId(), actor.agentId(), filter);
+    }
+
+    private ValidatedAudit validate(Principal actor, ToolCallAuditQuery query) {
+        Objects.requireNonNull(query, "query");
+        ToolCallAuditFilter filter = validateFilter(
+            actor,
+            query.runId(),
+            query.externalUserId(),
+            query.toolName(),
+            query.eventType(),
+            query.from(),
+            query.to()
+        );
+        ToolCallAuditCursor after = query.cursor() == null
+            ? null
+            : decodeCursor(query.cursor());
         return new ValidatedAudit(filter, after);
+    }
+
+    private ToolCallAuditFilter validateFilter(
+        Principal actor,
+        String runId,
+        String externalUserId,
+        String toolName,
+        String eventType,
+        Instant from,
+        Instant to
+    ) {
+        Objects.requireNonNull(actor, "actor");
+        if (!actor.roles().contains(AUDITOR_ROLE)) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN, "The auditor role is required");
+        }
+        if (eventType != null && !TOOL_EVENT_TYPES.contains(eventType)) {
+            throw PlatformException.invalid(
+                "eventType must be one of tool.call.started, tool.call.completed, tool.call.failed");
+        }
+        requireBounded("runId", runId, MAX_RUN_ID_LENGTH);
+        requireBounded("externalUserId", externalUserId, MAX_EXTERNAL_USER_ID_LENGTH);
+        requireBounded("toolName", toolName, MAX_TOOL_NAME_LENGTH);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw PlatformException.invalid("from must not be after to");
+        }
+        requireMillisecondRange(from, to);
+        return new ToolCallAuditFilter(runId, externalUserId, toolName, eventType, from, to);
     }
 
     private ToolCallAuditPage read(

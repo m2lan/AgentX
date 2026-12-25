@@ -3,9 +3,12 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.ToolCallAuditPage;
 import com.agentx.platform.core.audit.ToolCallAuditQuery;
+import com.agentx.platform.core.audit.ToolCallAuditSummary;
+import com.agentx.platform.core.audit.ToolCallAuditSummaryQuery;
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.ToolCallAuditView;
+import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 import com.agentx.platform.server.security.RequestAuthentication;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -66,6 +69,31 @@ public class AuditController {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
         }
         return response.body(page.items().stream().map(ApiViews::toolCallAudit).toList());
+    }
+
+    @GetMapping("/tool-calls/summary")
+    public ToolCallAuditSummaryView toolCallSummary(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestParam(name = "runId", required = false) String runId,
+        @RequestParam(name = "externalUserId", required = false) String externalUserId,
+        @RequestParam(name = "toolName", required = false) String toolName,
+        @RequestParam(name = "eventType", required = false) String eventType,
+        @RequestParam(name = "from", required = false) String from,
+        @RequestParam(name = "to", required = false) String to
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        ToolCallAuditSummary summary = audit.summary(
+            principal,
+            new ToolCallAuditSummaryQuery(
+                runId,
+                externalUserId,
+                toolName,
+                eventType,
+                instant("from", from),
+                instant("to", to)
+            )
+        );
+        return ApiViews.toolCallAuditSummary(summary);
     }
 
     @GetMapping("/tool-calls/export")

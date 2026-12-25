@@ -24,4 +24,38 @@ public interface AuditStore {
         ToolCallAuditCursor after,
         int limit
     );
+
+    /**
+     * Counts tool lifecycle events in the given scope narrowed by
+     * {@code filter}, grouped by event type and tool name. The default
+     * implementation pages through {@link #findToolCalls} so simple stores do
+     * not need a second query; JDBC adapters may override it with a single
+     * streaming scan.
+     *
+     * <p>Like {@code findToolCalls}, scope is authority and {@code filter}
+     * can only narrow it. The caller is responsible for bounding the time
+     * window before calling this read port.</p>
+     */
+    default ToolCallAuditSummary summarizeToolCalls(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        ToolCallAuditFilter filter
+    ) {
+        int pageSize = 500;
+        ToolCallAuditSummaryAccumulator accumulator = new ToolCallAuditSummaryAccumulator();
+        ToolCallAuditCursor after = null;
+        while (true) {
+            List<ToolCallAudit> page = findToolCalls(
+                tenantId, workspaceId, agentId, filter, after, pageSize);
+            for (ToolCallAudit audit : page) {
+                accumulator.add(audit.eventType(), audit.toolName());
+            }
+            if (page.size() < pageSize) {
+                return accumulator.finish();
+            }
+            ToolCallAudit last = page.get(page.size() - 1);
+            after = new ToolCallAuditCursor(last.occurredAt(), last.sequence(), last.runId());
+        }
+    }
 }

@@ -295,6 +295,37 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 示例：`GET /v1/audit/tool-calls/export?format=csv&toolName=lookup_customer&from=2026-12-24T00:00:00Z&maxRows=1000`
 
+### GET /v1/audit/tool-calls/summary（v0.28）
+
+按 token 作用域对工具调用生命周期事件做只读聚合。认证与 `auditor` 角色要求同 `GET /v1/audit/tool-calls`：必须带 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。作用域仍只来自 token 的 tenant/workspace/agent；所有过滤只在这个作用域内继续收窄。与列表/导出不同，`from` 和 `to` **必填**，用来限制聚合范围。
+
+| 查询参数 | 含义 |
+|---|---|
+| `runId` | 可选，精确匹配 run id，1–80 字符。 |
+| `externalUserId` | 可选，精确匹配 run owner，1–128 字符。 |
+| `toolName` | 可选，精确匹配工具名，1–128 字符。 |
+| `eventType` | 可选，只允许 `tool.call.started`、`tool.call.completed`、`tool.call.failed`。 |
+| `from` / `to` | 必填，带 offset 的 ISO-8601 时间；`from` 含、`to` 不含，按事件持久化的毫秒时间比较。`from` 可以等于 `to`（合法空窗口）；`from` 晚于 `to` 或窗口超过 31 天返回 `400 invalid_request`。 |
+
+响应体为 `ToolCallAuditSummaryView`：`totalEvents`、`startedEvents`、`completedEvents`、`failedEvents` 和 `tools[]`；每个工具项是 `{toolName,totalEvents,startedEvents,completedEvents,failedEvents}`。总数是三类事件之和；`tools[]` 只含匹配事件中出现过的工具，按 `totalEvents` 降序、同数按 `toolName` 升序；缺失或空白工具名归入 `unknown-tool`。`eventType` 等过滤先于计数。只返回计数与工具名，不包含事件行、run/call id、参数、结果、错误文案、模型文本或审批细节。窗口内所有匹配事件都计入，不截断、不抽样，也没有 `limit`/`cursor` 分页或额外响应头；不新增表或迁移。
+
+示例：`GET /v1/audit/tool-calls/summary?from=2026-12-24T00:00:00Z&to=2026-12-25T00:00:00Z`
+
+```json
+{
+  "totalEvents": 7,
+  "startedEvents": 3,
+  "completedEvents": 3,
+  "failedEvents": 1,
+  "tools": [
+    {"toolName":"lookup_customer","totalEvents":5,"startedEvents":2,"completedEvents":2,"failedEvents":1},
+    {"toolName":"create_note","totalEvents":2,"startedEvents":1,"completedEvents":1,"failedEvents":0}
+  ]
+}
+```
+
+`from`/`to` 缺失、超出 31 天窗口、非法时间、非法 `eventType`、空或超长过滤值均返回 `400 invalid_request`；非 `auditor` 返回 `403 forbidden`。见 [ADR 0030](0030-tool-call-audit-summary.md)。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -308,7 +339,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 对于会话和运行资源，不区分“不存在”和“不属于你”。
 
-当前审计查询没有聚合统计、保留期配置、后台导出任务、文件存储、SIEM 推送或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
+当前审计查询提供 v0.28 的时间窗有界聚合（只返回按事件类型与工具名分组的计数），仍没有保留期配置、后台导出任务、文件存储、SIEM 推送、时间分桶或客户端自选排序；`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止，不新增表或迁移。
 
 ## 下一步协议扩展
 

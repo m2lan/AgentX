@@ -3,11 +3,15 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.audit.ToolCallAudit;
+import com.agentx.platform.core.audit.ToolCallAuditSummary;
+import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.SessionView;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.protocol.ToolCallAuditView;
+import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
+import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 
 import java.util.Locale;
 
@@ -67,6 +71,28 @@ final class ApiViews {
             audit.eventType(),
             audit.sequence(),
             audit.occurredAt()
+        );
+    }
+
+    static ToolCallAuditSummaryView toolCallAuditSummary(ToolCallAuditSummary summary) {
+        return new ToolCallAuditSummaryView(
+            summary.totalEvents(),
+            summary.startedEvents(),
+            summary.completedEvents(),
+            summary.failedEvents(),
+            summary.tools().stream().map(ApiViews::toolCallAuditToolSummary).toList()
+        );
+    }
+
+    private static ToolCallAuditToolSummaryView toolCallAuditToolSummary(
+        ToolCallAuditToolSummary summary
+    ) {
+        return new ToolCallAuditToolSummaryView(
+            summary.toolName(),
+            summary.totalEvents(),
+            summary.startedEvents(),
+            summary.completedEvents(),
+            summary.failedEvents()
         );
     }
 }
