@@ -41,6 +41,7 @@ public class McpConnectorProperties {
         private String name;
         private String url;
         private Map<String, String> headers = new LinkedHashMap<>();
+        private String credentialHeader;
         private List<String> allowedTools = new ArrayList<>();
         private List<String> readOnlyTools = new ArrayList<>();
         private List<String> allowedTenants = new ArrayList<>();
@@ -74,6 +75,14 @@ public class McpConnectorProperties {
 
         public void setHeaders(Map<String, String> headers) {
             this.headers = headers == null ? new LinkedHashMap<>() : headers;
+        }
+
+        public String getCredentialHeader() {
+            return credentialHeader;
+        }
+
+        public void setCredentialHeader(String credentialHeader) {
+            this.credentialHeader = credentialHeader;
         }
 
         public List<String> getAllowedTools() {

@@ -2,6 +2,8 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.connector.mcp.McpConnector;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import com.sun.net.httpserver.HttpExchange;
@@ -24,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -131,6 +134,30 @@ class McpConnectorConfigurationTest {
         assertTrue(tenant.getMessage().contains(
             "Invalid agentx.connectors.mcp server 'crm'"), tenant.getMessage());
         assertTrue(tenant.getMessage().contains("allowedTenants"), tenant.getMessage());
+    }
+
+    @Test
+    void bindsCredentialHeaderAndRequiresADelegatedCredentialProvider() {
+        Map<String, Object> source = mcpSource();
+        source.put("agentx.connectors.mcp.servers[0].credential-header", "Authorization");
+        McpConnectorProperties properties = new Binder(
+            new MapConfigurationPropertySource(source))
+            .bind("agentx.connectors.mcp", McpConnectorProperties.class)
+            .get();
+        assertEquals("Authorization", properties.getServers().get(0).getCredentialHeader());
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+            () -> McpConnectorConfiguration.buildConnector(properties, null));
+        assertTrue(missing.getMessage().contains("DelegatedCredentialProvider"),
+            missing.getMessage());
+
+        DelegatedCredentialProvider provider = (context, toolName) ->
+            Optional.of(new DelegatedCredential("Bearer synthetic-delegated-credential"));
+        McpConnector connector = McpConnectorConfiguration.buildConnector(properties, null, provider);
+        assertEquals(1, connector.readOnlyToolProvider()
+            .toolsFor(requestWithRoles(Set.of("sales"))).size());
+        assertEquals(1, connector.writeToolProvider()
+            .toolsFor(requestWithRoles(Set.of("sales"))).size());
     }
 
     private Map<String, Object> mcpSource() {

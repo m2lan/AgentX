@@ -2,6 +2,7 @@ package com.agentx.platform.server.config;
 
 import com.agentx.platform.connector.mcp.McpConnector;
 import com.agentx.platform.connector.mcp.McpServerConfig;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import org.springframework.beans.factory.ObjectProvider;
@@ -34,9 +35,11 @@ public class McpConnectorConfiguration {
     @Bean
     McpConnector mcpConnector(
         McpConnectorProperties properties,
-        ObjectProvider<HttpConnectorProperties> httpProperties
+        ObjectProvider<HttpConnectorProperties> httpProperties,
+        ObjectProvider<DelegatedCredentialProvider> credentialProviders
     ) {
-        return buildConnector(properties, httpProperties.getIfAvailable());
+        return buildConnector(
+            properties, httpProperties.getIfAvailable(), credentialProviders.getIfAvailable());
     }
 
     @Bean
@@ -53,6 +56,14 @@ public class McpConnectorConfiguration {
         McpConnectorProperties properties,
         HttpConnectorProperties httpProperties
     ) {
+        return buildConnector(properties, httpProperties, null);
+    }
+
+    static McpConnector buildConnector(
+        McpConnectorProperties properties,
+        HttpConnectorProperties httpProperties,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         if (properties.getServers() == null || properties.getServers().isEmpty()) {
             throw new IllegalStateException(
                 "agentx.connectors.mcp.enabled=true requires at least one configured server");
@@ -67,7 +78,7 @@ public class McpConnectorConfiguration {
                     "Invalid agentx.connectors.mcp server '" + label + "': " + e.getMessage(), e);
             }
         }
-        return new McpConnector(configs, httpToolNames(httpProperties));
+        return new McpConnector(configs, httpToolNames(httpProperties), credentialProvider);
     }
 
     private static McpServerConfig toConfig(McpConnectorProperties.Server server) {
@@ -96,7 +107,8 @@ public class McpConnectorConfiguration {
             set(server.getAllowedRoles()),
             Duration.ofMillis(server.getConnectTimeoutMs()),
             Duration.ofMillis(server.getRequestTimeoutMs()),
-            server.getMaxResponseBytes()
+            server.getMaxResponseBytes(),
+            server.getCredentialHeader()
         );
     }
 

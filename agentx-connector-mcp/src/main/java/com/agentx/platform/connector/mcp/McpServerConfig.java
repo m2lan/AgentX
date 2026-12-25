@@ -32,7 +32,8 @@ public record McpServerConfig(
     Set<String> allowedRoles,
     Duration connectTimeout,
     Duration requestTimeout,
-    int maxResponseBytes
+    int maxResponseBytes,
+    String credentialHeader
 ) {
 
     private static final Pattern TOOL_NAME = Pattern.compile("[a-zA-Z][a-zA-Z0-9_-]{0,63}");
@@ -94,6 +95,40 @@ public record McpServerConfig(
             throw new IllegalArgumentException(
                 "maxResponseBytes must be between 1 and " + ToolResult.MAX_CONTENT_LENGTH);
         }
+        credentialHeader = credentialHeader == null ? null : credentialHeader.trim();
+        if (credentialHeader != null) {
+            if (credentialHeader.isEmpty()) {
+                throw new IllegalArgumentException("credentialHeader must not be blank");
+            }
+            if (!HEADER_NAME.matcher(credentialHeader).matches()
+                || RESERVED_HEADERS.contains(credentialHeader.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("credentialHeader is not an allowed header name");
+            }
+        }
+    }
+
+    /**
+     * Compatibility constructor for servers that do not use delegated
+     * per-user credentials.
+     */
+    public McpServerConfig(
+        String name,
+        URI endpoint,
+        Map<String, String> headers,
+        Set<String> allowedTools,
+        Set<String> readOnlyTools,
+        Set<String> allowedTenants,
+        Set<String> allowedWorkspaces,
+        Set<String> allowedAgents,
+        Set<String> allowedUsers,
+        Set<String> allowedRoles,
+        Duration connectTimeout,
+        Duration requestTimeout,
+        int maxResponseBytes
+    ) {
+        this(name, endpoint, headers, allowedTools, readOnlyTools, allowedTenants,
+            allowedWorkspaces, allowedAgents, allowedUsers, allowedRoles, connectTimeout,
+            requestTimeout, maxResponseBytes, null);
     }
 
     private static Map<String, String> immutableHeaders(Map<String, String> values) {

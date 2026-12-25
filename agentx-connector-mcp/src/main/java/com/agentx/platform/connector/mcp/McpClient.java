@@ -1,5 +1,6 @@
 package com.agentx.platform.connector.mcp;
 
+import com.agentx.platform.core.tool.DelegatedCredential;
 import com.agentx.platform.core.tool.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -157,11 +158,34 @@ public final class McpClient {
         Map<String, Object> arguments,
         String idempotencyKey
     ) {
+        return callTool(toolName, arguments, idempotencyKey, null);
+    }
+
+    /**
+     * Calls one tool, optionally replacing the configured credential header
+     * with a host-resolved per-invocation credential. When the server config
+     * declares a credential header, a missing or malformed credential fails
+     * before any upstream request; the static header value is never used as a
+     * fallback for tools/call.
+     */
+    public ToolResult callTool(
+        String toolName,
+        Map<String, Object> arguments,
+        String idempotencyKey,
+        String delegatedCredential
+    ) {
         if (protocolVersion == null) {
             return ToolResult.failure("MCP client is not initialized");
         }
         if (toolName == null || toolName.isBlank()) {
             return ToolResult.failure("MCP tool name is required");
+        }
+        if (config.credentialHeader() != null) {
+            if (delegatedCredential == null || !isValidCredential(delegatedCredential)) {
+                return ToolResult.failure("No delegated credential available");
+            }
+        } else {
+            delegatedCredential = null;
         }
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("name", toolName);
@@ -173,7 +197,7 @@ public final class McpClient {
             params.put("_meta", Map.of("agentx/idempotencyKey", idempotencyKey));
         }
         try {
-            RpcResponse response = sendRequest("tools/call", params);
+            RpcResponse response = sendRequest("tools/call", params, delegatedCredential);
             return toToolResult(response.result());
         } catch (McpException e) {
             if (Thread.currentThread().isInterrupted()) {
@@ -234,6 +258,14 @@ public final class McpClient {
     }
 
     private RpcResponse sendRequest(String method, Map<String, Object> params) {
+        return sendRequest(method, params, null);
+    }
+
+    private RpcResponse sendRequest(
+        String method,
+        Map<String, Object> params,
+        String delegatedCredential
+    ) {
         long id = requestIds.incrementAndGet();
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("jsonrpc", "2.0");
@@ -242,7 +274,7 @@ public final class McpClient {
         if (params != null && !params.isEmpty()) {
             message.put("params", params);
         }
-        HttpReply reply = execute(encode(message));
+        HttpReply reply = execute(encode(message), delegatedCredential);
         if (reply.status() < 200 || reply.status() >= 300) {
             throw new McpException("MCP server '" + config.name()
                 + "' returned HTTP status " + reply.status());
@@ -263,7 +295,7 @@ public final class McpClient {
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("jsonrpc", "2.0");
         message.put("method", method);
-        HttpReply reply = execute(encode(message));
+        HttpReply reply = execute(encode(message), null);
         if (reply.status() < 200 || reply.status() >= 300) {
             throw new McpException("MCP server '" + config.name()
                 + "' returned HTTP status " + reply.status());
@@ -382,13 +414,22 @@ public final class McpClient {
         }
     }
 
-    private HttpReply execute(byte[] requestBody) {
+    private HttpReply execute(byte[] requestBody, String delegatedCredential) {
         HttpRequest request;
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(config.endpoint())
                 .timeout(config.requestTimeout());
+            boolean replaceCredentialHeader = config.credentialHeader() != null
+                && delegatedCredential != null;
             for (Map.Entry<String, String> header : config.headers().entrySet()) {
+                if (replaceCredentialHeader
+                    && header.getKey().equalsIgnoreCase(config.credentialHeader())) {
+                    continue;
+                }
                 builder.header(header.getKey(), header.getValue());
+            }
+            if (replaceCredentialHeader) {
+                builder.header(config.credentialHeader(), delegatedCredential);
             }
             builder.header("Content-Type", "application/json");
             builder.header("Accept", "application/json, text/event-stream");
@@ -466,6 +507,15 @@ public final class McpClient {
         }
         if (sessionId == null) {
             sessionId = value;
+        }
+    }
+
+    private static boolean isValidCredential(String value) {
+        try {
+            new DelegatedCredential(value);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 

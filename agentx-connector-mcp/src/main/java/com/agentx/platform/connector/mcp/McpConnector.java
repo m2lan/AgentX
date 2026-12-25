@@ -1,6 +1,8 @@
 package com.agentx.platform.connector.mcp;
 
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.ToolDescriptor;
@@ -8,6 +10,8 @@ import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolResult;
 import com.agentx.platform.core.tool.WriteTool;
 import com.agentx.platform.core.tool.WriteToolProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,12 +34,13 @@ import java.util.Set;
  */
 public final class McpConnector {
 
+    private static final Logger log = LoggerFactory.getLogger(McpConnector.class);
     private static final int MAX_DESCRIPTION_LENGTH = 2_000;
 
     private final List<BoundServer> servers;
 
     public McpConnector(List<McpServerConfig> configs) {
-        this(configs, Set.of());
+        this(configs, Set.of(), null);
     }
 
     /**
@@ -44,6 +49,19 @@ public final class McpConnector {
      *                          allowed tool names before any network call
      */
     public McpConnector(List<McpServerConfig> configs, Set<String> reservedToolNames) {
+        this(configs, reservedToolNames, null);
+    }
+
+    /**
+     * @param credentialProvider host-supplied per-invocation credential
+     *                           resolver; required when any server declares
+     *                           {@code credentialHeader}
+     */
+    public McpConnector(
+        List<McpServerConfig> configs,
+        Set<String> reservedToolNames,
+        DelegatedCredentialProvider credentialProvider
+    ) {
         Objects.requireNonNull(configs, "configs");
         if (configs.isEmpty()) {
             throw new IllegalArgumentException("At least one MCP server must be configured");
@@ -61,6 +79,11 @@ public final class McpConnector {
             Objects.requireNonNull(config, "config");
             if (!serverNames.add(config.name().toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException("Duplicate MCP server name: " + config.name());
+            }
+            if (config.credentialHeader() != null && credentialProvider == null) {
+                throw new IllegalArgumentException(
+                    "MCP server '" + config.name() + "' declares credential-header but no "
+                        + "DelegatedCredentialProvider is available");
             }
             for (String tool : config.allowedTools()) {
                 if (!toolNames.add(tool.toLowerCase(Locale.ROOT))) {
@@ -87,10 +110,13 @@ public final class McpConnector {
                             "does not expose allowed tool: " + allowed);
                     }
                     ToolDescriptor descriptor = descriptor(config.name(), info);
+                    boolean credentialRequired = config.credentialHeader() != null;
                     if (config.readOnlyTools().contains(allowed)) {
-                        readOnly.add(new McpReadOnlyTool(client, descriptor));
+                        readOnly.add(new McpReadOnlyTool(
+                            client, descriptor, config.name(), credentialRequired, credentialProvider));
                     } else {
-                        write.add(new McpWriteTool(client, descriptor));
+                        write.add(new McpWriteTool(
+                            client, descriptor, config.name(), credentialRequired, credentialProvider));
                     }
                 }
                 bound.add(new BoundServer(config, List.copyOf(readOnly), List.copyOf(write)));
@@ -169,10 +195,22 @@ public final class McpConnector {
 
         private final McpClient client;
         private final ToolDescriptor descriptor;
+        private final String serverName;
+        private final boolean credentialRequired;
+        private final DelegatedCredentialProvider credentialProvider;
 
-        private McpReadOnlyTool(McpClient client, ToolDescriptor descriptor) {
+        private McpReadOnlyTool(
+            McpClient client,
+            ToolDescriptor descriptor,
+            String serverName,
+            boolean credentialRequired,
+            DelegatedCredentialProvider credentialProvider
+        ) {
             this.client = client;
             this.descriptor = descriptor;
+            this.serverName = serverName;
+            this.credentialRequired = credentialRequired;
+            this.credentialProvider = credentialProvider;
         }
 
         @Override
@@ -182,13 +220,8 @@ public final class McpConnector {
 
         @Override
         public ToolResult invoke(ToolInvocation invocation) {
-            if (invocation == null) {
-                return ToolResult.failure("Invalid MCP tool invocation");
-            }
-            if (!descriptor.name().equals(invocation.toolName())) {
-                return ToolResult.failure("Tool name does not match the configured tool");
-            }
-            return client.callTool(descriptor.name(), invocation.arguments(), null);
+            return invokeTool(client, descriptor, invocation, null,
+                credentialRequired, credentialProvider, serverName);
         }
     }
 
@@ -196,10 +229,22 @@ public final class McpConnector {
 
         private final McpClient client;
         private final ToolDescriptor descriptor;
+        private final String serverName;
+        private final boolean credentialRequired;
+        private final DelegatedCredentialProvider credentialProvider;
 
-        private McpWriteTool(McpClient client, ToolDescriptor descriptor) {
+        private McpWriteTool(
+            McpClient client,
+            ToolDescriptor descriptor,
+            String serverName,
+            boolean credentialRequired,
+            DelegatedCredentialProvider credentialProvider
+        ) {
             this.client = client;
             this.descriptor = descriptor;
+            this.serverName = serverName;
+            this.credentialRequired = credentialRequired;
+            this.credentialProvider = credentialProvider;
         }
 
         @Override
@@ -209,14 +254,56 @@ public final class McpConnector {
 
         @Override
         public ToolResult invoke(ToolInvocation invocation) {
-            if (invocation == null) {
-                return ToolResult.failure("Invalid MCP tool invocation");
+            return invokeTool(client, descriptor, invocation, invocation == null
+                    ? null : invocation.idempotencyKey(),
+                credentialRequired, credentialProvider, serverName);
+        }
+    }
+
+    private static ToolResult invokeTool(
+        McpClient client,
+        ToolDescriptor descriptor,
+        ToolInvocation invocation,
+        String idempotencyKey,
+        boolean credentialRequired,
+        DelegatedCredentialProvider credentialProvider,
+        String serverName
+    ) {
+        if (invocation == null) {
+            return ToolResult.failure("Invalid MCP tool invocation");
+        }
+        if (!descriptor.name().equals(invocation.toolName())) {
+            return ToolResult.failure("Tool name does not match the configured tool");
+        }
+        String credential = null;
+        if (credentialRequired) {
+            credential = resolveCredential(
+                credentialProvider, invocation, descriptor.name(), serverName);
+            if (credential == null) {
+                return ToolResult.failure("No delegated credential available");
             }
-            if (!descriptor.name().equals(invocation.toolName())) {
-                return ToolResult.failure("Tool name does not match the configured tool");
-            }
-            return client.callTool(
-                descriptor.name(), invocation.arguments(), invocation.idempotencyKey());
+        }
+        return client.callTool(
+            descriptor.name(), invocation.arguments(), idempotencyKey, credential);
+    }
+
+    private static String resolveCredential(
+        DelegatedCredentialProvider provider,
+        ToolInvocation invocation,
+        String toolName,
+        String serverName
+    ) {
+        if (provider == null || invocation.context() == null) {
+            return null;
+        }
+        try {
+            return provider.credentialFor(invocation.context(), toolName)
+                .map(DelegatedCredential::value)
+                .orElse(null);
+        } catch (RuntimeException failure) {
+            log.warn("MCP tool {} on server {} could not resolve a delegated credential ({})",
+                toolName, serverName, failure.getClass().getSimpleName());
+            return null;
         }
     }
 }

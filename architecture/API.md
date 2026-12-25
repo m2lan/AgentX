@@ -228,7 +228,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只影响启动时注册的 `WriteTool` 配置，不新增或改变公共 HTTP 路由、审批视图或事件。被显式允许的写操作仍以普通 `WriteTool` 身份出现在 run 的工具集中，必须先走本节的审批；导入不提供跳过审批、放宽作用域或读取 spec security schemes 的路径。见 [ADR 0026](0026-openapi-write-import.md)。
 
-受控 MCP 客户端（v0.25）：`agentx.connectors.mcp` 启动时读取 `tools/list` 快照，只把 `allowed-tools` 中白名单工具映射到既有 `ReadOnlyTool`/`WriteTool` 端口；只有 `read-only-tools` 是只读，其余允许工具仍是本节的审批写工具。没有新增公共路由、事件、审批字段或幂等字段；MCP 写调用只把 `approvalId` 放进 `tools/call` 的 `_meta["agentx/idempotencyKey"]` 扩展。见 [ADR 0027](0027-mcp-client.md)。
+受控 MCP 客户端（v0.25）：`agentx.connectors.mcp` 启动时读取 `tools/list` 快照，只把 `allowed-tools` 中白名单工具映射到既有 `ReadOnlyTool`/`WriteTool` 端口；只有 `read-only-tools` 是只读，其余允许工具仍是本节的审批写工具。没有新增公共路由、事件、审批字段或幂等字段；MCP 写调用只把 `approvalId` 放进 `tools/call` 的 `_meta["agentx/idempotencyKey"]` 扩展。v0.27 起可在服务器配置 `credential-header` 并由 `DelegatedCredentialProvider` 按 `ToolInvocationContext` 解析每次 `tools/call` 的凭据（发现阶段仍用静态 header；缺失时不联系上游且不回退静态值）。见 [ADR 0027](0027-mcp-client.md) 和 [ADR 0029](0029-mcp-delegated-credentials.md)。
 
 ### POST /v1/approvals/batch-decide（v0.26）
 
@@ -313,7 +313,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
-- 真实 MCP 业务服务器验收、MCP 按用户凭据/OAuth、Agent 配置、模型配置与评测 API。
+- 真实 MCP 业务服务器验收、OAuth 授权/刷新流程、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。
