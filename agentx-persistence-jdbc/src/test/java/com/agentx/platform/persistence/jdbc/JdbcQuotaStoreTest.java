@@ -46,11 +46,16 @@ class JdbcQuotaStoreTest {
         QuotaScope alice = scope("alice");
         QuotaScope bob = scope("bob");
         QuotaScope carol = scope("carol");
+        assertEquals(0, store.runStartsUsed(alice, 1_000));
         assertTrue(store.tryConsumeRunStart(alice, 1_000, 2));
         assertTrue(store.tryConsumeRunStart(alice, 1_000, 2));
+        assertEquals(2, store.runStartsUsed(alice, 1_000));
         assertFalse(store.tryConsumeRunStart(alice, 1_000, 2));
+        assertEquals(2, store.runStartsUsed(alice, 1_000));
         assertTrue(store.tryConsumeRunStart(bob, 1_000, 2), "another user is another scope");
+        assertEquals(1, store.runStartsUsed(bob, 1_000));
         assertTrue(store.tryConsumeRunStart(alice, 61_000, 2), "a new window resets the count");
+        assertEquals(1, store.runStartsUsed(alice, 61_000));
 
         int threads = 8;
         ExecutorService pool = Executors.newFixedThreadPool(threads);

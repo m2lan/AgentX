@@ -17,11 +17,15 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,6 +40,7 @@ class RunLimitApiTest {
     private static final String ADMIN_KEY = String.join(
         "-", "run", "limit", "test", "admin", "key", "0123456789", "abcdef");
     private static final Pattern RUN_ID = Pattern.compile("\"runId\":\"([^\"]+)\"");
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static ConfigurableApplicationContext context;
     private static int port;
     private final HttpClient http = HttpClient.newHttpClient();
@@ -161,6 +166,79 @@ class RunLimitApiTest {
         Principal dave = tokens.verify(daveToken);
         String daveSession = sessions.create(dave, "token quota dave", null).sessionId();
         assertEquals(202, start(daveToken, daveSession, "dave-1", "hello").statusCode());
+    }
+
+    @Test
+    void currentQuotaUsageIsSelfScopedSideEffectFreeAndShowsConfiguredWindows() throws Exception {
+        EmbedTokenService tokens = context.getBean(EmbedTokenService.class);
+        SessionService sessions = context.getBean(SessionService.class);
+        RunService runs = context.getBean(RunService.class);
+        String aliceToken = tokens.issue(
+            "tenant-limit-usage", "workspace-1", "usage-alice", "agent-1", 120).value();
+        Principal alice = tokens.verify(aliceToken);
+        String sessionId = sessions.create(alice, "quota usage", null).sessionId();
+
+        HttpResponse<String> before = currentUsage(aliceToken);
+        assertEquals(200, before.statusCode(), before.body());
+        JsonNode initial = JSON.readTree(before.body());
+        assertEquals(10, initial.get("runStarts").get("limit").asLong());
+        assertEquals(0, initial.get("runStarts").get("used").asLong());
+        assertEquals(25, initial.get("tokens").get("limit").asLong());
+        assertEquals(0, initial.get("tokens").get("used").asLong());
+        assertEquals("USD", initial.get("cost").get("currency").asString());
+        assertEquals(0, initial.get("cost").get("limit").asLong());
+        assertEquals(0, initial.get("cost").get("used").asLong());
+
+        HttpResponse<String> started = start(aliceToken, sessionId, "usage-key-1", "tokens:10");
+        assertEquals(202, started.statusCode(), started.body());
+        AgentRun completed = awaitTerminal(runs, alice, runId(started.body()));
+        assertEquals(RunStatus.SUCCEEDED, completed.status(), completed.error());
+
+        HttpResponse<String> after = currentUsage(aliceToken);
+        assertEquals(200, after.statusCode(), after.body());
+        JsonNode usage = JSON.readTree(after.body());
+        assertEquals(10, usage.get("runStarts").get("limit").asLong());
+        assertEquals(1, usage.get("runStarts").get("used").asLong());
+        assertEquals(25, usage.get("tokens").get("limit").asLong());
+        assertEquals(10, usage.get("tokens").get("used").asLong());
+        assertEquals("USD", usage.get("cost").get("currency").asString());
+        assertEquals(0, usage.get("cost").get("limit").asLong());
+        assertEquals(0, usage.get("cost").get("used").asLong());
+
+        Instant runStart = Instant.parse(usage.get("runStarts").get("windowStart").asString());
+        Instant runEnd = Instant.parse(usage.get("runStarts").get("windowEnd").asString());
+        Instant tokenStart = Instant.parse(usage.get("tokens").get("windowStart").asString());
+        Instant tokenEnd = Instant.parse(usage.get("tokens").get("windowEnd").asString());
+        Instant costStart = Instant.parse(usage.get("cost").get("windowStart").asString());
+        Instant costEnd = Instant.parse(usage.get("cost").get("windowEnd").asString());
+        assertEquals(Duration.ofHours(1), Duration.between(runStart, runEnd));
+        assertEquals(0, runStart.toEpochMilli() % 3_600_000);
+        assertEquals(Duration.ofHours(24), Duration.between(tokenStart, tokenEnd));
+        assertEquals(Duration.ofHours(24), Duration.between(costStart, costEnd));
+        assertEquals(tokenStart, costStart);
+
+        // A read-only snapshot never consumes a start or widens to another user.
+        assertEquals(1, JSON.readTree(currentUsage(aliceToken).body())
+            .get("runStarts").get("used").asLong());
+        String bobToken = tokens.issue(
+            "tenant-limit-usage", "workspace-1", "usage-bob", "agent-1", 120).value();
+        JsonNode bob = JSON.readTree(currentUsage(bobToken).body());
+        assertEquals(0, bob.get("runStarts").get("used").asLong());
+        assertEquals(0, bob.get("tokens").get("used").asLong());
+
+        HttpResponse<String> unauthenticated = http.send(
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/limits/current"))
+                .GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, unauthenticated.statusCode(), unauthenticated.body());
+    }
+
+    private HttpResponse<String> currentUsage(String bearer) throws Exception {
+        return http.send(
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/limits/current"))
+                .header("Authorization", "Bearer " + bearer)
+                .GET().build(),
+            HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> start(

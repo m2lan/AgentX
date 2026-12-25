@@ -56,6 +56,36 @@ public final class RunQuotaService {
     }
 
     /**
+     * Returns the caller's current window usage without consuming a counter.
+     */
+    public RunLimitUsage currentUsage(Principal actor) {
+        Objects.requireNonNull(actor, "actor");
+        QuotaScope scope = QuotaScope.of(actor);
+        Instant now = clock.instant();
+        long runStartWindowMillis = policy.runStartWindow().toMillis();
+        long tokenWindowMillis = policy.tokenWindow().toMillis();
+        long costWindowMillis = policy.costWindow().toMillis();
+        long runStartWindow = windowStart(now, runStartWindowMillis);
+        long tokenWindow = windowStart(now, tokenWindowMillis);
+        long costWindow = windowStart(now, costWindowMillis);
+        return new RunLimitUsage(
+            policy.maxRunStarts(),
+            store.runStartsUsed(scope, runStartWindow),
+            Instant.ofEpochMilli(runStartWindow),
+            Instant.ofEpochMilli(runStartWindow + runStartWindowMillis),
+            policy.maxTokens(),
+            store.tokensUsed(scope, tokenWindow),
+            Instant.ofEpochMilli(tokenWindow),
+            Instant.ofEpochMilli(tokenWindow + tokenWindowMillis),
+            costCurrency,
+            policy.maxCost(),
+            store.costUsed(scope, costWindow, costCurrency),
+            Instant.ofEpochMilli(costWindow),
+            Instant.ofEpochMilli(costWindow + costWindowMillis)
+        );
+    }
+
+    /**
      * Checks the run-start rate limit and the current token quota. Throws a
      * {@code TOO_MANY_REQUESTS} platform error without creating a run when a
      * limit is reached. The token quota is checked before a rate-limit start

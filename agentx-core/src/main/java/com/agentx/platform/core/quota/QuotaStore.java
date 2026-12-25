@@ -19,6 +19,12 @@ public interface QuotaStore {
     boolean tryConsumeRunStart(QuotaScope scope, long windowStart, long max);
 
     /**
+     * Returns the run-start count consumed for the scope in this window, or 0
+     * when the window has no row yet.
+     */
+    long runStartsUsed(QuotaScope scope, long windowStart);
+
+    /**
      * Returns the token count accumulated for the scope in this window, or 0
      * when the window has no row yet.
      */

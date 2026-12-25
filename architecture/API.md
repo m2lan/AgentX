@@ -96,6 +96,20 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 运行限流与 token 配额（v0.30）：配置 `agentx.limits.run-starts.max`/`window-seconds` 与 `agentx.limits.tokens.max`/`window-hours` 后（默认 0 关闭），平台按 token 中的 tenant/workspace/agent/externalUserId 主体、在按 Unix epoch 对齐的固定窗口内计数。已存在的幂等键重放先返回原 run (200)，不消耗额度；无效 message/session 不进入限额检查。token 配额先检查（当前窗口 `used >= max` 返回 `429 too_many_requests`、`Run token quota exceeded`），v0.36 起再检查成本配额（`agentx.limits.cost.max`/`window-hours`，按 `agentx.cost.currency` 与主体在独立固定窗口累计 `model.cost.totalCost`，`>= max` 返回 `429 too_many_requests`、`Run cost quota exceeded`），通过后才尝试新 run start 计数（窗口已满返回 `429 too_many_requests`、`Run rate limit exceeded`）。被拒绝的请求不创建 run。每次 `model.usage` 写入后把 `totalTokens` 记入该主体当前窗口，并在有 `model.cost` 事件时把成本记入币种成本窗口；token 累计严格大于 max 时当前 run 失败为 `error="Run token quota exceeded"`，成本严格大于 max 时为 `error="Run cost quota exceeded"`，两者都保留已记录的 usage/cost 事件与部分回复；token 与 cost 配额都先记账再判定超限。计数存于 `agentx_quota_window`（schema V6）与 `agentx_cost_window`（schema V7）；并发 run 之间没有 token/成本预留，配额是 provider 报告后的用量控制，不是调用前预估/计费。详见 [ADR 0032](0032-run-rate-limits-and-token-quota.md) 与 [ADR 0037](0037-cost-quota.md)。
 
+### GET /v1/limits/current（v0.43）
+
+需要任意有效的 embed bearer token；只返回该 token 主体当前 epoch 对齐窗口的使用量快照。窗口边界与限额执行使用同一对齐方式；`windowEnd` 是排他上界，`limit=0` 表示该配额关闭。读取是只读的，不消耗 run-start 计数，也不返回用户标识、token 或其他主体的数据。
+
+```json
+{
+  "runStarts": {"limit": 20, "used": 1, "windowStart": "2026-12-25T14:00:00Z", "windowEnd": "2026-12-25T15:00:00Z"},
+  "tokens": {"limit": 100000, "used": 3500, "windowStart": "2026-12-25T00:00:00Z", "windowEnd": "2026-12-26T00:00:00Z"},
+  "cost": {"currency": "USD", "limit": 1.50, "used": 0.004200000000, "windowStart": "2026-12-25T00:00:00Z", "windowEnd": "2026-12-26T00:00:00Z"}
+}
+```
+
+三个对象分别对应 `agentx.limits.run-starts`、`agentx.limits.tokens` 与 `agentx.limits.cost`；没有启用限额（limit 0）时仍返回窗口与当前已用值。缺失/无效 token 返回 `401 unauthenticated`。没有查询其他主体、重置计数或查询历史窗口的 API。
+
 ### GET /v1/runs/{runId}
 
 只对 run 所属用户返回运行视图，否则 `404`。

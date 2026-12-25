@@ -57,7 +57,16 @@ public final class JdbcQuotaStore implements QuotaStore {
     }
 
     @Override
+    public long runStartsUsed(QuotaScope scope, long windowStart) {
+        return usedCount(scope, RUN_START, windowStart);
+    }
+
+    @Override
     public long tokensUsed(QuotaScope scope, long windowStart) {
+        return usedCount(scope, TOKENS, windowStart);
+    }
+
+    private long usedCount(QuotaScope scope, String kind, long windowStart) {
         Objects.requireNonNull(scope, "scope");
         List<Long> rows = jdbc.query(
             """
@@ -71,7 +80,7 @@ public final class JdbcQuotaStore implements QuotaStore {
             scope.workspaceId(),
             scope.agentId(),
             scope.externalUserId(),
-            TOKENS,
+            kind,
             windowStart
         );
         return rows.isEmpty() ? 0 : rows.get(0);

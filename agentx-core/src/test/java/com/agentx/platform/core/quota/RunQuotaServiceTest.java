@@ -132,6 +132,46 @@ class RunQuotaServiceTest {
         nextWindow.checkRunStart(ALICE);
     }
 
+    @Test
+    void currentUsageReportsAllWindowsWithoutConsumingAndIsScopedToTheCaller() {
+        InMemoryQuotaStore store = new InMemoryQuotaStore();
+        RunLimitPolicy policy = new RunLimitPolicy(
+            2, Duration.ofSeconds(60), 100, Duration.ofHours(1),
+            new BigDecimal("1.50"), Duration.ofHours(1));
+        RunQuotaService service = new RunQuotaService(store, policy, CLOCK, "USD");
+
+        service.checkRunStart(ALICE);
+        assertFalse(service.recordTokens(QuotaScope.of(ALICE), 10));
+        assertFalse(service.recordCost(QuotaScope.of(ALICE), new BigDecimal("0.25")));
+
+        RunLimitUsage alice = service.currentUsage(ALICE);
+        assertEquals(2, alice.runStartLimit());
+        assertEquals(1, alice.runStartUsed());
+        assertEquals(Instant.parse("2026-12-23T04:00:00Z"), alice.runStartWindowStart());
+        assertEquals(Instant.parse("2026-12-23T04:01:00Z"), alice.runStartWindowEnd());
+        assertEquals(100, alice.tokenLimit());
+        assertEquals(10, alice.tokenUsed());
+        assertEquals(Instant.parse("2026-12-23T04:00:00Z"), alice.tokenWindowStart());
+        assertEquals(Instant.parse("2026-12-23T05:00:00Z"), alice.tokenWindowEnd());
+        assertEquals("USD", alice.costCurrency());
+        assertEquals(new BigDecimal("1.50"), alice.costLimit());
+        assertEquals(new BigDecimal("0.25"), alice.costUsed());
+        assertEquals(Instant.parse("2026-12-23T04:00:00Z"), alice.costWindowStart());
+        assertEquals(Instant.parse("2026-12-23T05:00:00Z"), alice.costWindowEnd());
+
+        // Reading is side-effect free and never widens to another principal.
+        assertEquals(1, service.currentUsage(ALICE).runStartUsed());
+        RunLimitUsage bob = service.currentUsage(BOB);
+        assertEquals(0, bob.runStartUsed());
+        assertEquals(0, bob.tokenUsed());
+        assertEquals(0, bob.costUsed().signum());
+        assertEquals("USD", bob.costCurrency());
+
+        RunQuotaService nextWindow = new RunQuotaService(
+            store, policy, Clock.fixed(NOW.plus(Duration.ofMinutes(1)), ZoneOffset.UTC), "USD");
+        assertEquals(0, nextWindow.currentUsage(ALICE).runStartUsed());
+    }
+
     private static long windowStart() {
         long window = Duration.ofHours(1).toMillis();
         return Math.floorDiv(NOW.toEpochMilli(), window) * window;

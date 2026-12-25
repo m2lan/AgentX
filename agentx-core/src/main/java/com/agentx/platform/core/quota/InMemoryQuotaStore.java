@@ -35,6 +35,12 @@ public final class InMemoryQuotaStore implements QuotaStore {
     }
 
     @Override
+    public long runStartsUsed(QuotaScope scope, long windowStart) {
+        AtomicLong counter = counters.get(new Key(scope, RUN_START, windowStart));
+        return counter == null ? 0 : counter.get();
+    }
+
+    @Override
     public long tokensUsed(QuotaScope scope, long windowStart) {
         AtomicLong counter = counters.get(new Key(scope, TOKENS, windowStart));
         return counter == null ? 0 : counter.get();
