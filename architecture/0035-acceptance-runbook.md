@@ -1,8 +1,8 @@
-# 验收运行手册与当前状态（v0.35）
+# 验收运行手册与当前状态（v0.39）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
-- 结论：**本地自动化、回环 HTTP smoke 与官方 MCP SDK 本地协议验收已跑通；真实外部验收未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake 或本地 SDK 对端描述为真实模型/真实外部业务系统。
+- 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收与按用户 OAuth 授权码本地流程已跑通；真实外部验收未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实模型/真实外部业务系统/真实互联网 OAuth 提供商。
 
 ## 当前状态
 
@@ -12,6 +12,7 @@
 | PostgreSQL 16 实库验收 | 阻塞 | 本机 Docker 引擎不可用（`docker info` 连接 `dockerDesktopLinuxEngine` 失败）；未冒充通过 |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
+| 按用户 OAuth 授权码本地验收 | 通过 | v0.38 loopback OAuth provider：PKCE authorize、state 绑定/单次/过期、code 交换、加密存储、refresh、revoke 与按用户凭据；不是真实外部 OAuth 提供商 |
 | 真实 AgentScope 在线模型 | 阻塞 | 当前环境未设置 `DASHSCOPE_API_KEY`；没有发起任何付费模型调用 |
 | 真实 MCP 服务器 | 阻塞 | 没有可用的 Streamable HTTP MCP 外部端点/凭据；平台回环 fake 与官方 SDK 本地对端已覆盖协议路径 |
 | 真实业务系统（HTTP/OpenAPI 连接器） | 阻塞 | 没有可用的业务系统 base URL、凭据和资源权限；仅回环 HTTP 测试服务器已覆盖 |
@@ -102,6 +103,21 @@ cd agentx-platform
 脚本在 loopback 启动 Node 对端并读取随机端口，设置 `AGENTX_MCP_SDK_URL`，显式运行 `OfficialMcpSdkAcceptance`，最后停止 Node 进程。`OfficialMcpSdkAcceptance` 的类名不匹配 Maven 默认 `*Test` 模式，因此**不会进入默认 `mvn test` 的 254 个测试计数**；没有 `node_modules` 时脚本会执行 `npm ci`（首次需要 npm registry/镜像）。
 
 通过标准（本次实测通过）：`McpConnector` 对官方 SDK 服务器完成 `initialize`、`notifications/initialized`、`tools/list`；只读 provider 只返回 `sdk_echo`，写 provider 只返回 `sdk_write_note`；调用分别返回 `sdk-echo:hello-agentx`、`stored:from-agentx`。这验证了平台客户端与**官方 SDK 独立协议实现**的 Streamable HTTP 互操作；它仍是本地回环、内存工具，不是外部真实 MCP 生产服务器，也不是真实模型验收。
+
+## 7. 按用户 OAuth 授权码本地验收（已验证，v0.38/v0.39）
+
+`OAuthUserAuthorizationServiceTest`（H2 + loopback OAuth provider，2 个）：验证 authorize URL/PKCE challenge 与服务器保存的 verifier 匹配、state 绑定主体且单次/过期、错误主体不消费合法 state、code exchange 的 Basic/redirect/verifier、AES-256-GCM 密文保存与解密、按工具允许列表与主体作用域解析凭据、56 秒后 refresh_token 刷新与 rotation、refresh token 调 revoke、以及过短/缺失 encryption key 失败。
+
+`OAuthUserConnectionApiTest`（真实 Spring Boot HTTP + H2 + loopback OAuth provider，1 个）：未带 bearer 401；alice 完成 authorize→complete；bob 使用 alice 的 state 返回 400 且不消费；complete/list 不含 token；bob 列表为空；state 重放 400；未知 provider 404；按用户凭据、revoke 后为空均通过。
+
+`OAuthAuthorizationCodeWiringTest`（2 个，Spring/H2）：启用配置会创建 `OAuthUserAuthorizationService`（也是 `DelegatedCredentialProvider`）和 V8 表；同工具同时映射 client-credentials 与按用户 provider 时启动失败（v0.39）。
+
+以上验收只使用 loopback OAuth provider，未验证任何真实外部 OAuth 提供商/真实用户同意页/真实浏览器回跳；真实 provider 的端点、client 注册、redirect URI 和加密 key 仍需部署方提供。复跑命令：
+
+```powershell
+cd agentx-platform
+mvn -s target\local-build-settings.xml test
+```
 
 ## 解除阻塞后需要补的记录
 
