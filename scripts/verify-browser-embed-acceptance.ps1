@@ -1,0 +1,135 @@
+<#
+.SYNOPSIS
+Runs the real headless-browser acceptance for AgentX embed SDK and <agentx-chat>.
+
+.DESCRIPTION
+Starts the packaged Spring Boot server on a random loopback port with the Echo
+runtime and a temporary SQLite database. A temporary static origin is allowed
+through CORS. The Node harness obtains a short-lived embed token through the
+admin API, starts a throwaway headless Edge/Chrome profile, and checks that:
+- AgentXEmbedClient creates a session, starts a run, consumes SSE, waits for
+  the terminal state, lists events and sees the expected echo reply;
+- <agentx-chat> renders a dark theme, sends a message through its own form,
+  receives agentx-run-complete, and renders both bubbles with the reply.
+The token is passed in a URL fragment, cleared by the page, and never printed.
+#>
+[CmdletBinding()]
+param(
+    [string]$ServerJar = '',
+    [string]$BrowserPath = '',
+    [string]$Message = 'hello browser sdk',
+    [string]$ExpectedReply = '',
+    [int]$TimeoutSeconds = 90
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($ServerJar)) {
+    $candidate = Get-ChildItem (Join-Path $repoRoot 'agentx-server\target') `
+        -Filter 'agentx-server-*-SNAPSHOT.jar' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $candidate) {
+        throw 'Build the server first: mvn -pl agentx-server -am package -DskipTests'
+    }
+    $ServerJar = $candidate.FullName
+} elseif (-not (Test-Path $ServerJar)) {
+    throw "ServerJar not found: $ServerJar"
+}
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    throw 'node is required for the browser embed SDK acceptance.'
+}
+if ([string]::IsNullOrWhiteSpace($ExpectedReply)) {
+    $ExpectedReply = "AgentX echo: $Message"
+}
+if (-not $BrowserPath) {
+    $programFiles = [Environment]::GetEnvironmentVariable('ProgramFiles')
+    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    $candidates = @(
+        (Join-Path $programFilesX86 'Microsoft\Edge\Application\msedge.exe'),
+        (Join-Path $programFiles 'Microsoft\Edge\Application\msedge.exe'),
+        (Join-Path $programFiles 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path $programFilesX86 'Google\Chrome\Application\chrome.exe')
+    )
+    $BrowserPath = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $BrowserPath -or -not (Test-Path $BrowserPath)) {
+    throw 'No Edge/Chrome executable found; pass -BrowserPath to a Chromium-compatible browser.'
+}
+
+function Get-LoopbackPort {
+    $listener = [System.Net.Sockets.TcpListener]::new(
+        [System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $selected = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    return $selected
+}
+
+$port = Get-LoopbackPort
+$browserPort = Get-LoopbackPort
+$outLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.server.out.log'
+$errLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.server.err.log'
+$hostLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.node.log'
+$db = Join-Path $repoRoot 'target\browser-sdk-acceptance.db'
+foreach ($suffix in @('', '-shm', '-wal')) {
+    $dbFile = "$db$suffix"
+    if (Test-Path $dbFile) { Remove-Item -LiteralPath $dbFile -Force }
+}
+Remove-Item $outLog, $errLog, $hostLog -ErrorAction SilentlyContinue
+
+$signingSecret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$adminKey = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$env:AGENTX_RUNTIME = 'echo'
+$env:AGENTX_PORT = "$port"
+$env:AGENTX_SIGNING_SECRET = $signingSecret
+$env:AGENTX_ADMIN_KEY = $adminKey
+$env:AGENTX_WORKER_POLL_INTERVAL_MS = '20'
+$env:AGENTX_DB_URL = 'jdbc:sqlite:' + ($db -replace '\\', '/')
+$env:AGENTX_BASE_URL = "http://127.0.0.1:$port"
+$env:AGENTX_CORS_ALLOWED_ORIGINS = "http://127.0.0.1:$browserPort"
+$env:AGENTX_ACCEPTANCE_ADMIN_KEY = $adminKey
+$env:AGENTX_ACCEPTANCE_MESSAGE = $Message
+$env:AGENTX_EXPECTED_REPLY = $ExpectedReply
+$env:AGENTX_BROWSER_PORT = "$browserPort"
+$env:AGENTX_BROWSER_PATH = $BrowserPath
+$env:AGENTX_BROWSER_TIMEOUT_MS = '60000'
+
+$server = $null
+try {
+    $server = Start-Process -FilePath 'java' -ArgumentList @('-jar', $ServerJar) `
+        -WorkingDirectory $repoRoot -RedirectStandardOutput $outLog `
+        -RedirectStandardError $errLog -PassThru -WindowStyle Hidden
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($server.HasExited) {
+            throw "AgentX server exited early with code $($server.ExitCode). See $errLog"
+        }
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/healthz" -TimeoutSec 2
+            if ($health) { $ready = $true; break }
+        } catch {
+            # wait for the server to start listening
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $ready) { throw 'AgentX server did not become healthy in time.' }
+
+    & node (Join-Path $repoRoot 'embed-sdk\acceptance\browser-host.mjs') *> $hostLog
+    $nodeExit = $LASTEXITCODE
+    if (Test-Path $hostLog) {
+        Get-Content $hostLog -Tail 30 | ForEach-Object { $_ }
+    }
+    if ($nodeExit -ne 0) {
+        throw "Browser embed SDK acceptance failed with exit code $nodeExit"
+    }
+} finally {
+    if ($server -and -not $server.HasExited) {
+        Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+    }
+    foreach ($suffix in @('', '-shm', '-wal')) {
+        $dbFile = "$db$suffix"
+        if (Test-Path $dbFile) { Remove-Item -LiteralPath $dbFile -Force -ErrorAction SilentlyContinue }
+    }
+}

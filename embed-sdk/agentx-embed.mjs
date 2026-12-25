@@ -38,7 +38,9 @@ export class AgentXEmbedClient {
     }
     this.baseUrl = parsed.toString().replace(/\/+$/, '');
     this.token = token;
-    this.fetch = fetchImpl;
+    // Keep the browser's window.fetch callable as a plain function when it
+    // becomes a property of this client (Chrome rejects `this.fetch(...)`).
+    this.fetch = (...args) => fetchImpl(...args);
   }
 
   authHeaders(extra = {}) {

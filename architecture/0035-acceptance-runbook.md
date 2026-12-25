@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.61）
+# 验收运行手册与当前状态（v0.62）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -12,6 +12,7 @@
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：5 tests，0 fail（含审批辅助方法/待办响应头/批量体）；无可计 Maven 测试数，无运行时第三方依赖 |
 | 嵌入 token 角色目录（v0.58） | 通过（2026-12-25） | `RoleCatalogTest`（2：空目录兼容、受限目录/非法配置）；`EmbedTokenRoleCatalogControllerTest`（1：目录外签发 400、允许角色成功、admin-key `GET /v1/admin/roles`）；无数据库迁移 |
 | 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：3 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误、主题变量/观察属性；不是浏览器 UI 验收 |
+| 真实无头浏览器嵌入 smoke（v0.62） | 通过（2026-12-25） | `scripts/verify-browser-embed-acceptance.ps1`（Edge 159 headless + CDP）：SDK run `run_389b08a0fca849a7bdbaa355a12437fb`（SSE events 4 counts，lastSequence=7，reply=AgentX echo: hello browser sdk）；`<agentx-chat theme="dark">` run `run_d4dc5d8651044ab6abf30d90247a3067`，双气泡、`agentx-run-complete`、computed bg `#111827`；临时 profile/server 已清理；非跨浏览器矩阵/可访问性/iframe 沙箱验收 |
 | iframe 嵌入页配置（Node） | 通过（2026-12-25） | `node embed-sdk/test/iframe-config.test.mjs`：2 tests，0 fail；fragment base-url/token 解析、URL 规范化、缺失/不安全输入/超长 token 拒绝且错误不回显 token；不是浏览器沙箱/CORS UI 验收 |
 | SIEM 自动调度与持久游标（H2，v0.53） | 通过（2026-12-25） | `AuditSiemSchedulerTest`（2）、`JdbcAuditSiemCursorStoreTest`（2）、`AuditSiemPropertiesTest`（3）、`SchemaMigrationTest`（10，含 V8→V9）；真实 loopback webhook，模拟/真实 JDBC 游标租约与升序查询；未做多实例真实 PostgreSQL 调度 soak |
 | Prometheus 指标抓取（v0.54） | 通过（2026-12-25） | `RuntimeMetricsPrometheusTest`（1：文本格式/排序/label 转义）、`AdminMetricsControllerTest`（2：快照/HTTP 风格响应与 Prometheus 鉴权/内容类型）；只验证同一 H2 快照的渲染，不是外部 Prometheus server 抓取验收 |
@@ -46,7 +47,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.61.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.62.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -190,7 +191,7 @@ H2/SQLite 验证：`SchemaMigrationTest` 14 个（新增 2 个：历史条数/�
 
 ## 15. Web Component 主题皮肤（已验证，v0.59）
 
-`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；没有真实浏览器视觉/可访问性验收。默认 Maven 仍 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 仍 **294/294**。
+`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；v0.62 另有无头 Edge smoke 验证 dark 变量，但仍没有视觉回归/可访问性验收。默认 Maven 仍 **294 run / 290 pass / 4 skipped**，PostgreSQL 16 仍 **294/294**。
 
 ## 16. 审批决定理由（已验证，v0.60）
 
@@ -199,6 +200,16 @@ approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `r
 ## 17. SDK 传递审批理由（已验证，v0.61）
 
 `AgentXEmbedClient.approve/reject` 第三参可传 `{reason}`（只有非 undefined 才发送 JSON body，省略仍无 body）；`decideBatch` 每项可带 `reason`，`ToolApprovalView` 类型补 `decisionReason`。Node `agentx-embed.test.mjs` 仍 5 个测试（扩展验证 reason body、批量 reason、无选项空 body），全 Node 仍 10；无服务端/DB 变更，Maven 沿用 **294 run / 290 pass / 4 skipped**、PostgreSQL 16 **294/294**。
+
+## 18. 真实无头浏览器嵌入验收（已验证，v0.62）
+
+需要 Node 22+、已构建 server jar 和本机 Edge/Chrome；在 Windows 上无头浏览器必须以 wider sandbox 运行。命令：
+
+```powershell
+./scripts/verify-browser-embed-acceptance.ps1
+```
+
+脚本只把随机静态 origin 加入 `AGENTX_CORS_ALLOWED_ORIGINS`，临时 SQLite/临时浏览器 profile 在 finally 清理。页面从 URL fragment 取得短时 embed token 后立即 `history.replaceState`，SDK 通过真实浏览器 fetch 完成 createSession→startRun→SSE→waitForRun→listEvents；随后 `<agentx-chat theme="dark">` 发送消息并验证 `agentx-run-complete`、用户/助手气泡、echo reply 和 computed `--agentx-chat-bg=#111827`。实测 run：SDK `run_389b08a0fca849a7bdbaa355a12437fb`、chat `run_d4dc5d8651044ab6abf30d90247a3067`；`sdkEvents={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`，`lastSequence=7`。首次运行发现真实浏览器 `fetch` 的 `Illegal invocation`，已通过将保存的 fetch 调用包成箭头函数修复；Node 全部 10 测试仍通过。此 smoke 不是跨浏览器矩阵、iframe 沙箱、可访问性/焦点/对比度或真实外部 MCP 验收，也不改 Maven 计数。
 
 ## 解除阻塞后需要补的记录
 

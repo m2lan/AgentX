@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AgentX browser acceptance</title>
+</head>
+<body>
+<pre id="acceptance-result" data-status="running">running</pre>
+<script type="module">
+import { AgentXEmbedClient } from './agentx-embed.mjs';
+import './agentx-chat.mjs';
+
+const out = document.getElementById('acceptance-result');
+function report(status, text) {
+  out.dataset.status = status;
+  out.textContent = text;
+}
+
+try {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const baseUrl = params.get('baseUrl');
+  const token = params.get('token');
+  const message = params.get('message');
+  const expectedReply = params.get('expectedReply');
+  // Do not leave the token in the address/history once the module has it.
+  history.replaceState(null, '', location.pathname);
+  if (!baseUrl || !token || !message || !expectedReply) {
+    throw new Error('missing browser acceptance config');
+  }
+
+  const client = new AgentXEmbedClient({ baseUrl, token });
+  const session = await client.createSession({ title: 'browser sdk acceptance' });
+  const started = await client.startRun(session.sessionId, message, {
+    idempotencyKey: `browser-sdk-${Date.now()}`,
+  });
+  const signal = AbortSignal.timeout(30_000);
+  const counts = {};
+  let terminal = null;
+  let lastSequence = 0;
+  for await (const event of client.streamRun(started.runId, { signal })) {
+    counts[event.type] = (counts[event.type] || 0) + 1;
+    if (typeof event.sequence === 'number') lastSequence = event.sequence;
+    if (event.type === 'run.completed' || event.type === 'run.failed'
+        || event.type === 'run.cancelled') {
+      terminal = event;
+      break;
+    }
+  }
+  if (!terminal) throw new Error('SSE stream ended without a terminal event');
+  if (terminal.type !== 'run.completed') throw new Error(`run ended with ${terminal.type}`);
+  if (!counts['run.started'] || !counts['message.delta']) {
+    throw new Error('missing expected SDK events');
+  }
+  const finalRun = await client.waitForRun(started.runId, {
+    intervalMs: 50, timeoutMs: 10_000, signal,
+  });
+  if (finalRun.status !== 'succeeded') throw new Error(`final status was ${finalRun.status}`);
+  if (finalRun.reply !== expectedReply) throw new Error('SDK reply did not match expected');
+  const events = await client.listEvents(started.runId);
+  if (!Array.isArray(events) || !events.some((event) => event.type === 'run.completed')) {
+    throw new Error('listEvents did not return the completed event');
+  }
+  if (!events.some((event) => event.sequence === lastSequence)) {
+    throw new Error('SSE last sequence was not present in listEvents');
+  }
+
+  const chat = document.createElement('agentx-chat');
+  chat.setAttribute('base-url', baseUrl);
+  chat.setAttribute('token', token);
+  chat.setAttribute('theme', 'dark');
+  chat.setAttribute('title', 'Browser acceptance');
+  document.body.append(chat);
+  await customElements.whenDefined('agentx-chat');
+  const chatRoot = chat.shadowRoot;
+  const themeBg = getComputedStyle(chat).getPropertyValue('--agentx-chat-bg').trim();
+  if (themeBg.toLowerCase() !== '#111827') {
+    throw new Error('dark theme variable was not applied');
+  }
+  const chatCompleted = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('chat component timed out')), 30_000);
+    chat.addEventListener('agentx-run-complete', (event) => {
+      clearTimeout(timer);
+      resolve(event.detail);
+    }, { once: true });
+    chat.addEventListener('agentx-error', (event) => {
+      clearTimeout(timer);
+      reject(new Error(event.detail?.message || 'chat failed'));
+    }, { once: true });
+  });
+  const sent = chat.sendMessage(message);
+  const chatRun = await chatCompleted;
+  await sent;
+  if (chatRun.status !== 'succeeded') throw new Error('chat run did not succeed');
+  if (chatRun.reply !== expectedReply) throw new Error('chat reply did not match expected');
+  if (!chatRoot.querySelector('.bubble.user') || !chatRoot.querySelector('.bubble.assistant')) {
+    throw new Error('chat component did not render both bubbles');
+  }
+  if (!chatRoot.textContent.includes(expectedReply)) {
+    throw new Error('chat component did not render the expected reply');
+  }
+
+  // Remove the token-bearing attribute before the DOM is dumped.
+  chat.remove();
+  report('passed', [
+    'BROWSER SDK ACCEPTANCE PASSED',
+    `sdkRun=${started.runId}`,
+    `chatRun=${chatRun.runId}`,
+    `sdkEvents=${JSON.stringify(counts)}`,
+    `lastSequence=${lastSequence}`,
+    `theme=${themeBg}`,
+    `reply=${finalRun.reply}`,
+  ].join('\n'));
+} catch (error) {
+  document.querySelector('agentx-chat')?.remove();
+  report('failed', `BROWSER SDK ACCEPTANCE FAILED: ${error?.message || 'unknown error'}`);
+}
+</script>
+</body>
+</html>
