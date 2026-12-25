@@ -1,0 +1,241 @@
+/**
+ * Framework-neutral browser/host SDK for AgentX Platform's public HTTP API.
+ *
+ * The caller's backend issues a short-lived embed token with the admin key;
+ * the browser only receives that embed token. Never ship the admin key to a
+ * browser. Browser origins must be listed in agentx.cors.allowed-origins.
+ */
+
+const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+
+export class AgentXEmbedError extends Error {
+  constructor(message, { status = 0, code = null } = {}) {
+    super(message);
+    this.name = 'AgentXEmbedError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class AgentXEmbedClient {
+  /**
+   * @param {object} options
+   * @param {string} options.baseUrl http(s) base URL of the AgentX server
+   * @param {string} options.token short-lived embed bearer token
+   * @param {typeof fetch} [options.fetch] optional fetch implementation
+   */
+  constructor({ baseUrl, token, fetch: fetchImpl = globalThis.fetch } = {}) {
+    if (!baseUrl) throw new TypeError('baseUrl is required');
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new TypeError('baseUrl must be an absolute http(s) URL');
+    }
+    if (!token || typeof token !== 'string') {
+      throw new TypeError('token is required');
+    }
+    if (typeof fetchImpl !== 'function') {
+      throw new TypeError('fetch is required');
+    }
+    this.baseUrl = parsed.toString().replace(/\/+$/, '');
+    this.token = token;
+    this.fetch = fetchImpl;
+  }
+
+  authHeaders(extra = {}) {
+    return {
+      Accept: 'application/json',
+      Authorization: `Bearer ${this.token}`,
+      ...extra,
+    };
+  }
+
+  async request(method, path, { body, headers = {}, signal } = {}) {
+    const init = {
+      method,
+      headers: this.authHeaders(headers),
+      signal,
+    };
+    if (body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const response = await this.fetch(this.baseUrl + path, init);
+    const text = await response.text();
+    let parsed = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!response.ok) {
+      throw new AgentXEmbedError(
+        parsed?.message || `AgentX request failed (HTTP ${response.status})`,
+        { status: response.status, code: parsed?.code || null },
+      );
+    }
+    if (text && parsed === null) {
+      throw new AgentXEmbedError('AgentX returned a non-JSON response', {
+        status: response.status,
+      });
+    }
+    return parsed;
+  }
+
+  createSession({ title, context } = {}) {
+    const body = {};
+    if (title !== undefined) body.title = title;
+    if (context !== undefined) body.context = context;
+    return this.request('POST', '/v1/sessions', { body });
+  }
+
+  getSession(sessionId) {
+    return this.request('GET', `/v1/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  startRun(sessionId, message, { idempotencyKey } = {}) {
+    return this.request(
+      'POST',
+      `/v1/sessions/${encodeURIComponent(sessionId)}/runs`,
+      {
+        body: { message },
+        headers: {
+          'Idempotency-Key': idempotencyKey ?? defaultIdempotencyKey(),
+        },
+      },
+    );
+  }
+
+  getRun(runId) {
+    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}`);
+  }
+
+  cancelRun(runId) {
+    return this.request('POST', `/v1/runs/${encodeURIComponent(runId)}/cancel`);
+  }
+
+  listEvents(runId) {
+    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}/events`);
+  }
+
+  /**
+   * Async iterator over the run's SSE stream. The fetch-based implementation
+   * supports the Authorization header (unlike EventSource). To resume after a
+   * disconnect, call again with the last received event's `sequence` as
+   * `after`; no automatic reconnect is attempted.
+   *
+   * @param {string} runId
+   * @param {{after?: number, signal?: AbortSignal}} [options]
+   */
+  async *streamRun(runId, { after = 0, signal } = {}) {
+    const url = `${this.baseUrl}/v1/runs/${encodeURIComponent(runId)}/events/stream`
+      + `?after=${encodeURIComponent(after)}`;
+    const response = await this.fetch(url, {
+      headers: this.authHeaders({ Accept: 'text/event-stream' }),
+      signal,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let parsed = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        parsed = null;
+      }
+      throw new AgentXEmbedError(
+        parsed?.message || `AgentX stream failed (HTTP ${response.status})`,
+        { status: response.status, code: parsed?.code || null },
+      );
+    }
+    if (!response.body) {
+      throw new AgentXEmbedError('AgentX stream response has no body', {
+        status: response.status,
+      });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let data = [];
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline;
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+          let line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (line.endsWith('\r')) line = line.slice(0, -1);
+          if (line === '') {
+            if (data.length > 0) {
+              const payload = data.join('\n');
+              data = [];
+              let event;
+              try {
+                event = JSON.parse(payload);
+              } catch {
+                throw new AgentXEmbedError('AgentX stream sent invalid JSON');
+              }
+              yield event;
+            }
+            continue;
+          }
+          if (line.startsWith(':')) continue;
+          const colon = line.indexOf(':');
+          const field = colon < 0 ? line : line.slice(0, colon);
+          let fieldValue = colon < 0 ? '' : line.slice(colon + 1);
+          if (fieldValue.startsWith(' ')) fieldValue = fieldValue.slice(1);
+          if (field === 'data') data.push(fieldValue);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  /**
+   * Polls GET /v1/runs/{runId} until the run reaches a terminal status.
+   */
+  async waitForRun(runId, { intervalMs = 250, timeoutMs = 120_000, signal } = {}) {
+    if (!(intervalMs > 0) || !(timeoutMs > 0)) {
+      throw new TypeError('intervalMs and timeoutMs must be positive');
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const run = await this.getRun(runId);
+      if (TERMINAL_STATUSES.has(run?.status)) return run;
+      if (Date.now() >= deadline) {
+        throw new AgentXEmbedError('AgentX run wait timed out', { code: 'wait_timeout' });
+      }
+      await delay(Math.min(intervalMs, deadline - Date.now()), signal);
+    }
+  }
+}
+
+function defaultIdempotencyKey() {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  return `agentx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function delay(milliseconds, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}

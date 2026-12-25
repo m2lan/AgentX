@@ -1,0 +1,159 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { AgentXEmbedClient, AgentXEmbedError } from '../agentx-embed.mjs';
+
+async function withServer(handler, run) {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function json(response, status, body) {
+  response.writeHead(status, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+test('createSession/startRun send bearer token, JSON and idempotency key', async () => {
+  const seen = [];
+  await withServer(async (request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    const body = await readBody(request);
+    seen.push({
+      method: request.method,
+      path: url.pathname,
+      authorization: request.headers.authorization,
+      accept: request.headers.accept,
+      contentType: request.headers['content-type'],
+      idempotencyKey: request.headers['idempotency-key'],
+      body,
+    });
+    if (url.pathname === '/v1/sessions') {
+      json(response, 200, { sessionId: 'sess_1', title: 'demo' });
+    } else {
+      json(response, 202, { runId: 'run_1', sessionId: 'sess_1', status: 'queued' });
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl: baseUrl + '/', token: 'embed-token' });
+    const session = await client.createSession({ title: 'demo', context: { page: 1 } });
+    assert.equal(session.sessionId, 'sess_1');
+    const run = await client.startRun('sess_1', 'hello', { idempotencyKey: 'key-1' });
+    assert.equal(run.runId, 'run_1');
+
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].method, 'POST');
+    assert.equal(seen[0].path, '/v1/sessions');
+    assert.equal(seen[0].authorization, 'Bearer embed-token');
+    assert.equal(seen[0].accept, 'application/json');
+    assert.equal(seen[0].contentType, 'application/json');
+    assert.deepEqual(JSON.parse(seen[0].body), {
+      title: 'demo',
+      context: { page: 1 },
+    });
+    assert.equal(seen[1].path, '/v1/sessions/sess_1/runs');
+    assert.equal(seen[1].idempotencyKey, 'key-1');
+    assert.deepEqual(JSON.parse(seen[1].body), { message: 'hello' });
+  });
+});
+
+test('request surfaces structured safe errors and rejects non-JSON success', async () => {
+  await withServer((request, response) => {
+    if (request.url === '/v1/sessions/sess_1') {
+      response.writeHead(200, { 'Content-Type': 'text/plain' });
+      response.end('not-json');
+      return;
+    }
+    json(response, 429, { code: 'too_many_requests', message: 'Run token quota exceeded' });
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    await assert.rejects(
+      client.getSession('sess_1'),
+      (error) => error instanceof AgentXEmbedError
+        && error.status === 200
+        && /non-JSON/.test(error.message),
+    );
+    await assert.rejects(
+      client.getRun('run_1'),
+      (error) => error instanceof AgentXEmbedError
+        && error.status === 429
+        && error.code === 'too_many_requests'
+        && error.message === 'Run token quota exceeded',
+    );
+  });
+});
+
+test('streamRun parses chunk-split SSE data and resumes with after', async () => {
+  let seenPath = '';
+  let seenAuth = '';
+  await withServer(async (request, response) => {
+    seenPath = request.url;
+    seenAuth = request.headers.authorization;
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+    });
+    response.write(': keep-alive\n\n');
+    response.write('id: 1\ndata: {"sequence":1,"type":"run.started"}\n\n');
+    response.write('id: 2\ndata: {"sequence":2,');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    response.write('"type":"message.delta","text":"hel"}\n\n');
+    response.write('id: 3\ndata: {"sequence":3,"type":"run.completed"}\n\n');
+    response.end();
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const events = [];
+    for await (const event of client.streamRun('run_1', { after: 2 })) {
+      events.push(event);
+    }
+    assert.equal(seenAuth, 'Bearer embed-token');
+    assert.equal(seenPath, '/v1/runs/run_1/events/stream?after=2');
+    assert.deepEqual(events, [
+      { sequence: 1, type: 'run.started' },
+      { sequence: 2, type: 'message.delta', text: 'hel' },
+      { sequence: 3, type: 'run.completed' },
+    ]);
+  });
+});
+
+test('waitForRun polls until a terminal status and honours the timeout', async () => {
+  let calls = 0;
+  await withServer((request, response) => {
+    calls += 1;
+    if (calls < 3) {
+      json(response, 200, { runId: 'run_1', status: 'running' });
+    } else {
+      json(response, 200, {
+        runId: 'run_1',
+        status: 'succeeded',
+        reply: 'done',
+      });
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const run = await client.waitForRun('run_1', { intervalMs: 1, timeoutMs: 1000 });
+    assert.equal(run.status, 'succeeded');
+    assert.equal(run.reply, 'done');
+    assert.equal(calls, 3);
+  });
+
+  await withServer((request, response) => {
+    json(response, 200, { runId: 'run_slow', status: 'running' });
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    await assert.rejects(
+      client.waitForRun('run_slow', { intervalMs: 1, timeoutMs: 15 }),
+      (error) => error instanceof AgentXEmbedError && error.code === 'wait_timeout',
+    );
+  });
+});
