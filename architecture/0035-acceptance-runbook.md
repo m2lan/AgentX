@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.56）
+# 验收运行手册与当前状态（v0.57）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -9,7 +9,7 @@
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
 | 全量本地测试 | 通过 | `mvn test`：289 run / 285 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
-| 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：4 tests，0 fail；无运行时第三方依赖，不计入 Maven 测试数 |
+| 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：5 tests，0 fail（含审批辅助方法/待办响应头/批量体）；无可计 Maven 测试数，无运行时第三方依赖 |
 | 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：2 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误；不是浏览器 UI 验收 |
 | iframe 嵌入页配置（Node） | 通过（2026-12-25） | `node embed-sdk/test/iframe-config.test.mjs`：2 tests，0 fail；fragment base-url/token 解析、URL 规范化、缺失/不安全输入/超长 token 拒绝且错误不回显 token；不是浏览器沙箱/CORS UI 验收 |
 | SIEM 自动调度与持久游标（H2，v0.53） | 通过（2026-12-25） | `AuditSiemSchedulerTest`（2）、`JdbcAuditSiemCursorStoreTest`（2）、`AuditSiemPropertiesTest`（3）、`SchemaMigrationTest`（10，含 V8→V9）；真实 loopback webhook，模拟/真实 JDBC 游标租约与升序查询；未做多实例真实 PostgreSQL 调度 soak |
@@ -44,7 +44,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.56.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.57.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -177,6 +177,10 @@ H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标�
 `JdbcSchemaMigrator` 在 V11 创建 `agentx_schema_migration_history`，对每个 `db/migration/V*.sql` 的 UTF-8 内容（CRLF/CR 归一化为 LF）计算 SHA-256（64 位小写 hex）。每次启动（包括 schema 已是最新）和每次迁移后都会校验；已记录不符即抛 `AgentX migration checksum mismatch for Vn` 并拒绝启动；缺失记录会自动补齐（V11 升级/写入中断恢复）；未知历史版本会拒绝。它只检测脚本意外变更/资源漂移，不是签名，也不能防拥有 DB/classpath 写权限的攻击者；没有 down migration 或零停机迁移。
 
 H2/SQLite 验证：`SchemaMigrationTest` 13 个（新增 2 个：历史条数/格式/篡改拒绝/恢复、缺失行回填）；全部默认 **289 run / 285 pass / 4 skipped**，PostgreSQL 16 **289/289**（`-HostPort 55448`）。V0.56 备份恢复演练还验证了 schema 11、13 表、`agentx_schema_migration_history=11`。
+
+## 13. 嵌入 SDK 审批辅助方法（已验证，v0.57）
+
+`AgentXEmbedClient` 新增 `listApprovals(runId)`、`listPendingApprovals({limit?,toolName?,externalUserId?,cursor?})`→`{items,nextCursor}`、`approve`、`reject`、`decideBatch`。它们只封装既有公开审批 API（不改变 approver 角色/scope/四眼/quorum/RUNNING 语义），不读取 admin API，不自动批准，不持久化 token。Node 内置 `agentx-embed.test.mjs` 5 个测试覆盖了路径/方法/待办游标响应头/批量请求体；Node 总测试数 9（SDK 5 + Web Component 2 + iframe 2）；Maven 计数保持 289 run / 285 pass / 4 skipped，PostgreSQL 16 实测 289/289。未做真实浏览器审批 UI/可访问性验收。
 
 ## 解除阻塞后需要补的记录
 

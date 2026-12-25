@@ -50,6 +50,11 @@ export class AgentXEmbedClient {
   }
 
   async request(method, path, { body, headers = {}, signal } = {}) {
+    const response = await this.requestWithMeta(method, path, { body, headers, signal });
+    return response.body;
+  }
+
+  async requestWithMeta(method, path, { body, headers = {}, signal } = {}) {
     const init = {
       method,
       headers: this.authHeaders(headers),
@@ -80,7 +85,7 @@ export class AgentXEmbedClient {
         status: response.status,
       });
     }
-    return parsed;
+    return { body: parsed, headers: response.headers, status: response.status };
   }
 
   createSession({ title, context } = {}) {
@@ -117,6 +122,52 @@ export class AgentXEmbedClient {
 
   listEvents(runId) {
     return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}/events`);
+  }
+
+  listApprovals(runId) {
+    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}/approvals`);
+  }
+
+  /**
+   * Cross-run pending approvals visible to an approver embed token, including
+   * the server's next cursor header. Only use a token whose host-issued roles
+   * include approver.
+   */
+  async listPendingApprovals({ limit, toolName, externalUserId, cursor } = {}) {
+    const query = new URLSearchParams();
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
+    if (externalUserId !== undefined && externalUserId !== null) {
+      query.set('externalUserId', externalUserId);
+    }
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta(
+      'GET', `/v1/approvals/pending${suffix}`);
+    return {
+      items: body,
+      nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
+    };
+  }
+
+  approve(runId, approvalId) {
+    return this.request(
+      'POST',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/approve`,
+    );
+  }
+
+  reject(runId, approvalId) {
+    return this.request(
+      'POST',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/reject`,
+    );
+  }
+
+  decideBatch(decisions) {
+    return this.request('POST', '/v1/approvals/batch-decide', {
+      body: { decisions },
+    });
   }
 
   /**

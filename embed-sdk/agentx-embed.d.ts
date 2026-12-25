@@ -25,6 +25,33 @@ export interface RunEvent {
   [key: string]: unknown;
 }
 
+export interface ToolApprovalView {
+  approvalId: string;
+  runId: string;
+  toolCallId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  status: string;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  completedAt: string | null;
+  error: string | null;
+  approvalsReceived: number;
+  requiredApprovals: number;
+}
+
+export interface PendingApprovalPage {
+  items: ToolApprovalView[];
+  nextCursor: string | null;
+}
+
+export type ApprovalDecisionInput = {
+  runId: string;
+  approvalId: string;
+  decision: 'approve' | 'reject';
+};
+
 export interface AgentXEmbedClientOptions {
   baseUrl: string;
   token: string;
@@ -46,6 +73,16 @@ export class AgentXEmbedClient {
   getRun(runId: string): Promise<RunView>;
   cancelRun(runId: string): Promise<RunView>;
   listEvents(runId: string): Promise<RunEvent[]>;
+  listApprovals(runId: string): Promise<ToolApprovalView[]>;
+  listPendingApprovals(options?: {
+    limit?: number;
+    toolName?: string;
+    externalUserId?: string;
+    cursor?: string;
+  }): Promise<PendingApprovalPage>;
+  approve(runId: string, approvalId: string): Promise<ToolApprovalView>;
+  reject(runId: string, approvalId: string): Promise<ToolApprovalView>;
+  decideBatch(decisions: ApprovalDecisionInput[]): Promise<unknown>;
   streamRun(
     runId: string,
     options?: { after?: number; signal?: AbortSignal }

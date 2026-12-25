@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.56 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.57 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -55,3 +55,4 @@
 - **v0.54**：管理员 Prometheus 文本抓取端点，实时读取同一运维快照，不内置历史时间序列。
 - **v0.55**：多人审批门槛，按不同 `externalUserId` 记录批准票；达到门槛才批准，任一合格审批人拒绝即拒绝。
 - **v0.56**：迁移资源 SHA-256 校验历史，使用 V11 表；校验和不匹配拒绝启动，缺失记录自动补齐，不包含 down migration。
+- **v0.57**：嵌入 SDK 增加审批辅助方法：列审批、待办队列（`{items,nextCursor}`）、批准、拒绝与批量决定。

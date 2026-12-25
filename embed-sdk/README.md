@@ -1,4 +1,4 @@
-# AgentX Embed SDK（v0.48）
+# AgentX Embed SDK（v0.48–v0.57）
 
 无依赖的 ES module，用于浏览器或任意支持 `fetch`/Web Streams 的宿主。
 
@@ -31,6 +31,10 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 - `listEvents(runId)`：`GET /v1/runs/{runId}/events` 的数组
 - `streamRun(runId, {after?, signal?})`：异步迭代器；使用 `fetch` + `ReadableStream` 解析 SSE，带 `Authorization` 头（不需要把 token 放 URL）。断线后把最后收到事件的 `sequence` 作为 `after` 再次调用续传；不自动重连。
 - `waitForRun(runId, {intervalMs?, timeoutMs?, signal?})`：轮询 `GET /v1/runs/{runId}` 直到 `succeeded`/`failed`/`cancelled`。
+- `listApprovals(runId)`：读取 run 的审批记录（owner 或同 scope approver）。
+- `listPendingApprovals({limit?, toolName?, externalUserId?, cursor?})`：读取跨 run 待审批队列，返回 `{items, nextCursor}`；`nextCursor` 取自响应头 `X-AgentX-Approval-Next-Cursor`。必须使用带 `approver` 角色的 token。
+- `approve(runId, approvalId)` / `reject(runId, approvalId)`：复用既有审批 API；四眼/独立审批、RUNNING、quorum 门槛仍由服务端判定。v0.55 多审批门槛下未达门槛时返回 `status='pending'` 与 `approvalsReceived`/`requiredApprovals`。
+- `decideBatch([{runId, approvalId, decision}])`：`decision` 只能是 `approve`/`reject`；1–50 项、逐项非原子，语义同既有批量审批接口。
 
 非 2xx 抛 `AgentXEmbedError`，含 `status` 与可选 `code`；超时使用 `code='wait_timeout'`。未知字段请以 [API.md](../architecture/API.md) 为准。跨 origin 使用时必须配置 `agentx.cors.allowed-origins` 且包含页面 origin；允许的请求头已包含 `Authorization`、`Content-Type`、`Idempotency-Key`。
 
@@ -83,7 +87,7 @@ node embed-sdk/test/agentx-chat.test.mjs
 node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误；`iframe-config.test.mjs` 覆盖 fragment 配置。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 5 个 SDK 测试中的审批辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误；`iframe-config.test.mjs` 覆盖 fragment 配置。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -92,7 +96,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.56.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.57.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

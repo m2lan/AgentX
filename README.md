@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.56（迁移脚本 SHA-256 校验）**。完整 RBAC / 策略管理和 UI 皮肤尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 289/289 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.57（嵌入 SDK 审批辅助方法）**。完整 RBAC / 策略管理和 UI 皮肤尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 289/289 测试已通过；嵌入 SDK、Web Component、iframe 配置测试也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -68,6 +68,7 @@
 - Prometheus 指标抓取（v0.54）：admin-key `GET /v1/admin/metrics/prometheus` 把同一运维快照渲染为 Prometheus text 0.0.4（`agentx_runs`/`agentx_tool_events`/`agentx_approvals` 标签计数、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、OAuth 计数和生成时间）；每次抓取即时查询数据库，不是内置历史时序存储；标签值转义，admin key/非 CORS。
 - 多人审批门槛（v0.55）：`agentx.approval.required-approvals`（默认 1，1..10）允许要求 N 个不同 externalUserId 的批准票；票持久化到 V10 `agentx_tool_approval_vote`，达到门槛才 APPROVED 并写一次 `approval.decided`，任何合格审批人拒绝立即 REJECTED；`ToolApprovalView` 追加 `approvalsReceived`/`requiredApprovals`；没有顺序链/条件批准。
 - 迁移脚本 SHA-256 校验（v0.56）：V11 `agentx_schema_migration_history` 记录每个已应用脚本的规范化（LF）SHA-256；启动与每次迁移后核对/补齐缺失记录，已记录但校验和不匹配立即拒绝启动；不提供 down migration、签名或防恶意 DBA，也不是零停机迁移。
+- 嵌入 SDK 审批辅助方法（v0.57）：`AgentXEmbedClient` 增加 `listApprovals`、`listPendingApprovals`（解包 `X-AgentX-Approval-Next-Cursor` 到 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`；只封装既有公开审批 API，不绕过 approver 角色/scope/四眼/quorum；Node 测试从 8 增至 9。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V11（当前 schema 版本 **11**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表与迁移校验历史等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -75,7 +76,7 @@
 - 共 **289 个测试**（285 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
 - 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 289 个默认测试；需 Node/npm）。
-- 另有 8 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（4：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时）+ `node embed-sdk/test/agentx-chat.test.mjs`（2：jsdom Web Component 流式气泡/公共事件、429 安全错误）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
+- 另有 9 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（5：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时、审批/待办/批量审批辅助方法）+ `node embed-sdk/test/agentx-chat.test.mjs`（2：jsdom Web Component 流式气泡/公共事件、429 安全错误）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
 
 ## 当前边界
 
@@ -143,7 +144,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.56.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.57.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -703,7 +704,7 @@ curl "http://localhost:8080/v1/audit/tool-calls/summary?from=2026-12-24T00:00:00
 
 ### 浏览器嵌入 SDK 与 Web Component（v0.48 / v0.50，可选）
 
-`embed-sdk/agentx-embed.mjs` 是一个无依赖 ES module，封装公开 HTTP API：`createSession`、`startRun`（自动或显式 `Idempotency-Key`）、`getRun`、`cancelRun`、`listEvents`、`streamRun`（`fetch` + `ReadableStream` 解析 SSE，带 `Authorization: Bearer`，可用 `after` 续传）和 `waitForRun`。示例、类型声明和限制见 [embed-sdk/README.md](embed-sdk/README.md)；Node 内置测试可用 `node embed-sdk/test/agentx-embed.test.mjs` 运行（4 个测试）。
+`embed-sdk/agentx-embed.mjs` 是一个无依赖 ES module，封装公开 HTTP API：`createSession`、`startRun`（自动或显式 `Idempotency-Key`）、`getRun`、`cancelRun`、`listEvents`、`streamRun`（`fetch` + `ReadableStream` 解析 SSE，带 `Authorization: Bearer`，可用 `after` 续传）、`waitForRun`，以及 v0.57 的审批辅助方法 `listApprovals`、`listPendingApprovals`（返回 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`。示例、类型声明和限制见 [embed-sdk/README.md](embed-sdk/README.md)；Node 内置测试可用 `node embed-sdk/test/agentx-embed.test.mjs` 运行（5 个测试）。
 
 - 宿主后端必须用 admin key 先调 `POST /v1/embed-tokens` 换取短时 embed token，再把 token 交给页面；**不要把 admin key 放在浏览器**。跨 origin 时把页面 origin 加入 `agentx.cors.allowed-origins`。
 - SDK 不发起 admin 请求，不自动重连 SSE（用最后 `sequence` 作为 `after` 再调用），不绕过 `run.owner` / 审批 / 配额 / 权限；读取 `approval.requested` 后应按既有审批 API 展示并由有权主体决定。

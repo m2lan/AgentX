@@ -157,3 +157,65 @@ test('waitForRun polls until a terminal status and honours the timeout', async (
     );
   });
 });
+
+test('approval helpers use the public approval endpoints and pending cursor header', async () => {
+  const seen = [];
+  await withServer(async (request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    const body = await readBody(request);
+    seen.push({
+      method: request.method,
+      path: url.pathname,
+      search: url.search,
+      authorization: request.headers.authorization,
+      body,
+    });
+    if (url.pathname === '/v1/runs/run_1/approvals') {
+      json(response, 200, [{
+        approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
+      }]);
+    } else if (url.pathname === '/v1/approvals/pending') {
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-AgentX-Approval-Next-Cursor': 'cur_2',
+      });
+      response.end(JSON.stringify([{ approvalId: 'apr_2' }]));
+    } else if (url.pathname.endsWith('/approve')) {
+      json(response, 200, { approvalId: 'apr_1', status: 'approved' });
+    } else if (url.pathname.endsWith('/reject')) {
+      json(response, 200, { approvalId: 'apr_1', status: 'rejected' });
+    } else if (url.pathname === '/v1/approvals/batch-decide') {
+      json(response, 200, { results: [{ index: 0, ok: true }] });
+    } else {
+      json(response, 404, { code: 'not_found', message: 'not found' });
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const approvals = await client.listApprovals('run_1');
+    assert.equal(approvals[0].approvalId, 'apr_1');
+    const page = await client.listPendingApprovals({
+      limit: 5,
+      toolName: 'create_refund',
+      externalUserId: 'alice',
+      cursor: 'cur_1',
+    });
+    assert.deepEqual(page.items, [{ approvalId: 'apr_2' }]);
+    assert.equal(page.nextCursor, 'cur_2');
+    assert.equal((await client.approve('run_1', 'apr_1')).status, 'approved');
+    assert.equal((await client.reject('run_1', 'apr_1')).status, 'rejected');
+    const batch = await client.decideBatch([
+      { runId: 'run_1', approvalId: 'apr_1', decision: 'approve' },
+    ]);
+    assert.equal(batch.results[0].ok, true);
+    assert.equal(seen[0].authorization, 'Bearer embed-token');
+    assert.equal(seen[1].search,
+      '?limit=5&toolName=create_refund&externalUserId=alice&cursor=cur_1');
+    assert.equal(seen[2].method, 'POST');
+    assert.equal(seen[2].path, '/v1/runs/run_1/approvals/apr_1/approve');
+    assert.equal(seen[2].body, '');
+    assert.equal(seen[3].path, '/v1/runs/run_1/approvals/apr_1/reject');
+    assert.deepEqual(JSON.parse(seen[4].body), {
+      decisions: [{ runId: 'run_1', approvalId: 'apr_1', decision: 'approve' }],
+    });
+  });
+});
