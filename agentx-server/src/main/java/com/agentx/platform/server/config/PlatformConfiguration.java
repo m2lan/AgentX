@@ -9,6 +9,7 @@ import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
+import com.agentx.platform.core.metrics.RuntimeMetricsStore;
 import com.agentx.platform.core.quota.QuotaStore;
 import com.agentx.platform.core.quota.RunLimitPolicy;
 import com.agentx.platform.core.quota.RunQuotaService;
@@ -19,6 +20,7 @@ import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
+import com.agentx.platform.persistence.jdbc.JdbcRuntimeMetricsStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
 import com.agentx.platform.persistence.jdbc.JdbcQuotaStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
@@ -142,6 +144,11 @@ public class PlatformConfiguration {
     @DependsOn("schemaMigrator")
     QuotaStore quotaStore(JdbcTemplate jdbc) {
         return new JdbcQuotaStore(jdbc);
+    }
+
+    @Bean
+    RuntimeMetricsStore runtimeMetricsStore(JdbcTemplate jdbc) {
+        return new JdbcRuntimeMetricsStore(jdbc);
     }
 
     @Bean

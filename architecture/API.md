@@ -375,6 +375,28 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 相同 admin key；请求体 `{"toolName":"lookup_customer","access":"read|write","tenantId":"...","workspaceId":"...","agentId":"...","externalUserId":"...","roles":["sales"]}`。字段要求非空、≤128 字符；`roles` 可空。返回 `200 {"allowed":true|false}`，仅表示当前收窄策略对假设输入的结果；不调用工具、不改变状态，也**不代表**真实授权（未检查连接器 allowlist、token 作用域、角色门、写审批或上游资源权限）。
 
+### GET /v1/admin/metrics（v0.51）
+
+必须带 `X-AgentX-Admin-Key`（不是 embed token，CORS 不开放）。返回全库只读聚合快照：
+
+```json
+{
+  "runsByStatus": {"queued": 0, "running": 0, "succeeded": 2, "failed": 1, "cancelled": 0},
+  "toolEventsByType": {"tool.call.started": 2, "tool.call.completed": 2, "tool.call.failed": 1},
+  "approvalsByStatus": {"pending": 0, "approved": 1, "executed": 1},
+  "sessions": 3,
+  "runStartsUsedTotal": 4,
+  "tokensUsedTotal": 500,
+  "costUsedByCurrency": {"USD": 1.250000000000},
+  "quotaWindowRows": 2,
+  "oauthConnections": 1,
+  "oauthStateRows": 1,
+  "generatedAt": "2026-12-25T08:00:00Z"
+}
+```
+
+`runStartsUsedTotal`/`tokensUsedTotal` 是所有保留的 `agentx_quota_window` 行的求和，`costUsedByCurrency` 是所有保留的 `agentx_cost_window` 行按币种求和（不是只当前窗口）；`quotaWindowRows` 是配额窗口行数；`oauthStateRows` 是当前 OAuth state 行数。均不含用户 ID、事件行、工具参数/结果、模型文本或 token。是查询时点快照，不是时间序列、Prometheus 路由、告警或供应商账单对账。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
