@@ -23,9 +23,14 @@ import java.util.UUID;
  * Coordinates durable write-tool approvals inside a run.
  *
  * <p>This first version blocks the calling tool-invocation thread while it
- * polls the approval row. Workers therefore hold a concurrency slot while a
- * human decides. The approval wait is bounded by its own TTL and by the run's
- * runtime timeout.</p>
+ * polls the approval row. A worker can release its execution slot through
+ * {@link ToolApprovalWaitListener} while a human decides, but the waiting
+ * thread itself remains blocked. The approval wait is bounded by its own TTL
+ * and by the run's runtime timeout.</p>
+ *
+ * <p>An optional {@link ToolApprovalWaitListener} can observe the start and
+ * end of the blocking wait so a worker can release that slot. The listener
+ * cannot change the decision and does not make the wait durable.</p>
  */
 public final class ToolApprovalService implements ToolApprovalGate {
 
@@ -43,6 +48,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
     private final Duration ttl;
     private final Duration pollInterval;
     private final ApprovalAccessPolicy accessPolicy;
+    private final ToolApprovalWaitListener waitListener;
 
     public ToolApprovalService(
         RunStore runs,
@@ -62,6 +68,19 @@ public final class ToolApprovalService implements ToolApprovalGate {
         Duration pollInterval,
         ApprovalAccessPolicy accessPolicy
     ) {
+        this(runs, approvals, clock, ttl, pollInterval, accessPolicy,
+            ToolApprovalWaitListener.none());
+    }
+
+    public ToolApprovalService(
+        RunStore runs,
+        ToolApprovalStore approvals,
+        Clock clock,
+        Duration ttl,
+        Duration pollInterval,
+        ApprovalAccessPolicy accessPolicy,
+        ToolApprovalWaitListener waitListener
+    ) {
         this.runs = Objects.requireNonNull(runs, "runs");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -74,6 +93,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
         this.ttl = ttl;
         this.pollInterval = pollInterval;
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy");
+        this.waitListener = Objects.requireNonNull(waitListener, "waitListener");
     }
 
     @Override
@@ -98,28 +118,45 @@ public final class ToolApprovalService implements ToolApprovalGate {
         );
         approvals.createPending(pending, now);
         Instant deadline = now.plus(ttl);
-        while (true) {
-            if (Thread.currentThread().isInterrupted()) {
-                return approvals.cancel(approvalId, clock.instant());
-            }
-            ToolApproval current = approvals.findById(approvalId)
-                .orElseThrow(() -> PlatformException.notFound("Approval not found"));
-            if (current.status() != ToolApprovalStatus.PENDING) {
-                return current;
-            }
-            Instant checkTime = clock.instant();
-            AgentRun run = runs.findById(context.runId()).orElse(null);
-            if (run == null || run.status() != RunStatus.RUNNING) {
-                return approvals.cancel(approvalId, checkTime);
-            }
-            if (!checkTime.isBefore(deadline)) {
-                return approvals.expire(approvalId, checkTime);
-            }
+        boolean waitObserved = false;
+        try {
             try {
-                Thread.sleep(Math.max(1, pollInterval.toMillis()));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return approvals.cancel(approvalId, clock.instant());
+                waitListener.approvalWaitStarted(context.runId());
+                waitObserved = true;
+            } catch (RuntimeException ignored) {
+                // Advisory slot accounting must never change approval semantics.
+            }
+            while (true) {
+                if (Thread.currentThread().isInterrupted()) {
+                    return approvals.cancel(approvalId, clock.instant());
+                }
+                ToolApproval current = approvals.findById(approvalId)
+                    .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+                if (current.status() != ToolApprovalStatus.PENDING) {
+                    return current;
+                }
+                Instant checkTime = clock.instant();
+                AgentRun run = runs.findById(context.runId()).orElse(null);
+                if (run == null || run.status() != RunStatus.RUNNING) {
+                    return approvals.cancel(approvalId, checkTime);
+                }
+                if (!checkTime.isBefore(deadline)) {
+                    return approvals.expire(approvalId, checkTime);
+                }
+                try {
+                    Thread.sleep(Math.max(1, pollInterval.toMillis()));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return approvals.cancel(approvalId, clock.instant());
+                }
+            }
+        } finally {
+            if (waitObserved) {
+                try {
+                    waitListener.approvalWaitEnded(context.runId());
+                } catch (RuntimeException ignored) {
+                    // See the start callback: slot accounting is advisory.
+                }
             }
         }
     }

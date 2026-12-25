@@ -20,7 +20,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.time.Clock;
@@ -42,10 +41,10 @@ public class RunWorker {
     private static final Logger log = LoggerFactory.getLogger(RunWorker.class);
 
     private final RunService runs;
+    private final WorkerSlots slots;
     private final long pollIntervalMs;
     private final long leaseTtlMs;
     private final String workerId;
-    private final Semaphore permits;
     private final ScheduledExecutorService dispatcher;
     private final ExecutorService executors;
     private final Set<String> active = ConcurrentHashMap.newKeySet();
@@ -55,14 +54,11 @@ public class RunWorker {
 
     public RunWorker(
         RunService runs,
+        WorkerSlots slots,
         Clock clock,
-        @Value("${agentx.worker.concurrency:4}") int concurrency,
         @Value("${agentx.worker.poll-interval-ms:200}") long pollIntervalMs,
         @Value("${agentx.worker.lease-ttl-ms:30000}") long leaseTtlMs
     ) {
-        if (concurrency < 1 || concurrency > 64) {
-            throw new IllegalArgumentException("agentx.worker.concurrency must be between 1 and 64");
-        }
         if (pollIntervalMs < 10) {
             throw new IllegalArgumentException("agentx.worker.poll-interval-ms must be at least 10");
         }
@@ -70,18 +66,20 @@ public class RunWorker {
             throw new IllegalArgumentException("agentx.worker.lease-ttl-ms must be at least three poll intervals");
         }
         this.runs = runs;
+        this.slots = slots;
         this.clock = clock;
         this.pollIntervalMs = pollIntervalMs;
         this.leaseTtlMs = leaseTtlMs;
         this.workerId = "worker-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        this.permits = new Semaphore(concurrency);
         AtomicInteger sequence = new AtomicInteger();
         this.dispatcher = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "agentx-run-dispatcher");
             thread.setDaemon(true);
             return thread;
         });
-        this.executors = Executors.newFixedThreadPool(concurrency, runnable -> {
+        // Waiting runs can temporarily exceed the execution concurrency, so
+        // the pool may grow up to the active-run ceiling enforced by WorkerSlots.
+        this.executors = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "agentx-run-worker-" + sequence.incrementAndGet());
             thread.setDaemon(true);
             return thread;
@@ -128,28 +126,43 @@ public class RunWorker {
         }
         renewActiveLeases();
 
-        int available = permits.availablePermits();
+        int available = slots.claimCapacity();
         if (available < 1) {
             return;
         }
         List<String> runIds = runs.queuedRunIds(available);
         for (String runId : runIds) {
-            if (!permits.tryAcquire()) {
+            if (!slots.tryReserve()) {
                 return;
             }
+            AgentRun claimed;
             try {
-                AgentRun claimed = runs.claimForExecution(
+                claimed = runs.claimForExecution(
                     runId, workerId, clock.instant().plusMillis(leaseTtlMs));
-                active.add(runId);
-                executors.submit(() -> execute(claimed));
             } catch (PlatformException e) {
-                permits.release();
+                slots.releaseReservation();
                 if (e.code() != PlatformException.Code.CONFLICT) {
                     log.warn("Could not claim queued run {}", runId, e);
                 }
+                continue;
             } catch (RuntimeException e) {
-                permits.release();
+                slots.releaseReservation();
+                log.error("Could not claim queued run {}", runId, e);
+                continue;
+            }
+            boolean registered = false;
+            try {
+                slots.register(runId);
+                registered = true;
+                active.add(runId);
+                executors.submit(() -> execute(claimed));
+            } catch (RuntimeException e) {
                 active.remove(runId);
+                if (registered) {
+                    slots.finish(runId);
+                } else {
+                    slots.releaseReservation();
+                }
                 log.error("Could not submit claimed run {}", runId, e);
             }
         }
@@ -162,7 +175,7 @@ public class RunWorker {
             log.error("Run {} failed outside the agent runtime; it remains in its current state", run.runId(), e);
         } finally {
             active.remove(run.runId());
-            permits.release();
+            slots.finish(run.runId());
         }
     }
 

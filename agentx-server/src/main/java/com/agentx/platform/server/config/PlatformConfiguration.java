@@ -18,6 +18,7 @@ import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
+import com.agentx.platform.server.worker.WorkerSlots;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -114,10 +115,20 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    WorkerSlots workerSlots(
+        @Value("${agentx.worker.concurrency:4}") int concurrency,
+        @Value("${agentx.worker.max-active-runs:0}") int maxActiveRuns
+    ) {
+        int ceiling = maxActiveRuns == 0 ? concurrency * 2 : maxActiveRuns;
+        return new WorkerSlots(concurrency, ceiling);
+    }
+
+    @Bean
     ToolApprovalService toolApprovalService(
         RunStore runs,
         ToolApprovalStore approvals,
         ApprovalAccessPolicy accessPolicy,
+        WorkerSlots workerSlots,
         Clock clock,
         @Value("${agentx.approval.ttl-ms:120000}") long ttlMs,
         @Value("${agentx.approval.poll-interval-ms:100}") long pollIntervalMs
@@ -128,7 +139,8 @@ public class PlatformConfiguration {
             clock,
             Duration.ofMillis(ttlMs),
             Duration.ofMillis(pollIntervalMs),
-            accessPolicy
+            accessPolicy,
+            workerSlots
         );
     }
 

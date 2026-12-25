@@ -222,7 +222,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 启用 `agentx.approval.require-independent-approver=true` 后，run owner（即使 token 带 `approver` 角色）可以查看自己 run 的审批，但 approve/reject 返回 `403 forbidden`（`An independent approver is required to decide this approval`）；需要同 tenant/workspace/agent、externalUserId 不同的 `approver` 主体才能决定。这是“发起人 ≠ 批准人”的四眼模式，不是两名审批人依次批准；审批人可用 `GET /v1/approvals/pending` 获取跨 run 待办队列。
 
-审批等待会占用 worker 并发槽位；默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。
+审批等待仍是阻塞轮询，但 v0.29 起等待中的 run 会释放 worker 并发执行 permit，等待结束后重新取得 permit 才继续；run 仍为 `running` 并继续续租。`agentx.worker.max-active-runs`（默认 0=2×`agentx.worker.concurrency`，显式值必须不小于 concurrency）同时约束执行中与等待中的 run 数。默认审批 TTL 为 120 秒（`AGENTX_APPROVAL_TTL_MS`），run 默认超时为 300 秒（`AGENTX_RUN_TIMEOUT_MS`）。详见 [ADR 0031](0031-approval-wait-worker-slot-release.md)。
 
 写幂等（v0.12）：审批通过后，平台把该审批的 `approvalId` 作为幂等键传给 `WriteTool`（`ToolInvocation.idempotencyKey()`）。内置 HTTP 写连接器自动把它放进配置的幂等请求头（默认 `Idempotency-Key`），上游系统可据此去重；但平台不保证上游已实现幂等，也不提供补偿或撤销。
 
@@ -241,7 +241,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 ]}
 ```
 
-结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/多级批准或释放 worker 槽位。见 [ADR 0028](0028-batch-approval-decisions.md)。
+结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/多级批准；v0.29 的等待槽位释放由普通审批等待监听器完成，不是批量接口的新能力。见 [ADR 0028](0028-batch-approval-decisions.md)。
 
 ### GET /v1/audit/tool-calls
 
