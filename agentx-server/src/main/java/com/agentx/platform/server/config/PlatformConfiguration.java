@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.pricing.ModelCostEstimator;
@@ -81,6 +82,11 @@ public class PlatformConfiguration {
                 .map(key -> new SigningKey(key.getId(), key.getSecret()))
                 .toList(),
             clock);
+    }
+
+    @Bean
+    RoleCatalog roleCatalog(SecurityProperties security) {
+        return new RoleCatalog(security.getAllowedRoles());
     }
 
     @Bean

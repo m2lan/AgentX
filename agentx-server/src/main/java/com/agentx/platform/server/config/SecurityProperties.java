@@ -16,6 +16,7 @@ public class SecurityProperties {
     private String signingSecret;
     private String signingKeyId = "k1";
     private List<VerificationKey> verificationKeys = new ArrayList<>();
+    private List<String> allowedRoles = new ArrayList<>();
 
     public String getSigningSecret() {
         return signingSecret;
@@ -39,6 +40,14 @@ public class SecurityProperties {
 
     public void setVerificationKeys(List<VerificationKey> verificationKeys) {
         this.verificationKeys = verificationKeys == null ? new ArrayList<>() : verificationKeys;
+    }
+
+    public List<String> getAllowedRoles() {
+        return allowedRoles;
+    }
+
+    public void setAllowedRoles(List<String> allowedRoles) {
+        this.allowedRoles = allowedRoles == null ? new ArrayList<>() : allowedRoles;
     }
 
     public static class VerificationKey {
