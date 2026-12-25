@@ -53,7 +53,8 @@ public class HttpConnectorConfiguration {
         HttpConnectorProperties properties,
         ObjectProvider<DelegatedCredentialProvider> credentialProviders
     ) {
-        return buildReadOnlyToolProvider(properties, credentialProviders.getIfAvailable());
+        return buildReadOnlyToolProvider(
+            properties, CredentialProviderWiring.combine(credentialProviders));
     }
 
     ReadOnlyToolProvider buildReadOnlyToolProvider(
@@ -88,7 +89,8 @@ public class HttpConnectorConfiguration {
         HttpConnectorProperties properties,
         ObjectProvider<DelegatedCredentialProvider> credentialProviders
     ) {
-        return buildWriteToolProvider(properties, credentialProviders.getIfAvailable());
+        return buildWriteToolProvider(
+            properties, CredentialProviderWiring.combine(credentialProviders));
     }
 
     WriteToolProvider buildWriteToolProvider(

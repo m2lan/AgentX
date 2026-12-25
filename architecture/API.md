@@ -328,6 +328,12 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 `from`/`to` 缺失、超出 31 天窗口、非法时间、非法 `eventType`、空或超长过滤值均返回 `400 invalid_request`；非 `auditor` 返回 `403 forbidden`。见 [ADR 0030](0030-tool-call-audit-summary.md)。
 
+### POST /v1/oauth/clients/{clientName}/revoke（v0.32）
+
+宿主后端撤销一个已配置 OAuth client 当前缓存的 client-credentials access token。必须带 `X-AgentX-Admin-Key`（不是 embed bearer token；浏览器 CORS 不开放该请求头）。无请求体。平台会向该 client 配置的 `revocation-uri` 发送 `token`（form 编码）与 `token_type_hint=access_token`，并用该 client 的 Basic client auth；不跟随重定向，受 `request-timeout-ms` 约束。
+
+成功返回 `200 {"client":"crm","revoked":true}` 并清空内存缓存；当前没有缓存 token 时是幂等空操作（仍返回 200）。未知 client `404 not_found`；client 未配置 `revocation-uri` 返回 `400 invalid_request`；上游非 2xx 或网络失败返回固定 `500` 文案 `OAuth token revocation failed`，此时保留仍缓存的 token。没有自动撤销、本地撤销列表或按 embed 用户授权。配置与 token 缓存语义见 [ADR 0034](0034-oauth-client-credentials-connector-credentials.md)。
+
 ## 错误语义
 
 | HTTP | code | 含义 |
@@ -347,7 +353,7 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 ## 下一步协议扩展
 
 - 双人/多级审批、审批条件和写操作补偿。
-- 真实 MCP 业务服务器验收、OAuth 授权/刷新流程、Agent 配置、模型配置与评测 API。
+- 真实 MCP 业务服务器验收、用户 OAuth 授权码/refresh-token 流程、Agent 配置、模型配置与评测 API。
 - OpenID Connect / 宿主令牌交换、策略引擎与差异化配额、审计投递。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

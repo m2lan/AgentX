@@ -39,7 +39,10 @@ public class McpConnectorConfiguration {
         ObjectProvider<DelegatedCredentialProvider> credentialProviders
     ) {
         return buildConnector(
-            properties, httpProperties.getIfAvailable(), credentialProviders.getIfAvailable());
+            properties,
+            httpProperties.getIfAvailable(),
+            CredentialProviderWiring.combine(credentialProviders)
+        );
     }
 
     @Bean

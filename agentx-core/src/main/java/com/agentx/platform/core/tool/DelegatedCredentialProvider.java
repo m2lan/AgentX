@@ -1,5 +1,6 @@
 package com.agentx.platform.core.tool;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -23,5 +24,31 @@ public interface DelegatedCredentialProvider {
 
     static DelegatedCredentialProvider none() {
         return (context, toolName) -> Optional.empty();
+    }
+
+    /**
+     * Tries providers in order and returns the first non-empty credential.
+     * Empty results fall through to the next provider, but a provider
+     * exception is propagated (never swallowed) so a failed per-user lookup
+     * cannot silently fall back to a shared or differently scoped credential.
+     */
+    static DelegatedCredentialProvider combine(List<DelegatedCredentialProvider> providers) {
+        List<DelegatedCredentialProvider> ordered = List.copyOf(providers);
+        if (ordered.isEmpty()) {
+            return none();
+        }
+        if (ordered.size() == 1) {
+            return ordered.get(0);
+        }
+        return (context, toolName) -> {
+            for (DelegatedCredentialProvider provider : ordered) {
+                Optional<DelegatedCredential> credential =
+                    provider.credentialFor(context, toolName);
+                if (credential != null && credential.isPresent()) {
+                    return credential;
+                }
+            }
+            return Optional.empty();
+        };
     }
 }
