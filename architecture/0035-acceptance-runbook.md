@@ -8,7 +8,7 @@
 
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
-| 全量本地测试 | 通过 | `mvn test`：260 run / 256 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
+| 全量本地测试 | 通过 | `mvn test`：261 run / 257 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | PostgreSQL 16 实库验收 | 阻塞 | 本机 Docker 引擎不可用（`docker info` 连接 `dockerDesktopLinuxEngine` 失败）；未冒充通过 |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |

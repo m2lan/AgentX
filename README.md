@@ -57,9 +57,9 @@
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V8（当前 schema 版本 **8**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口与按用户 OAuth 连接等变更，重复启动不会重复执行。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **260 个测试**（256 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
+- 共 **261 个测试**（257 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
-- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 260 个默认测试；需 Node/npm）。
+- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 261 个默认测试；需 Node/npm）。
 
 ## 当前边界
 
@@ -783,8 +783,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**256 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.13–v0.38 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询、v0.20 审计过滤/游标、v0.21 导出、v0.22 队列过滤/游标、v0.23 OpenAPI 只读导入、v0.24 OpenAPI 写导入、v0.25 MCP 客户端、v0.26 批量审批、v0.27 MCP 按用户委派凭据、v0.28 审计聚合、v0.29 审批等待槽位释放、v0.30 配额窗口迁移、v0.31 连接器访问策略、v0.32 OAuth client-credentials 的 HTTP token/revoke、v0.34 模型成本估算、v0.36 成本配额窗口、v0.37 OAuth 响应边界加固与 v0.38 按用户 OAuth 连接表只在 H2/SQLite 与 loopback 服务器测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 141 个测试不依赖 PostgreSQL，合计 **260 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**257 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.13–v0.38 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询、v0.20 审计过滤/游标、v0.21 导出、v0.22 队列过滤/游标、v0.23 OpenAPI 只读导入、v0.24 OpenAPI 写导入、v0.25 MCP 客户端、v0.26 批量审批、v0.27 MCP 按用户委派凭据、v0.28 审计聚合、v0.29 审批等待槽位释放、v0.30 配额窗口迁移、v0.31 连接器访问策略、v0.32 OAuth client-credentials 的 HTTP token/revoke、v0.34 模型成本估算、v0.36 成本配额窗口、v0.37 OAuth 响应边界加固与 v0.38 按用户 OAuth 连接表只在 H2/SQLite 与 loopback 服务器测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 142 个测试不依赖 PostgreSQL，合计 **261 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
 
 ### 验收脚本与真实环境状态（v0.33）
 

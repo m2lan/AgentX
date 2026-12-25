@@ -69,5 +69,6 @@ agentx:
 
 - `OAuthUserAuthorizationServiceTest`（2 个，H2 + loopback OAuth server）：authorize 生成的 URL/state/PKCE challenge 与服务器保存的 verifier 匹配、错误主体不能消费 state、correct complete 的 code/verifier/redirect/Basic 请求、state 单次使用；密文不等于明文并可解密；按 `allowed-tools`/用户作用域解析 token、未连接/其他用户/未知工具不请求 provider；56 秒后（60s 生命周期、5s skew）用 refresh_token 刷新并更新密文；revoke 用 refresh token 调用并删除连接；过期 state、缺加密 key/错误密钥长度失败。
 - `OAuthAuthorizationCodeWiringTest`（1 个，Spring Boot + H2）：`agentx.oauth.authorization-code.enabled=true` + provider 属性创建 `OAuthUserAuthorizationService`（也是 `DelegatedCredentialProvider`），并在启动迁移创建两张 V8 表。
+- `OAuthUserConnectionApiTest`（1 个，真实 Spring HTTP + H2 + loopback OAuth server）：未带 bearer 的 authorize 返回 401；alice 的 authorize/complete 成功、bob 用 alice 的 state 返回 400；complete/list 响应不含 token；bob 的列表为空；state 重放 400；未知 provider 404；服务按用户解析出正确 access token、未知工具为空；revoke 后列表/凭据为空。
 - `SchemaMigrationTest` 扩展：全新库与 schema 5→8 升级包含 `agentx_oauth_authorization_state`/`agentx_oauth_user_connection`，CURRENT_VERSION=8。
-- 全量 `mvn test`：**260 个测试，256 通过 / 0 failures / 0 errors / 4 skipped**（4 个 PostgreSQL 实库验收跳过）；基线 v0.37 为 257。
+- 全量 `mvn test`：**261 个测试，257 通过 / 0 failures / 0 errors / 4 skipped**（4 个 PostgreSQL 实库验收跳过）；基线 v0.37 为 257。
