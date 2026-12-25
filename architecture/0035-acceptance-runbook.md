@@ -1,8 +1,8 @@
-# 验收运行手册与当前状态（v0.39）
+# 验收运行手册与当前状态（v0.40）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
-- 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收与按用户 OAuth 授权码本地流程已跑通；真实外部验收未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实模型/真实外部业务系统/真实互联网 OAuth 提供商。
+- 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收、按用户 OAuth 授权码本地流程与真实 AgentScope 在线模型 qwen-plus 验收已跑通；真实外部 MCP 服务器、真实业务系统与 PostgreSQL 实库验收仍未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实外部业务系统/真实互联网 OAuth 提供商。
 
 ## 当前状态
 
@@ -13,7 +13,7 @@
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
 | 按用户 OAuth 授权码本地验收 | 通过 | v0.38 loopback OAuth provider：PKCE authorize、state 绑定/单次/过期、code 交换、加密存储、refresh、revoke 与按用户凭据；不是真实外部 OAuth 提供商 |
-| 真实 AgentScope 在线模型 | 阻塞 | 当前环境未设置 `DASHSCOPE_API_KEY`；没有发起任何付费模型调用 |
+| 真实 AgentScope 在线模型 | 通过（2026-12-25） | 用户配置的 `DASHSCOPE_API_KEY`（仅走环境变量，未写仓库/日志）；`AGENTX_RUNTIME=agentscope`、`qwen-plus` 真实 HTTP smoke：`run_6ffbe9b79bc2435eb934d110391a236c` succeeded，reply `agentx-ok`，`message.delta=2`、`model.usage=1`、`run.completed=1`；未调用工具 |
 | 真实 MCP 服务器 | 阻塞 | 没有可用的 Streamable HTTP MCP 外部端点/凭据；平台回环 fake 与官方 SDK 本地对端已覆盖协议路径 |
 | 真实业务系统（HTTP/OpenAPI 连接器） | 阻塞 | 没有可用的业务系统 base URL、凭据和资源权限；仅回环 HTTP 测试服务器已覆盖 |
 
@@ -34,7 +34,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.39.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.40.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -47,9 +47,9 @@ $env:AGENTX_ACCEPTANCE_ADMIN_KEY = $env:AGENTX_ADMIN_KEY
 
 脚本通过公共 HTTP API 签发 embed token、创建会话、启动一次 run、轮询终态并打印事件类型计数；不打印 token、管理密钥、工具参数或工具结果。Echo 运行时应得到 `status=succeeded`，事件包含 `run.queued`、`run.started`、`message.delta`、`run.completed`。
 
-## 3. 真实 AgentScope 模型在线验收（当前阻塞）
+## 3. 真实 AgentScope 模型在线验收（2026-12-25 已通过）
 
-前置：由服务所有者提供的 `DASHSCOPE_API_KEY`（会产生真实费用；本仓库/本环境没有）。**不要**把密钥写入配置文件、命令历史或提交。
+前置：由服务所有者提供的 `DASHSCOPE_API_KEY`（会产生真实费用）。本环境 2026-12-25 已从用户环境变量读取并成功调用一次；**不要**把密钥写入配置文件、命令历史或提交。
 
 ```powershell
 $env:AGENTX_RUNTIME = "agentscope"
@@ -64,6 +64,8 @@ $env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
 ```
 
 通过标准：run `succeeded`、回复非空（或精确匹配预期）、事件中有真实 `message.delta` 和（如 provider 报告）`model.usage`；检查错误时只记录 `run.error` 的固定安全文案，不把模型原始事件写日志。失败时保留 runId 与事件序列，不要用 Echo 结果替代。
+
+已实测结果（2026-12-25，Asia/Shanghai）：模型 `qwen-plus`；`started run=run_6ffbe9b79bc2435eb934d110391a236c status=queued`；`terminal status=succeeded completedAt=12/25/2026 06:01:40`；`events: message.delta=2, model.usage=1, run.completed=1, run.queued=1, run.started=1`；`tool lifecycle events=0`；`reply: agentx-ok`；`ACCEPTANCE SMOKE PASSED`。本地运行日志为 `target/agentscope-live-smoke.log`（未提交）；本次未使用工具调用，因此不能替代真实 MCP/业务系统工具验收。`DASHSCOPE_API_KEY` 只从用户环境变量加载到服务进程，未写入仓库、命令行参数或输出。
 
 若模型调用工具：在请求配置中启用一个只读工具，提示模型调用它，并在脚本加 `-RequireToolEvents`；出现 `tool.call.started` / `completed`（或 `failed`）才表示工具链路真的经过模型。写工具还必须等待审批，`acceptance-smoke.ps1` 不自动批准。
 
