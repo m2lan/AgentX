@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.32（OAuth client-credentials 连接器凭据）**。用户 OAuth 授权码流程、完整 RBAC / 策略管理、审计导出调度、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。
+> 当前状态：**v0.33（验收脚本与真实环境状态）**。用户 OAuth 授权码流程、完整 RBAC / 策略管理、审计导出调度、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。真实 AgentScope/MCP/业务系统在线验收仍受外部凭据与端点阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -47,6 +47,7 @@
 - 运行限流与 token 配额（v0.30）：按服务端解析的 tenant/workspace/agent/user 主体，`agentx.limits.run-starts.max` 限制每个固定窗口内新 run 的起始 attempts，`agentx.limits.tokens.max` 限制同一固定窗口内 `model.usage.totalTokens` 的累计值；超限分别返回 `429 too_many_requests`，固定文案 `Run rate limit exceeded` / `Run token quota exceeded`。计数保存在 `agentx_quota_window`（schema V6），跨实例原子累加；默认均为 0（关闭）。
 - 连接器访问策略（v0.31）：在既有 `allowed-*`/`allowed-roles` 过滤之后，`agentx.connectors.access-policy.rules[]` 可按工具名、read/write、tenant/workspace/agent/user/roles 配置只收窄的 allow/deny（deny 优先，`default-effect` 默认 allow）。策略在工具列出时与 `invoke` 前各检查一次，后者使用带 run 角色快照的 `ToolInvocationContext`；拒绝返回固定 `Tool access denied by policy`，不调用底层工具。
 - OAuth client-credentials 连接器凭据（v0.32）：`agentx.oauth.enabled=true` 的显式 client 可按 `allowed-tools` 用 `grant_type=client_credentials` 取得 Bearer access token；token 只在内存缓存、按 `expires_in` 提前刷新，仅对列出的工具经 `DelegatedCredentialProvider` 提供；管理员可通过带 `X-AgentX-Admin-Key` 的 `POST /v1/oauth/clients/{name}/revoke` 调用 `revocation-uri` 并清空缓存。这是连接器共享身份，不是按用户授权。
+- 验收脚本与真实环境状态（v0.33）：`scripts/acceptance-smoke.ps1` 用公共 HTTP API 完成一次真实服务的 token→session→run→events 验收并打印事件摘要；[验收运行手册](architecture/0035-acceptance-runbook.md) 记录本地自动化、Echo 回环 smoke 与真实 AgentScope/MCP/业务系统在线验收的步骤和当前阻塞（环境缺 `DASHSCOPE_API_KEY`、无真实 MCP/业务端点、无 Docker 引擎）。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V6（当前 schema 版本 **6**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照与配额窗口等变更，重复启动不会重复执行。
@@ -118,12 +119,12 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.27.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.33.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
 
-默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V5` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
+默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V6` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
 
 ```powershell
 $env:AGENTX_DB_URL = "jdbc:postgresql://<host>:5432/agentx"
@@ -719,6 +720,17 @@ mvn -pl agentx-core -am test
 
 - 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**242 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
 - v0.13–v0.32 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询、v0.20 审计过滤/游标、v0.21 导出、v0.22 队列过滤/游标、v0.23 OpenAPI 只读导入、v0.24 OpenAPI 写导入、v0.25 MCP 客户端、v0.26 批量审批、v0.27 MCP 按用户委派凭据、v0.28 审计聚合、v0.29 审批等待槽位释放、v0.30 配额窗口迁移、v0.31 连接器访问策略与 v0.32 OAuth client-credentials 的 HTTP token/revoke 只在 H2/SQLite 与 loopback 服务器测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 127 个测试不依赖 PostgreSQL，合计 **246 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
+
+### 验收脚本与真实环境状态（v0.33）
+
+`scripts/acceptance-smoke.ps1` 对已经启动的真实服务走公共 HTTP API：用管理员密钥签发 embed token、创建 session、启动 run、等待终态、输出事件类型计数与工具调用事件数；可选 `-RequireToolEvents` 和 `-ExpectedReply`。脚本不打印 token、管理密钥、参数或结果。
+
+```powershell
+./scripts/acceptance-smoke.ps1 -BaseUrl http://127.0.0.1:8080 `
+  -AdminKey $env:AGENTX_ACCEPTANCE_ADMIN_KEY -Message "acceptance smoke"
+```
+
+当前状态（2026-12-25）：本地全量测试与 Echo HTTP smoke 已通过；**真实 AgentScope 在线模型、真实 MCP 服务器、真实业务系统连接器的验收尚未执行**——环境没有 `DASHSCOPE_API_KEY`，没有可用的真实 MCP/业务端点和凭据，Docker 引擎也不可用（PostgreSQL 实库验收 skipped）。启动真实服务、验收标准和解除阻塞后的记录要求见[验收运行手册](architecture/0035-acceptance-runbook.md)。不要把 Echo 或回环 fake 当作真实在线验收。
 
 ## 设计起点
 
