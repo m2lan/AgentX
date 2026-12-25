@@ -102,6 +102,11 @@ class OAuthTokenServiceTest {
                 assertEquals(Optional.empty(), fresh.credentialFor(ALICE, "lookup_customer"),
                     invalid);
             }
+            server.tokenResponse = "x".repeat(70 * 1024);
+            OAuthTokenService oversized = new OAuthTokenService(
+                List.of(config(server, List.of("lookup_customer"), 5)), clock);
+            assertEquals(Optional.empty(), oversized.credentialFor(ALICE, "lookup_customer"),
+                "an oversized token response must be rejected while reading the stream");
         }
     }
 

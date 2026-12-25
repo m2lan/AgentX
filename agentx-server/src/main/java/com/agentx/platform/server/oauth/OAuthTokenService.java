@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.InputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -25,7 +26,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * OAuth 2.0 client-credentials access tokens for allowlisted connector tools.
@@ -39,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class OAuthTokenService implements DelegatedCredentialProvider {
 
     private static final Logger log = LoggerFactory.getLogger(OAuthTokenService.class);
-    private static final int MAX_TOKEN_RESPONSE_CHARS = 64 * 1024;
+    private static final int MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
 
     private final Map<String, ClientState> clientsByName;
     private final Map<String, ClientState> clientsByTool;
@@ -174,15 +178,7 @@ public final class OAuthTokenService implements DelegatedCredentialProvider {
             .header("Accept", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(form))
             .build();
-        HttpResponse<String> response = send(
-            request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IllegalStateException("OAuth token endpoint returned an error status");
-        }
-        String body = response.body();
-        if (body == null || body.length() > MAX_TOKEN_RESPONSE_CHARS) {
-            throw new IllegalStateException("OAuth token response is missing or too large");
-        }
+        String body = tokenResponseBody(request, config.requestTimeout());
         JsonNode parsed;
         try {
             parsed = json.readTree(body);
@@ -246,6 +242,43 @@ public final class OAuthTokenService implements DelegatedCredentialProvider {
             throw new IllegalStateException("OAuth request interrupted");
         } catch (IOException failure) {
             throw new IllegalStateException("OAuth request failed");
+        }
+    }
+
+    /**
+     * Reads a token response with the configured deadline while refusing to
+     * buffer more than the fixed limit. The body is never logged even when it
+     * is malformed, oversized or an error response.
+     */
+    private String tokenResponseBody(HttpRequest request, Duration timeout) {
+        CompletableFuture<HttpResponse<InputStream>> future =
+            http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+        try {
+            HttpResponse<InputStream> response = future.get(
+                timeout.toMillis(), TimeUnit.MILLISECONDS);
+            try (InputStream stream = response.body()) {
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new IllegalStateException(
+                        "OAuth token endpoint returned an error status");
+                }
+                byte[] bytes = stream.readNBytes(MAX_TOKEN_RESPONSE_BYTES + 1);
+                if (bytes.length > MAX_TOKEN_RESPONSE_BYTES) {
+                    throw new IllegalStateException("OAuth token response is too large");
+                }
+                return new String(bytes, StandardCharsets.UTF_8);
+            }
+        } catch (InterruptedException interrupted) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("OAuth request interrupted");
+        } catch (TimeoutException timedOut) {
+            future.cancel(true);
+            throw new IllegalStateException("OAuth token request timed out");
+        } catch (ExecutionException failed) {
+            throw new IllegalStateException("OAuth request failed");
+        } catch (IOException unreadable) {
+            future.cancel(true);
+            throw new IllegalStateException("OAuth token response could not be read");
         }
     }
 
