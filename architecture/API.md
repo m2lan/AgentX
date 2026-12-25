@@ -313,6 +313,12 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 示例：`GET /v1/audit/tool-calls/export?format=csv&toolName=lookup_customer&from=2026-12-24T00:00:00Z&maxRows=1000`
 
+### POST /v1/audit/tool-calls/deliver（v0.45）
+
+仅当 `agentx.audit.siem.enabled=true` 且配置了 `agentx.audit.siem.url` 时存在。需要 embed bearer token 且带 `auditor` 角色；token 作用域、过滤参数（`runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to`/`cursor`）与导出接口完全相同，不能通过请求指定 webhook URL、header 或超出 token 作用域。平台按 `agentx.audit.siem.max-rows`（1–5000）读取一页，向管理员配置的固定 URL POST `application/x-ndjson` 的 7 字段审计元数据；配置 `bearer-token` 时带 `Authorization: Bearer`。不跟随重定向，使用 `request-timeout-ms`。
+
+成功返回 `200 {"delivered":true,"rows":N}`；还有更多数据时响应头仍有 `X-AgentX-Audit-Next-Cursor`。空页不发起 webhook 请求并返回 `rows:0`。webhook 非 2xx、超时或网络失败返回固定 `500` 文案 `Audit SIEM delivery failed`，不回显上游 body；没有自动重试或去重，调用方用同一 cursor 重试时可能重复投递。未启用时该路由不存在；没有后台调度、持久投递游标或重放队列。
+
 ### GET /v1/audit/tool-calls/summary（v0.28）
 
 按 token 作用域对工具调用生命周期事件做只读聚合。认证与 `auditor` 角色要求同 `GET /v1/audit/tool-calls`：必须带 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。作用域仍只来自 token 的 tenant/workspace/agent；所有过滤只在这个作用域内继续收窄。与列表/导出不同，`from` 和 `to` **必填**，用来限制聚合范围。

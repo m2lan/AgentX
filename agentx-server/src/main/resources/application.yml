@@ -20,6 +20,13 @@ agentx:
     max-total-tokens: ${AGENTX_RUN_MAX_TOTAL_TOKENS:0}
     timeout-ms: ${AGENTX_RUN_TIMEOUT_MS:300000}
     cancel-check-interval-ms: ${AGENTX_RUN_CANCEL_CHECK_INTERVAL_MS:250}
+  audit:
+    siem:
+      enabled: ${AGENTX_AUDIT_SIEM_ENABLED:false}
+      url: ${AGENTX_AUDIT_SIEM_URL:}
+      bearer-token: ${AGENTX_AUDIT_SIEM_BEARER_TOKEN:}
+      request-timeout-ms: ${AGENTX_AUDIT_SIEM_REQUEST_TIMEOUT_MS:5000}
+      max-rows: ${AGENTX_AUDIT_SIEM_MAX_ROWS:1000}
   approval:
     ttl-ms: ${AGENTX_APPROVAL_TTL_MS:120000}
     poll-interval-ms: ${AGENTX_APPROVAL_POLL_INTERVAL_MS:100}

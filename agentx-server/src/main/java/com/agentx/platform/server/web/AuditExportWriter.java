@@ -10,7 +10,7 @@ import java.util.List;
  * Renders the same metadata-only audit view as the list endpoint. It never
  * adds fields beyond the public {@code ToolCallAuditView}.
  */
-final class AuditExportWriter {
+public final class AuditExportWriter {
 
     static final String CSV_HEADER =
         "runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt\r\n";
@@ -33,7 +33,7 @@ final class AuditExportWriter {
         return body.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    static byte[] jsonl(List<ToolCallAudit> items, ObjectMapper json) {
+    public static byte[] jsonl(List<ToolCallAudit> items, ObjectMapper json) {
         StringBuilder body = new StringBuilder();
         for (ToolCallAudit item : items) {
             body.append(json.writeValueAsString(ApiViews.toolCallAudit(item))).append('\n');
