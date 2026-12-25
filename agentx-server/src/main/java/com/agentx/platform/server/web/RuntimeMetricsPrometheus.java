@@ -1,0 +1,124 @@
+package com.agentx.platform.server.web;
+
+import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+
+/**
+ * Renders the admin operational snapshot as Prometheus text exposition.
+ * Every scrape is a fresh point-in-time snapshot; there is no in-process
+ * time-series buffer. Only aggregate counts and sums are exposed.
+ */
+public final class RuntimeMetricsPrometheus {
+
+    private static final String CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
+
+    private RuntimeMetricsPrometheus() {
+    }
+
+    public static String contentType() {
+        return CONTENT_TYPE;
+    }
+
+    public static String render(RuntimeMetricsSnapshot snapshot, Instant generatedAt) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(generatedAt, "generatedAt");
+        StringBuilder out = new StringBuilder();
+        longFamily(out, "agentx_runs", "status", "AgentX runs by status.", "gauge",
+            snapshot.runsByStatus());
+        longFamily(out, "agentx_tool_events", "event_type",
+            "AgentX tool-call lifecycle events by type.", "gauge",
+            snapshot.toolEventsByType());
+        longFamily(out, "agentx_approvals", "status",
+            "AgentX write-tool approvals by status.", "gauge",
+            snapshot.approvalsByStatus());
+        longMetric(out, "agentx_sessions", "AgentX sessions.", "gauge", snapshot.sessions());
+        longMetric(out, "agentx_run_starts_used_total",
+            "Run-start quota usage summed across retained fixed windows.", "counter",
+            snapshot.runStartsUsedTotal());
+        longMetric(out, "agentx_tokens_used_total",
+            "Token quota usage summed across retained fixed windows.", "counter",
+            snapshot.tokensUsedTotal());
+        decimalFamily(out, "agentx_cost_used_total", "currency",
+            "Estimated cost quota usage summed across retained fixed windows by currency.",
+            "counter", snapshot.costUsedByCurrency());
+        longMetric(out, "agentx_quota_window_rows",
+            "Retained quota-window rows in the operational snapshot.", "gauge",
+            snapshot.quotaWindowRows());
+        longMetric(out, "agentx_oauth_connections",
+            "Stored per-user OAuth connection rows.", "gauge",
+            snapshot.oauthConnections());
+        longMetric(out, "agentx_oauth_state_rows",
+            "Stored OAuth authorization-state rows.", "gauge",
+            snapshot.oauthStateRows());
+        writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
+            "Unix timestamp of this metrics snapshot.", "gauge");
+        out.append("agentx_metrics_generated_timestamp_seconds ")
+            .append(BigDecimal.valueOf(generatedAt.toEpochMilli(), 3).toPlainString())
+            .append('\n');
+        return out.toString();
+    }
+
+    private static void longFamily(
+        StringBuilder out,
+        String name,
+        String label,
+        String help,
+        String type,
+        Map<String, Long> values
+    ) {
+        writeTypeAndHelp(out, name, help, type);
+        for (Map.Entry<String, Long> entry : new TreeMap<>(values).entrySet()) {
+            out.append(name).append('{').append(label).append("=\"")
+                .append(escapeLabelValue(entry.getKey())).append("\"} ")
+                .append(entry.getValue()).append('\n');
+        }
+    }
+
+    private static void decimalFamily(
+        StringBuilder out,
+        String name,
+        String label,
+        String help,
+        String type,
+        Map<String, BigDecimal> values
+    ) {
+        writeTypeAndHelp(out, name, help, type);
+        for (Map.Entry<String, BigDecimal> entry : new TreeMap<>(values).entrySet()) {
+            out.append(name).append('{').append(label).append("=\"")
+                .append(escapeLabelValue(entry.getKey())).append("\"} ")
+                .append(entry.getValue().toPlainString()).append('\n');
+        }
+    }
+
+    private static void longMetric(
+        StringBuilder out,
+        String name,
+        String help,
+        String type,
+        long value
+    ) {
+        writeTypeAndHelp(out, name, help, type);
+        out.append(name).append(' ').append(value).append('\n');
+    }
+
+    private static void writeTypeAndHelp(
+        StringBuilder out,
+        String name,
+        String help,
+        String type
+    ) {
+        out.append("# HELP ").append(name).append(' ').append(help).append('\n')
+            .append("# TYPE ").append(name).append(' ').append(type).append('\n');
+    }
+
+    private static String escapeLabelValue(String value) {
+        return value.replace("\\", "\\\\")
+            .replace("\n", "\\n")
+            .replace("\"", "\\\"");
+    }
+}

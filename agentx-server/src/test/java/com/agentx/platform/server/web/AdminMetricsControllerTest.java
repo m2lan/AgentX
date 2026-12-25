@@ -5,6 +5,7 @@ import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
 import com.agentx.platform.protocol.RuntimeMetricsView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -14,6 +15,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AdminMetricsControllerTest {
 
@@ -54,5 +56,34 @@ class AdminMetricsControllerTest {
         assertEquals(1, view.oauthConnections());
         assertEquals(1, view.oauthStateRows());
         assertEquals(NOW, view.generatedAt());
+    }
+
+    @Test
+    void prometheusScrapeUsesTheSameAdminKeyAndRendersPointInTimeGauges() {
+        RuntimeMetricsSnapshot snapshot = new RuntimeMetricsSnapshot(
+            Map.of("succeeded", 2L),
+            Map.of("tool.call.completed", 1L),
+            Map.of("executed", 1L),
+            3, 4, 500,
+            Map.of("USD", new BigDecimal("1.250000000000")),
+            2, 1, 1
+        );
+        AdminMetricsController controller = new AdminMetricsController(
+            new AdminKeyVerifier(ADMIN_KEY),
+            () -> snapshot,
+            Clock.fixed(NOW, ZoneOffset.UTC)
+        );
+
+        assertEquals(PlatformException.Code.UNAUTHENTICATED,
+            assertThrows(PlatformException.class, () -> controller.prometheus(null)).code());
+        ResponseEntity<String> response = controller.prometheus(ADMIN_KEY);
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("text/plain;version=0.0.4;charset=utf-8",
+            response.getHeaders().getContentType().toString());
+        assertTrue(response.getBody().contains("# TYPE agentx_runs gauge\n"));
+        assertTrue(response.getBody().contains("agentx_runs{status=\"succeeded\"} 2\n"));
+        assertTrue(response.getBody().contains(
+            "agentx_cost_used_total{currency=\"USD\"} 1.250000000000\n"));
+        assertTrue(response.getBody().contains("agentx_metrics_generated_timestamp_seconds "));
     }
 }

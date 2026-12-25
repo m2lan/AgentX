@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.53）
+# 验收运行手册与当前状态（v0.54）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -8,13 +8,14 @@
 
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
-| 全量本地测试 | 通过 | `mvn test`：283 run / 279 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
+| 全量本地测试 | 通过 | `mvn test`：285 run / 281 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：4 tests，0 fail；无运行时第三方依赖，不计入 Maven 测试数 |
 | 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：2 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误；不是浏览器 UI 验收 |
 | iframe 嵌入页配置（Node） | 通过（2026-12-25） | `node embed-sdk/test/iframe-config.test.mjs`：2 tests，0 fail；fragment base-url/token 解析、URL 规范化、缺失/不安全输入/超长 token 拒绝且错误不回显 token；不是浏览器沙箱/CORS UI 验收 |
 | SIEM 自动调度与持久游标（H2，v0.53） | 通过（2026-12-25） | `AuditSiemSchedulerTest`（2）、`JdbcAuditSiemCursorStoreTest`（2）、`AuditSiemPropertiesTest`（3）、`SchemaMigrationTest`（10，含 V8→V9）；真实 loopback webhook，模拟/真实 JDBC 游标租约与升序查询；未做多实例真实 PostgreSQL 调度 soak |
+| Prometheus 指标抓取（v0.54） | 通过（2026-12-25） | `RuntimeMetricsPrometheusTest`（1：文本格式/排序/label 转义）、`AdminMetricsControllerTest`（2：快照/HTTP 风格响应与 Prometheus 鉴权/内容类型）；只验证同一 H2 快照的渲染，不是外部 Prometheus server 抓取验收 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
-| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55445 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **283 run / 283 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55445/agentx_test` |
+| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55446 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **285 run / 285 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55446/agentx_test` |
 | PostgreSQL 16 备份/恢复演练 | 通过（2026-12-25） | `./scripts/verify-postgres-backup-restore.ps1`：全量实库测试后 `pg_dump -Fc`，`pg_restore` 到新库 `agentx_restore`，schema 版本 9、全部 11 个 AgentX 表行数一致；一次性容器已清理；未做 down migration/checksum |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
@@ -31,7 +32,7 @@ cd agentx-platform
 mvn -s target\local-build-settings.xml test
 ```
 
-也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **283 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55445`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
+也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **285 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55446`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
 
 ## 2. Echo HTTP smoke（已验证）
 
@@ -41,7 +42,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.53.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.54.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -163,7 +164,11 @@ mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
 
 在 v0.45 SIEM 配置（见 README）上增加 `agentx.audit.siem.schedule.enabled=true`、`tenant-id`/`workspace-id`/`agent-id`（1..128 字符）和 `interval-ms`（1000..86400000，默认 60000）。当 `agentx.audit.siem.enabled=true` 且调度开启时，内部 daemon 线程用只读 `auditor` 服务主体读取该作用域的审计元数据，按 `(occurredAt, sequence, runId)` 升序每 tick 最多 `max-rows` 行，并通过既有固定 webhook 发送 JSONL。成功后才在 V9 表 `agentx_audit_siem_cursor` 保存下一页位置；同一行条件 UPDATE 租约（`max(2×interval, request-timeout+5000ms)`）只允许一个实例执行 tick。webhook 失败不推进游标，下一次 tick 自动重试；崩溃窗口是**至少一次**可能导致重复，接收端需去重。手动 `POST /v1/audit/tool-calls/deliver` 不读取也不推进该调度游标。
 
-H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **283 run / 279 pass / 4 skipped**，Docker PostgreSQL 16 **283/283** 通过（`-HostPort 55445`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
+H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **285 run / 281 pass / 4 skipped**，Docker PostgreSQL 16 **285/285** 通过（`-HostPort 55446`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
+
+## 11. Prometheus 指标抓取（已验证，v0.54）
+
+`GET /v1/admin/metrics/prometheus` 使用与 `GET /v1/admin/metrics` 相同的 `X-AgentX-Admin-Key` 和 `RuntimeMetricsSnapshot`，返回 Prometheus text 0.0.4、`Cache-Control: no-store`。每次抓取重新查询数据库；标签值转义反斜杠、引号、换行，keys 排序稳定。指标包括 `agentx_runs{status}`、`agentx_tool_events{event_type}`、`agentx_approvals{status}`、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、`agentx_oauth_connections`、`agentx_oauth_state_rows`、`agentx_metrics_generated_timestamp_seconds`。没有内置历史时序、rate、告警或 Prometheus 服务端抓取验收；admin key 不进 CORS。H2 测试：`RuntimeMetricsPrometheusTest` 1、`AdminMetricsControllerTest` 2；默认 **285 run / 281 pass / 4 skipped**，Docker PostgreSQL 16 **285/285** 通过（`-HostPort 55446`）。
 
 ## 解除阻塞后需要补的记录
 

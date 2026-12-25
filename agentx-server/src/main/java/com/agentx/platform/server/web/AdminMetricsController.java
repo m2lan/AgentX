@@ -8,6 +8,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -53,5 +56,18 @@ public class AdminMetricsController {
             snapshot.oauthStateRows(),
             Instant.now(clock)
         );
+    }
+
+    @GetMapping(value = "/metrics/prometheus", produces = "text/plain; version=0.0.4; charset=utf-8")
+    public ResponseEntity<String> prometheus(
+        @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey
+    ) {
+        adminKeys.requireValid(adminKey);
+        RuntimeMetricsSnapshot snapshot = metrics.snapshot();
+        String body = RuntimeMetricsPrometheus.render(snapshot, Instant.now(clock));
+        return ResponseEntity.ok()
+            .contentType(MediaType.valueOf(RuntimeMetricsPrometheus.contentType()))
+            .cacheControl(CacheControl.noStore())
+            .body(body);
     }
 }
