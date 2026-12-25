@@ -55,15 +55,35 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 - 事件：`agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`；均为 `CustomEvent`，`composed/bubbles`，detail 为对应公开视图/安全消息。
 - 所有用户与模型输出用 `textContent` 写入 bubble；静态 shadow template 不含动态内容。无自动轮询重连、无 iframe、无审批面板/UI 皮肤；`qa`/可访问性仍需浏览器级验收。`jsdom` 只是开发测试依赖（devDependency），SDK 运行时无第三方依赖。
 
+## iframe 嵌入页（v0.52）
+
+把 `agentx-frame.html`、`agentx-frame-config.mjs`、`agentx-chat.mjs`、`agentx-embed.mjs` 一起由宿主静态托管，然后：
+
+```js
+const frame = document.createElement('iframe');
+frame.src = '/embed/agentx-frame.html#' + new URLSearchParams({
+  'base-url': 'https://agentx.example.com',
+  token: embedToken,
+  title: 'Support',
+}).toString();
+frame.title = 'AgentX chat';
+document.querySelector('#chat-slot').append(frame);
+```
+
+- 配置只从 URL fragment 读取（`base-url`、`token`、可选 `title`）；fragment 不发送给静态文件服务器，页面读取成功后立即 `history.replaceState` 清理 URL 与当前历史条目，然后渲染 `<agentx-chat>`。
+- `agentx-frame-config.mjs` 的 `parseFrameConfig(hash)` 要求 http(s) base-url 与 1..8192 字符 token；错误消息不包含 token。`node test/iframe-config.test.mjs` 有 2 个测试（规范化、缺失/不安全输入/超长 token）。
+- iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
+
 ## 测试
 
 ```powershell
 cd agentx-platform
 node embed-sdk/test/agentx-embed.test.mjs
 node embed-sdk/test/agentx-chat.test.mjs
+node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有 iframe、审批面板或 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE 解析、`after` 续传、轮询终态与超时；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件与 429 安全错误；`iframe-config.test.mjs` 覆盖 fragment 配置。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -72,7 +92,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、分块 SSE �
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.51.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.52.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

@@ -1,0 +1,48 @@
+/**
+ * Parses an iframe target URL fragment for the static agentx-frame.html page.
+ *
+ * The fragment is intentionally used instead of the query string: tokens in
+ * a fragment are not sent to the server serving the host page and do not
+ * appear in Referer headers. The HTML page must still use only a short-lived
+ * embed token and must not print or persist it.
+ */
+
+export class AgentXFrameConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AgentXFrameConfigError';
+  }
+}
+
+/**
+ * @param {string} hash location.hash (with or without leading '#')
+ * @returns {{baseUrl: string, token: string}}
+ */
+export function parseFrameConfig(hash) {
+  const raw = typeof hash === 'string' ? hash : '';
+  const params = new URLSearchParams(raw.startsWith('#') ? raw.slice(1) : raw);
+  const baseUrl = (params.get('base-url') || '').trim();
+  const token = (params.get('token') || '').trim();
+  if (!baseUrl) {
+    throw new AgentXFrameConfigError('base-url is required in the iframe URL fragment');
+  }
+  let parsed;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new AgentXFrameConfigError('base-url must be an absolute http(s) URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new AgentXFrameConfigError('base-url must be an absolute http(s) URL');
+  }
+  if (!token) {
+    throw new AgentXFrameConfigError('token is required in the iframe URL fragment');
+  }
+  if (token.length > 8192) {
+    throw new AgentXFrameConfigError('token is too long');
+  }
+  return {
+    baseUrl: parsed.toString().replace(/\/+$/, ''),
+    token,
+  };
+}

@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AgentXFrameConfigError, parseFrameConfig } from '../agentx-frame-config.mjs';
+
+test('parseFrameConfig reads base-url/token from a fragment and normalizes the base URL', () => {
+  const hash = '#' + new URLSearchParams({
+    'base-url': 'https://agentx.example.com/base/',
+    token: 'embed.token-_value',
+    title: 'Support',
+  }).toString();
+  assert.deepEqual(parseFrameConfig(hash), {
+    baseUrl: 'https://agentx.example.com/base',
+    token: 'embed.token-_value',
+  });
+});
+
+test('parseFrameConfig rejects missing or unsafe values without echoing the token', () => {
+  const token = 'secret-token-value';
+  for (const hash of [
+    '',
+    '#token=' + token,
+    '#' + new URLSearchParams({ 'base-url': 'http://127.0.0.1:8080' }).toString(),
+    '#' + new URLSearchParams({ 'base-url': 'javascript:alert(1)', token }).toString(),
+    '#' + new URLSearchParams({ 'base-url': '/relative', token }).toString(),
+  ]) {
+    assert.throws(
+      () => parseFrameConfig(hash),
+      (error) => error instanceof AgentXFrameConfigError
+        && !error.message.includes(token),
+    );
+  }
+  assert.throws(
+    () => parseFrameConfig('#' + new URLSearchParams({
+      'base-url': 'https://agentx.example.com',
+      token: 'x'.repeat(8193),
+    }).toString()),
+    (error) => error instanceof AgentXFrameConfigError && /too long/.test(error.message),
+  );
+});

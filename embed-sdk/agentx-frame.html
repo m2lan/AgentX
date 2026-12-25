@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentX</title>
+  <style>
+    html, body { margin: 0; min-height: 100%; background: #fff; }
+    body { padding: 8px; box-sizing: border-box; }
+    #message { padding: 12px; border: 1px solid #fecaca; border-radius: 10px;
+      color: #991b1b; background: #fef2f2; font: 14px system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="message" role="alert" hidden></div>
+  <div id="mount"></div>
+  <script type="module">
+    import { parseFrameConfig } from './agentx-frame-config.mjs';
+    import './agentx-chat.mjs';
+
+    const mount = document.getElementById('mount');
+    const message = document.getElementById('message');
+    try {
+      const hash = window.location.hash;
+      const config = parseFrameConfig(hash);
+      // The token came from the fragment; remove it from the visible URL and
+      // history entry before rendering any content.
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      const chat = document.createElement('agentx-chat');
+      chat.setAttribute('base-url', config.baseUrl);
+      chat.setAttribute('token', config.token);
+      chat.setAttribute('title',
+        new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash).get('title') || 'AgentX');
+      mount.append(chat);
+    } catch (error) {
+      mount.hidden = true;
+      message.hidden = false;
+      message.textContent = error?.message || 'AgentX iframe configuration is invalid';
+    }
+  </script>
+</body>
+</html>
