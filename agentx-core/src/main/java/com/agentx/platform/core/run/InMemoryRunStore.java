@@ -1,6 +1,7 @@
 package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
@@ -149,6 +150,19 @@ public final class InMemoryRunStore implements RunStore {
         ensureStatus(run, RunStatus.RUNNING, "Model usage is only accepted while running");
         requireLease(runId, workerId, occurredAt);
         appendEvent(runId, RunEventTypes.MODEL_USAGE, occurredAt, null, null, usage.toEventData());
+    }
+
+    @Override
+    public synchronized void appendModelCost(
+        String runId,
+        String workerId,
+        ModelCost cost,
+        Instant occurredAt
+    ) {
+        AgentRun run = require(runId);
+        ensureStatus(run, RunStatus.RUNNING, "Model cost is only accepted while running");
+        requireLease(runId, workerId, occurredAt);
+        appendEvent(runId, RunEventTypes.MODEL_COST, occurredAt, null, null, cost.toEventData());
     }
 
     @Override

@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.33（验收脚本与真实环境状态）**。用户 OAuth 授权码流程、完整 RBAC / 策略管理、审计导出调度、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。真实 AgentScope/MCP/业务系统在线验收仍受外部凭据与端点阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.34（模型成本估算）**。用户 OAuth 授权码流程、完整 RBAC / 策略管理、审计导出调度、iframe/Web Component 和嵌入 SDK 尚未实现，详见[当前边界](#当前边界)。真实 AgentScope/MCP/业务系统在线验收仍受外部凭据与端点阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -48,11 +48,12 @@
 - 连接器访问策略（v0.31）：在既有 `allowed-*`/`allowed-roles` 过滤之后，`agentx.connectors.access-policy.rules[]` 可按工具名、read/write、tenant/workspace/agent/user/roles 配置只收窄的 allow/deny（deny 优先，`default-effect` 默认 allow）。策略在工具列出时与 `invoke` 前各检查一次，后者使用带 run 角色快照的 `ToolInvocationContext`；拒绝返回固定 `Tool access denied by policy`，不调用底层工具。
 - OAuth client-credentials 连接器凭据（v0.32）：`agentx.oauth.enabled=true` 的显式 client 可按 `allowed-tools` 用 `grant_type=client_credentials` 取得 Bearer access token；token 只在内存缓存、按 `expires_in` 提前刷新，仅对列出的工具经 `DelegatedCredentialProvider` 提供；管理员可通过带 `X-AgentX-Admin-Key` 的 `POST /v1/oauth/clients/{name}/revoke` 调用 `revocation-uri` 并清空缓存。这是连接器共享身份，不是按用户授权。
 - 验收脚本与真实环境状态（v0.33）：`scripts/acceptance-smoke.ps1` 用公共 HTTP API 完成一次真实服务的 token→session→run→events 验收并打印事件摘要；[验收运行手册](architecture/0035-acceptance-runbook.md) 记录本地自动化、Echo 回环 smoke 与真实 AgentScope/MCP/业务系统在线验收的步骤和当前阻塞（环境缺 `DASHSCOPE_API_KEY`、无真实 MCP/业务端点、无 Docker 引擎）。
+- 模型成本估算（v0.34）：管理员可配置 `agentx.cost.currency` 与 `agentx.cost.models.<model>.input-per-million-tokens`/`output-per-million-tokens`；每个已配置模型在 `model.usage` 之后追加平台估算事件 `model.cost`（含模型名、币种、单价、token 数与 12 位小数的输入/输出/总估算成本）。未配置价格的模型不产生成本事件；这是可见性估算，不是账单、货币换算或费用控制。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V6（当前 schema 版本 **6**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照与配额窗口等变更，重复启动不会重复执行。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **246 个测试**（242 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、会话历史、token 预算、运行限流与 token 配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
+- 共 **254 个测试**（250 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、会话历史、token 预算、运行限流与 token 配额、模型成本估算、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
 ## 当前边界
 
@@ -60,7 +61,7 @@
 
 - **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
-- **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。v0.30 增加了按主体固定窗口的 run-start 限流与 token 配额（见本地运行章节），但仍没有价格表、账单、成本估算/告警或跨租户配额管理；run 预算与 token 配额都只在该次调用的用量事件写入后才检查，不能阻止已经发生的模型费用。
+- **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。v0.30 增加了按主体固定窗口的 run-start 限流与 token 配额；v0.34 增加了按管理员价格表的 `model.cost` 估算（只按 input/output token，不含缓存折扣、币种换算和价格生效时间）。仍没有账单、供应商对账、预算/告警、跨租户配额管理或价格 API；run 预算、token 配额与成本事件都只在该次调用的用量事件写入后才发生，不能阻止已经发生的模型费用。
 - **默认没有任何工具，连接器默认关闭**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` / `WriteToolProvider` 缺失时工具集为空。写连接器虽内置 `HttpWriteTool`，但必须由宿主在 `write-tools` 显式声明并通过审批后才执行；没有预置业务工具或业务写实现。
 - **连接器凭据是宿主实现的身份，不是平台令牌系统**：静态请求头来自配置/环境变量，是共享连接器身份，不会自动按用户委派。v0.13 提供的 `DelegatedCredentialProvider` 让宿主按已认证 run 上下文解析并按用户发送短时凭据，宿主 provider 的凭据不被平台缓存、也不由平台刷新/撤销/轮换。v0.32 平台自身只支持 OAuth 2.0 client-credentials 的连接器级共享身份（按 `allowed-tools` 缓存/刷新/管理员撤销，见上文），不发起用户 OAuth 授权码流程、不管理按用户 token 或 refresh token。仍没有完整的连接器级 RBAC（v0.17 只有 `allowed-roles` 角色门，v0.31 有只收窄的访问策略）或集中密钥管理。provider 由宿主实现，必须线程安全、不能串用用户凭据；只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
@@ -119,7 +120,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.33.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.34.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -200,6 +201,24 @@ agentx:
 - 本次 token 窗口累计 `totalTokens >= max` 时，新的 run 返回 `429 too_many_requests`、`Run token quota exceeded`；run-start 窗口次数用尽时返回 `429 too_many_requests`、`Run rate limit exceeded`。拒绝不会创建 run。`429` 是新错误码，其他错误语义不变。
 - 每次 `model.usage` 事件成功追加后，平台把该调用的 `totalTokens` 加到该 run 所属主体的当前 token 窗口；若超出 `max`（严格大于），当前 run 以 `error="Run token quota exceeded"` 失败，但保留已记录的用量事件和当前部分回复（与单 run token budget 相同时机）。起始检查拒绝 `>= max`，因此一次调用可把累计值推过上限后立即停止后续模型调用。配额计数是**事后**基于 provider 报告值的控制，不阻止已经发生的模型调用/费用。
 - 并发 run 之间没有 token 预留：多个已开始的 run 在窗口内都申报用量时可能超过 `max`，它们按各自 usage 事件被后续失败；起始检查读取当前计数，不是原子预留。run-start 计数由 `agentx_quota_window` 主键行的条件 UPDATE/INSERT 跨实例原子累加。窗口行不会自动清理；本版本没有配额查询 API、成本价格表、账单或告警。
+
+### 模型成本估算（v0.34，可选）
+
+按 `model.usage` 中 provider 报告的 `inputTokens` / `outputTokens` 与管理员配置的每百万 token 单价，平台会在同一次模型调用已接受的 `model.usage` 之后追加一个 `model.cost` 事件。未配置价格表时不会产生成本事件：
+
+```yaml
+agentx:
+  cost:
+    currency: USD                       # 三位大写币种码，默认 USD
+    models:
+      qwen-plus:
+        input-per-million-tokens: 0.8
+        output-per-million-tokens: 2.0
+```
+
+- `model.cost` 的 `data` 字段为 `modelCallId`、`modelName`、`currency`、`inputPerMillionTokens`、`outputPerMillionTokens`、`inputTokens`、`outputTokens`、`inputCost`、`outputCost`、`totalCost`；成本固定保留 12 位小数（HALF_UP）。代价只在用量被 `appendModelUsage` 接受并且租约有效时写入，`data` 不含 prompt、参数、结果或模型原始对象。
+- 只对 `inputTokens` 与 `outputTokens` 计价，**不**对 `cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens` 单独折扣或加价（因此缓存折扣可能未体现，是估算而非精确账单）。没有币种换算、价格生效时间、供应商账单核对、税费、折扣、成本预算、告警或费用 API；价格表修改需重启。`currency` 必须是 3 位大写字母（输入会 trim/转大写），模型名精确匹配 `model.usage.modelName`，价格不得为负，未配置 `output-per-million-tokens` 等不完整项启动失败。
+- 成本事件顺序在 `model.usage` 之后、token 配额/预算检查之前写入，因此即使该 usage 随后触发了 token 配额或单 run 预算失败，对应成本事件仍会被保留。`model.cost` 只是追加到事件日志，不改变预算、配额、审批、工具或权限行为。详见 [ADR 0036](architecture/0036-model-cost-estimation.md)。
 
 ### 会话历史（默认开启，有界）
 
@@ -718,8 +737,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**242 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.13–v0.32 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询、v0.20 审计过滤/游标、v0.21 导出、v0.22 队列过滤/游标、v0.23 OpenAPI 只读导入、v0.24 OpenAPI 写导入、v0.25 MCP 客户端、v0.26 批量审批、v0.27 MCP 按用户委派凭据、v0.28 审计聚合、v0.29 审批等待槽位释放、v0.30 配额窗口迁移、v0.31 连接器访问策略与 v0.32 OAuth client-credentials 的 HTTP token/revoke 只在 H2/SQLite 与 loopback 服务器测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 127 个测试不依赖 PostgreSQL，合计 **246 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**250 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.13–v0.34 未重跑 PostgreSQL 实库验收（v0.16 队列 SQL、v0.17 V5 `roles_json` 迁移、v0.18 审计查询、v0.20 审计过滤/游标、v0.21 导出、v0.22 队列过滤/游标、v0.23 OpenAPI 只读导入、v0.24 OpenAPI 写导入、v0.25 MCP 客户端、v0.26 批量审批、v0.27 MCP 按用户委派凭据、v0.28 审计聚合、v0.29 审批等待槽位释放、v0.30 配额窗口迁移、v0.31 连接器访问策略、v0.32 OAuth client-credentials 的 HTTP token/revoke 与 v0.34 模型成本估算只在 H2/SQLite 与 loopback 服务器测试中验证；本机 Docker 引擎不可用）。v0.12 的上次完整实库记录为 **119 tests / 0 failures / 0 errors / 0 skipped**，之后新增的 135 个测试不依赖 PostgreSQL，合计 **254 个测试**；有 Docker 环境时应运行 `./scripts/verify-postgres.ps1` 复验。
 
 ### 验收脚本与真实环境状态（v0.33）
 
@@ -743,12 +762,12 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。v0.18 已完成：`auditor` 角色的只读连接器工具调用审计（`GET /v1/audit/tool-calls`，按 token 作用域、仅事件元数据）。v0.19 已完成：浏览器 CORS 白名单（显式 origin、无通配符、不开放管理员密钥 header）。v0.20 已完成：审计查询按 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 收窄，并以 `(occurredAt, sequence, runId)` keyset 游标翻页（游标经 `X-AgentX-Audit-Next-Cursor` 响应头返回）。v0.21 已完成：审计元数据 CSV/JSON Lines 有界导出，沿用同一作用域/过滤/游标，`maxRows` 上限 5000，CSV 中和公式注入。v0.22 已完成：`approver` 待审批队列按 `toolName`/`externalUserId` 过滤，并以 `(createdAt, approvalId)` keyset 游标翻页（游标经 `X-AgentX-Approval-Next-Cursor` 返回）。v0.23 已完成：OpenAPI 3.0/3.1 JSON 只读 GET 操作的显式 operationId 受控导入（path/query 标量参数、显式 scope/header/凭据/超时）。v0.24 已完成：OpenAPI 3.0/3.1 JSON 写操作（POST/PUT/PATCH/DELETE）的独立 `openapi-write` 显式 operationId 受控导入（path/query 与 `application/json` 对象标量 body，沿用审批、run 角色快照、凭据委派与 `approvalId` 幂等边界）。v0.25 已完成：受控 Streamable HTTP MCP 客户端（显式服务器与 `allowed-tools`/`read-only-tools` 白名单，启动握手与分页 `tools/list`，JSON/SSE 响应，忽略 `readOnlyHint` 默认按写处理，沿用审批/角色/作用域边界）。v0.26 已完成：`POST /v1/approvals/batch-decide` 批量审批（1–50 条，逐项复用单条授权/四眼/条件状态迁移，结构错误整体 400，逐项失败返回安全 error，非原子且无自动/条件批准）。v0.27 已完成：MCP 按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`，发现用静态引导 header，`tools/call` 按受信任上下文解析并替换，缺失/异常不联系上游、不回退共享 token）。v0.28 已完成：`GET /v1/audit/tool-calls/summary` 时间窗有界的工具调用审计聚合（按事件类型与工具名计数，沿用 `auditor` 角色、token 作用域和过滤，不返回事件行或内容，窗口最长 31 天）。v0.29 已完成：审批等待释放 worker 并发执行槽位（`ToolApprovalWaitListener` + `WorkerSlots`，等待结束重新取得 permit，等待 run 继续续租且仍为 RUNNING，`max-active-runs` 限制执行中与等待中的 run 总数；未做跨重启持久化挂起）。v0.30 已完成：按服务端解析主体的固定窗口 run-start 限流和 token 配额（`agentx.limits.*`，超出返回 429，`agentx_quota_window` 跨实例原子累加，usage 事件后续检查并以固定错误失败当前 run）。v0.31 已完成：连接器访问策略（`agentx.connectors.access-policy` 按工具名、read/write、租户/工作区/Agent/用户/角色配置只收窄的 allow/deny；deny 优先；在工具列出和 invoke 前各检查一次，`ToolInvocationContext` 携带 run 角色快照；拒绝返回固定安全文案，不调用底层工具）。v0.32 已完成：OAuth 2.0 client-credentials 连接器凭据（`agentx.oauth.clients[]` 按 `allowed-tools` 获取/刷新 Bearer token，内存缓存、到期前刷新，管理员 `POST /v1/oauth/clients/{name}/revoke` 调用 revocation 端点并清空缓存；多个 `DelegatedCredentialProvider` 按序组合且异常不回退；仍不是用户授权码流程）。后续按价值与风险排序：
+v0.12 已完成：真实 PostgreSQL 16 验收、取消信号传播与工具/HTTP 中断、内置 HTTP 写连接器与幂等头、审批 `requested`/`decided` 事件与参数保留期脱敏。v0.13 已完成：按用户委派的连接器凭据 SPI、缺失/异常时安全失败且不回退共享 token、凭据不进入事件。v0.14 已完成：embed token 签名密钥轮换（key id、旧密钥只验证、旧无 key id token 兼容）。v0.15 已完成：宿主签发的 `approver` 角色与可选四眼审批（owner 不可自批、同作用域其他 approver 可查看并决定）。v0.16 已完成：`approver` 的跨 run 待审批队列（含参数视图、作用域过滤、排除自己的 run、limit 上限）。v0.17 已完成：run 角色快照（schema V5 `roles_json`）与 HTTP 连接器 `allowed-roles` 角色门。v0.18 已完成：`auditor` 角色的只读连接器工具调用审计（`GET /v1/audit/tool-calls`，按 token 作用域、仅事件元数据）。v0.19 已完成：浏览器 CORS 白名单（显式 origin、无通配符、不开放管理员密钥 header）。v0.20 已完成：审计查询按 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 收窄，并以 `(occurredAt, sequence, runId)` keyset 游标翻页（游标经 `X-AgentX-Audit-Next-Cursor` 响应头返回）。v0.21 已完成：审计元数据 CSV/JSON Lines 有界导出，沿用同一作用域/过滤/游标，`maxRows` 上限 5000，CSV 中和公式注入。v0.22 已完成：`approver` 待审批队列按 `toolName`/`externalUserId` 过滤，并以 `(createdAt, approvalId)` keyset 游标翻页（游标经 `X-AgentX-Approval-Next-Cursor` 返回）。v0.23 已完成：OpenAPI 3.0/3.1 JSON 只读 GET 操作的显式 operationId 受控导入（path/query 标量参数、显式 scope/header/凭据/超时）。v0.24 已完成：OpenAPI 3.0/3.1 JSON 写操作（POST/PUT/PATCH/DELETE）的独立 `openapi-write` 显式 operationId 受控导入（path/query 与 `application/json` 对象标量 body，沿用审批、run 角色快照、凭据委派与 `approvalId` 幂等边界）。v0.25 已完成：受控 Streamable HTTP MCP 客户端（显式服务器与 `allowed-tools`/`read-only-tools` 白名单，启动握手与分页 `tools/list`，JSON/SSE 响应，忽略 `readOnlyHint` 默认按写处理，沿用审批/角色/作用域边界）。v0.26 已完成：`POST /v1/approvals/batch-decide` 批量审批（1–50 条，逐项复用单条授权/四眼/条件状态迁移，结构错误整体 400，逐项失败返回安全 error，非原子且无自动/条件批准）。v0.27 已完成：MCP 按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`，发现用静态引导 header，`tools/call` 按受信任上下文解析并替换，缺失/异常不联系上游、不回退共享 token）。v0.28 已完成：`GET /v1/audit/tool-calls/summary` 时间窗有界的工具调用审计聚合（按事件类型与工具名计数，沿用 `auditor` 角色、token 作用域和过滤，不返回事件行或内容，窗口最长 31 天）。v0.29 已完成：审批等待释放 worker 并发执行槽位（`ToolApprovalWaitListener` + `WorkerSlots`，等待结束重新取得 permit，等待 run 继续续租且仍为 RUNNING，`max-active-runs` 限制执行中与等待中的 run 总数；未做跨重启持久化挂起）。v0.30 已完成：按服务端解析主体的固定窗口 run-start 限流和 token 配额（`agentx.limits.*`，超出返回 429，`agentx_quota_window` 跨实例原子累加，usage 事件后续检查并以固定错误失败当前 run）。v0.31 已完成：连接器访问策略（`agentx.connectors.access-policy` 按工具名、read/write、租户/工作区/Agent/用户/角色配置只收窄的 allow/deny；deny 优先；在工具列出和 invoke 前各检查一次，`ToolInvocationContext` 携带 run 角色快照；拒绝返回固定安全文案，不调用底层工具）。v0.32 已完成：OAuth 2.0 client-credentials 连接器凭据（`agentx.oauth.clients[]` 按 `allowed-tools` 获取/刷新 Bearer token，内存缓存、到期前刷新，管理员 `POST /v1/oauth/clients/{name}/revoke` 调用 revocation 端点并清空缓存；多个 `DelegatedCredentialProvider` 按序组合且异常不回退；仍不是用户授权码流程）。v0.34 已完成：模型成本估算（`agentx.cost.models.<model>` 的每百万输入/输出 token 单价与 `agentx.cost.currency`；每次已接受的 `model.usage` 后追加 12 位小数的 `model.cost` 事件；未配置价格不产生事件；无账单/换算/费用控制）。后续按价值与风险排序：
 
 1. **凭据治理补全**：每用户 OAuth 授权码/刷新/撤销、完整连接器级 RBAC/策略与 SIEM 投递（v0.32 已有连接器级 client-credentials 的授权/刷新/管理员撤销，但仍不是按用户授权码流程；v0.31 已有静态可配置的收窄策略）。委派 provider 已把“共享 token 不当作用户权限”变成可接线的 SPI，签名密钥轮换已有静态 key ring，独立审批人已有 `approver` 角色、四眼开关与跨 run 待审批队列，v0.17 已有 run 角色快照和 `allowed-roles` 工具门，v0.31 已有仅收窄的 `agentx.connectors.access-policy` 规则（工具/读写/主体/角色），v0.18 已有 `auditor` 的只读工具调用审计，v0.20 已补审计过滤与 keyset 游标分页，v0.21 已补 CSV/JSON Lines 有界导出，v0.22 已补审批队列过滤与 keyset 游标；但角色仍只来自管理员签发的 token，缺角色管理、策略模板与真正连接器级授权引擎，宿主仍需实现授权、令牌生命周期以及自动轮换/KMS/撤销，审批仍缺双人/多级审批和条件/批量批准。
 2. **连接器扩展与真实业务验收**：v0.23 已有 OpenAPI 只读 GET 的受控导入，v0.24 已有 OpenAPI 写操作的受控导入，v0.25 已有受控 MCP 客户端（启动时工具快照、明确只读/写分类），v0.27 已有 MCP 按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`），v0.32 已有 OAuth client-credentials 的连接器级授权/刷新/管理员撤销；仍待接真实业务系统做端到端验收、按用户 OAuth 授权码流程与动态工具刷新。若提供 `DASHSCOPE_API_KEY`，同时补 AgentScope 真实模型在线冒烟与工具评测。
 3. **写操作强治理增强**：v0.29 已实现进程内的审批等待释放 worker 执行槽位；待做可跨重启的持久化挂起/恢复、副作用分级、条件批准、多级审批与补偿对账工具；v0.26 已有 1–50 条逐项、非原子的批量决定基础接口；上游写幂等落实检查。
-4. **运行观测、配额与吞吐**：v0.28 已有时间窗有界、按事件类型与工具名计数的审计聚合；v0.30 已有按主体的固定窗口 run-start 限流与 token 配额；把用量接入价格表/成本估算、时间序列指标与告警；按租户/用户的差异化配额；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；备份/恢复与迁移回滚演练。
+4. **运行观测、配额与吞吐**：v0.28 已有时间窗有界、按事件类型与工具名计数的审计聚合；v0.30 已有按主体的固定窗口 run-start 限流与 token 配额；v0.34 已有基于管理员价格表的 `model.cost` 估算；把用量接入时间序列指标、告警与供应商账单对账；按租户/用户的差异化配额；PostgreSQL `LISTEN/NOTIFY` 或批量 delta 写入；备份/恢复与迁移回滚演练。
 5. **嵌入体验**：CORS 白名单已有（v0.19）；待做 iframe 或 Web Component、短时 token 的嵌入 SDK 体验以及第二个不同技术栈宿主的无头 API 验证。
 
 在这些完成前，不增加多 Agent、代码沙箱、语音、计费或连接器市场。

@@ -2,6 +2,8 @@ package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.pricing.ModelCost;
+import com.agentx.platform.core.pricing.ModelCostEstimator;
 import com.agentx.platform.core.quota.QuotaScope;
 import com.agentx.platform.core.quota.RunQuotaService;
 import com.agentx.platform.core.runtime.AgentRuntime;
@@ -54,6 +56,7 @@ public final class RunService {
     private final long maxTotalTokens;
     private final Duration cancelCheckInterval;
     private final RunQuotaService quotas;
+    private final ModelCostEstimator costEstimator;
 
     public RunService(
         SessionService sessions,
@@ -146,6 +149,22 @@ public final class RunService {
         Duration cancelCheckInterval,
         RunQuotaService quotas
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, historyPolicy, maxTotalTokens,
+            cancelCheckInterval, quotas, null);
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens,
+        Duration cancelCheckInterval,
+        RunQuotaService quotas,
+        ModelCostEstimator costEstimator
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
@@ -162,6 +181,7 @@ public final class RunService {
         this.maxTotalTokens = maxTotalTokens;
         this.cancelCheckInterval = cancelCheckInterval;
         this.quotas = quotas;
+        this.costEstimator = costEstimator;
     }
 
     public RunStartResult start(
@@ -281,6 +301,13 @@ public final class RunService {
                     } else if (output instanceof ModelUsage usage) {
                         appendWithLease(running, workerId, () -> runs.appendModelUsage(
                             running.runId(), workerId, usage, clock.instant()));
+                        if (costEstimator != null) {
+                            Optional<ModelCost> cost = costEstimator.estimate(usage);
+                            if (cost.isPresent()) {
+                                appendWithLease(running, workerId, () -> runs.appendModelCost(
+                                    running.runId(), workerId, cost.get(), clock.instant()));
+                            }
+                        }
                         if (quotas != null
                             && quotas.recordTokens(QuotaScope.of(running), usage.totalTokens())) {
                             throw new TokenQuotaExceededSignal();

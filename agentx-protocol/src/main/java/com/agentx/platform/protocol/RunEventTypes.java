@@ -12,6 +12,7 @@ public final class RunEventTypes {
     public static final String TOOL_CALL_COMPLETED = "tool.call.completed";
     public static final String TOOL_CALL_FAILED = "tool.call.failed";
     public static final String MODEL_USAGE = "model.usage";
+    public static final String MODEL_COST = "model.cost";
     public static final String APPROVAL_REQUESTED = "approval.requested";
     public static final String APPROVAL_DECIDED = "approval.decided";
 

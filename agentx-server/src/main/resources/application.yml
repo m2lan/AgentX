@@ -50,6 +50,8 @@ agentx:
     tokens:
       max: ${AGENTX_LIMITS_TOKENS_MAX:0}
       window-hours: ${AGENTX_LIMITS_TOKENS_WINDOW_HOURS:24}
+  cost:
+    currency: ${AGENTX_COST_CURRENCY:USD}
   stream:
     poll-interval-ms: ${AGENTX_STREAM_POLL_INTERVAL_MS:100}
   security:

@@ -2,6 +2,8 @@ package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.auth.Principal;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.pricing.ModelCostEstimator;
+import com.agentx.platform.core.pricing.ModelPrice;
 import com.agentx.platform.core.quota.InMemoryQuotaStore;
 import com.agentx.platform.core.quota.RunLimitPolicy;
 import com.agentx.platform.core.quota.RunQuotaService;
@@ -17,12 +19,14 @@ import com.agentx.platform.protocol.RunEventTypes;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -405,6 +409,58 @@ class RunServiceTest {
     }
 
     @Test
+    void pricedModelUsageEmitsAnEstimatedCostEventUsingTheConfiguredPriceTable() {
+        ModelPrice price = new ModelPrice(
+            "qwen-test", new BigDecimal("0.8"), new BigDecimal("2.0"));
+        ModelCostEstimator estimator = new ModelCostEstimator(
+            name -> "qwen-test".equals(name) ? Optional.of(price) : Optional.empty(), "USD");
+        ModelUsage usage = new ModelUsage(
+            "call_cost", "qwen-test", 1_000, 500, 0, 0, 0, 0, 1_500, 0.1);
+        RunService service = service(
+            request -> Flux.just(usage, new RuntimeOutput.TextDelta("done")), estimator);
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "cost");
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        List<RunEvent> events = service.events(ALICE, run.runId());
+        assertEquals(List.of(
+            RunEventTypes.RUN_QUEUED,
+            RunEventTypes.RUN_STARTED,
+            RunEventTypes.MODEL_USAGE,
+            RunEventTypes.MODEL_COST,
+            RunEventTypes.MESSAGE_DELTA,
+            RunEventTypes.RUN_COMPLETED
+        ), events.stream().map(RunEvent::type).toList());
+        RunEvent cost = events.get(3);
+        assertEquals("call_cost", cost.data().get("modelCallId"));
+        assertEquals("qwen-test", cost.data().get("modelName"));
+        assertEquals("USD", cost.data().get("currency"));
+        assertEquals(1_000L, ((Number) cost.data().get("inputTokens")).longValue());
+        assertEquals(500L, ((Number) cost.data().get("outputTokens")).longValue());
+        assertEquals(new BigDecimal("0.000800000000"), cost.data().get("inputCost"));
+        assertEquals(new BigDecimal("0.001000000000"), cost.data().get("outputCost"));
+        assertEquals(new BigDecimal("0.001800000000"), cost.data().get("totalCost"));
+        assertNull(cost.text());
+        assertNull(cost.error());
+    }
+
+    @Test
+    void unpricedModelUsageDoesNotEmitACostEvent() {
+        ModelCostEstimator estimator = new ModelCostEstimator(name -> Optional.empty(), "USD");
+        RunService service = service(
+            request -> Flux.just(
+                new ModelUsage("call_unpriced", "other-model", 10, 5, 0, 0, 0, 0, 15, 0.1),
+                new RuntimeOutput.TextDelta("done")),
+            estimator);
+
+        AgentRun run = startAndRun(service, ALICE, session.sessionId(), "no price");
+
+        assertEquals(RunStatus.SUCCEEDED, run.status());
+        assertEquals(0, service.events(ALICE, run.runId()).stream()
+            .filter(event -> RunEventTypes.MODEL_COST.equals(event.type())).count());
+    }
+
+    @Test
     void expiredLeaseBlocksWritesAndReaperFailsRunWithoutRetrying() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("never")));
         AgentRun queued = service.start(ALICE, session.sessionId(), "hello", null).run();
@@ -488,6 +544,21 @@ class RunServiceTest {
             0,
             Duration.ofMillis(250),
             quotas
+        );
+    }
+
+    private RunService service(AgentRuntime runtime, ModelCostEstimator estimator) {
+        return new RunService(
+            sessionService,
+            runStore,
+            runtime,
+            clock,
+            Duration.ofSeconds(5),
+            ConversationHistoryPolicy.defaults(),
+            0,
+            Duration.ofMillis(250),
+            null,
+            estimator
         );
     }
 

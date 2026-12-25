@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditCursor;
 import com.agentx.platform.core.audit.ToolCallAuditFilter;
@@ -21,6 +22,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -323,6 +325,31 @@ class JdbcPersistenceTest {
         assertEquals(15L, ((Number) data.get("totalTokens")).longValue());
         assertEquals(0.25, data.get("timeSeconds"));
         assertNull(events.get(2).text());
+
+        ModelCost cost = new ModelCost(
+            "call_model_jdbc", "qwen-test", "USD",
+            new BigDecimal("0.8"), new BigDecimal("2.0"),
+            10, 5,
+            new BigDecimal("0.000008000000"),
+            new BigDecimal("0.000010000000"),
+            new BigDecimal("0.000018000000")
+        );
+        runs.appendModelCost(run.runId(), WORKER, cost, NOW.plusSeconds(3));
+        assertThrows(PlatformException.class, () ->
+            runs.appendModelCost(run.runId(), "other-worker", cost, NOW.plusSeconds(4)));
+
+        var withCost = runs.events(run.runId());
+        assertEquals(4, withCost.size());
+        assertEquals(RunEventTypes.MODEL_COST, withCost.get(3).type());
+        var costData = withCost.get(3).data();
+        assertEquals("call_model_jdbc", costData.get("modelCallId"));
+        assertEquals("USD", costData.get("currency"));
+        assertEquals(10L, ((Number) costData.get("inputTokens")).longValue());
+        assertEquals(5L, ((Number) costData.get("outputTokens")).longValue());
+        assertEquals(0, new BigDecimal(costData.get("totalCost").toString())
+            .compareTo(new BigDecimal("0.000018")));
+        assertNull(withCost.get(3).text());
+        assertNull(withCost.get(3).error());
     }
 
     @Test

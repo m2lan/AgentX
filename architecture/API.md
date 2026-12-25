@@ -122,6 +122,8 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 `model.usage` 是每次模型调用结束后的平台用量事件，`data` 字段全部是数值计量或非敏感的调用标识：`modelCallId`、`modelName`、`inputTokens`、`outputTokens`、`cachedTokens`、`cacheCreationTokens`、`reasoningTokens`、`toolUsePromptTokens`、`totalTokens`、`timeSeconds`。数值由模型供应商报告，缓存/推理等可能是子集；`timeSeconds` 是 provider 自报耗时，不是平台延迟指标。prompt、回复文本、工具参数与原始响应不进入该事件。
 
+`model.cost`（v0.34）只在 `model.usage` 已被接受且 `agentx.cost.models` 中存在该 `modelName` 的单价时追加。`data` 为 `modelCallId`、`modelName`、`currency`、`inputPerMillionTokens`、`outputPerMillionTokens`、`inputTokens`、`outputTokens`、`inputCost`、`outputCost`、`totalCost`；成本以 `pricePerMillion * tokens / 1_000_000`、`HALF_UP` 计算并固定 12 位小数。只对 input/output token 计价；缓存/推理/tool-use-prompt token 没有单独折扣，没有币种换算、税费、账单或价格生效时间。未配置价格的模型不产生该事件；事件不含 prompt、回复、工具参数/结果或模型原始对象。它是估算，不是 provider 账单。
+
 审批相关公共事件（v0.12）：
 
 - `approval.requested`：写工具 PENDING 审批创建成功时产生。`data` 只有 `{"approvalId":"apr_...","toolCallId":"call_...","toolName":"create_refund","status":"pending"}`。

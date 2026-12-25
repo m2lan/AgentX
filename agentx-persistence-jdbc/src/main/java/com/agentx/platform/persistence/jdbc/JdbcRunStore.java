@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunCreation;
@@ -253,6 +254,29 @@ public final class JdbcRunStore implements RunStore {
                 throw transitionLost(runId, "Model usage requires the live lease of the running worker");
             }
             appendEvent(runId, RunEventTypes.MODEL_USAGE, occurredAt, null, null, usage.toEventData());
+        });
+    }
+
+    @Override
+    public void appendModelCost(
+        String runId,
+        String workerId,
+        ModelCost cost,
+        Instant occurredAt
+    ) {
+        transactions.executeWithoutResult(status -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_run SET version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                    """,
+                runId, RunStatus.RUNNING.name(), workerId, JdbcValues.timestamp(occurredAt)
+            );
+            if (updated != 1) {
+                throw transitionLost(runId, "Model cost requires the live lease of the running worker");
+            }
+            appendEvent(runId, RunEventTypes.MODEL_COST, occurredAt, null, null,
+                cost.toEventData());
         });
     }
 

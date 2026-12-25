@@ -3,6 +3,7 @@ package com.agentx.platform.server.config;
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
+import com.agentx.platform.core.pricing.ModelCostEstimator;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
@@ -39,7 +40,11 @@ import java.time.Clock;
 import java.time.Duration;
 
 @Configuration
-@EnableConfigurationProperties({SecurityProperties.class, ConnectorAccessPolicyProperties.class})
+@EnableConfigurationProperties({
+    SecurityProperties.class,
+    ConnectorAccessPolicyProperties.class,
+    ModelCostProperties.class
+})
 public class PlatformConfiguration {
 
     @Bean
@@ -105,6 +110,11 @@ public class PlatformConfiguration {
     @Bean
     ConnectorAccessPolicy connectorAccessPolicy(ConnectorAccessPolicyProperties properties) {
         return properties.toPolicy();
+    }
+
+    @Bean
+    ModelCostEstimator modelCostEstimator(ModelCostProperties properties) {
+        return properties.toEstimator();
     }
 
     @Bean
@@ -191,7 +201,8 @@ public class PlatformConfiguration {
         @Value("${agentx.run.max-total-tokens:0}") long maxTotalTokens,
         @Value("${agentx.run.timeout-ms:300000}") long timeoutMs,
         @Value("${agentx.run.cancel-check-interval-ms:250}") long cancelCheckIntervalMs,
-        RunQuotaService quotaService
+        RunQuotaService quotaService,
+        ModelCostEstimator costEstimator
     ) {
         return new RunService(
             sessions,
@@ -202,7 +213,8 @@ public class PlatformConfiguration {
             new ConversationHistoryPolicy(maxHistoryRuns, maxHistoryChars),
             maxTotalTokens,
             Duration.ofMillis(cancelCheckIntervalMs),
-            quotaService
+            quotaService,
+            costEstimator
         );
     }
 }

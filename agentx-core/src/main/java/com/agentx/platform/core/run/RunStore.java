@@ -1,6 +1,7 @@
 package com.agentx.platform.core.run;
 
 import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.runtime.ModelUsage;
 
 import java.time.Instant;
@@ -71,6 +72,18 @@ public interface RunStore {
         String runId,
         String workerId,
         ModelUsage usage,
+        Instant occurredAt
+    );
+
+    /**
+     * Appends the platform-estimated cost derived from one accepted usage
+     * report under the worker's live lease. It contains accounting metadata
+     * and configured unit prices only, never prompts or model content.
+     */
+    void appendModelCost(
+        String runId,
+        String workerId,
+        ModelCost cost,
         Instant occurredAt
     );
 
