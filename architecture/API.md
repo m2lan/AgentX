@@ -408,6 +408,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
 
+### GET /v1/admin/oauth/user-connections/summary（v0.111）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{enabled,totalConnections,providers:[{provider,connections}]}`，按 provider 排序；`enabled` 来自 `agentx.oauth.authorization-code.enabled`，关闭时计数为 0/数组为空。只返回聚合计数，不含 principal/externalUserId、token/ciphertext 或连接明细；不触发 OAuth 请求或修改连接；无/错 admin key 401；无新表/迁移/事件。
+
 ### GET /v1/admin/limits（v0.91）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回启动时管理员配置的只读快照：`base.runStarts{max,windowSeconds}`、`base.tokens{max,windowHours}`、`base.cost{max,windowHours}`、`currency` 与配置顺序的 `overrides[{tenantId,workspaceId,agentId,externalUserId,maxRunStarts,maxTokens,maxCost}]`（可空 scope 维度/限额表示未约束或继承基础值）。只读取配置，不返回当前窗口用量、调用者身份、token 或计数，不修改/重置配额；无/错 admin key 401。

@@ -170,6 +170,8 @@
 
 - SIEM 调度配置只读查询（v0.110）：admin-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Environment 读 enabled/schedule.enabled/interval-ms(60000)/max-rows(1000)/request-timeout-ms(5000) 与 URL/tenant/workspace/agent 是否配置，经 ObjectProvider<AuditSiemScheduler> 返回 schedulerPresent，形成 `AuditSiemScheduleView{enabled,scheduleEnabled,intervalMs,maxRows,requestTimeoutMs,webhookUrlConfigured,tenantConfigured,workspaceConfigured,agentConfigured,schedulerPresent}`；不返回 webhook URL/token 或 scope ID，不触发投递/修改调度；无表/迁移/事件，无/错 key 401。测试覆盖显式/缺省/401；文档/计数/PG 同步。
 
+- OAuth 用户连接聚合摘要（v0.111）：`OAuthUserConnectionStore.countByProvider()`（JDBC GROUP BY provider ORDER BY provider）只返回 `OAuthProviderConnectionCount{provider,connections}`；admin-only `GET /v1/admin/oauth/user-connections/summary`（不开放 CORS）读 authorization-code.enabled 与可选 store，返回 `OAuthUserConnectionSummaryView{enabled,totalConnections,providers:[{provider,connections}]}`，disabled 时 total0/空；不含 principal/externalUserId/token/ciphertext/连接明细，不触发 OAuth/修改连接；无表/迁移/事件，无/错 key 401。测试覆盖 JDBC 聚合与 controller 映射/禁用/401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell

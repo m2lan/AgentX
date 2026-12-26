@@ -42,4 +42,6 @@ public interface OAuthUserConnectionStore {
         String agentId,
         String externalUserId
     );
+
+    List<OAuthProviderConnectionCount> countByProvider();
 }

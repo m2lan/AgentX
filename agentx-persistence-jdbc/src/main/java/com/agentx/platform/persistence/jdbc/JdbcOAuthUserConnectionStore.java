@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.oauth.OAuthAuthorizationState;
+import com.agentx.platform.core.oauth.OAuthProviderConnectionCount;
 import com.agentx.platform.core.oauth.OAuthUserConnection;
 import com.agentx.platform.core.oauth.OAuthUserConnectionStore;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -214,6 +215,22 @@ public final class JdbcOAuthUserConnectionStore implements OAuthUserConnectionSt
             workspaceId,
             agentId,
             externalUserId
+        );
+    }
+
+    @Override
+    public List<OAuthProviderConnectionCount> countByProvider() {
+        return jdbc.query(
+            """
+                SELECT provider, COUNT(*) AS connection_count
+                FROM agentx_oauth_user_connection
+                GROUP BY provider
+                ORDER BY provider
+                """,
+            (resultSet, rowNumber) -> new OAuthProviderConnectionCount(
+                resultSet.getString("provider"),
+                resultSet.getLong("connection_count")
+            )
         );
     }
 
