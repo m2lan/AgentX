@@ -400,6 +400,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
 
+### GET /v1/admin/limits（v0.91）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回启动时管理员配置的只读快照：`base.runStarts{max,windowSeconds}`、`base.tokens{max,windowHours}`、`base.cost{max,windowHours}`、`currency` 与配置顺序的 `overrides[{tenantId,workspaceId,agentId,externalUserId,maxRunStarts,maxTokens,maxCost}]`（可空 scope 维度/限额表示未约束或继承基础值）。只读取配置，不返回当前窗口用量、调用者身份、token 或计数，不修改/重置配额；无/错 admin key 401。
+
 ### GET /v1/admin/connectors/mcp/status（v0.90）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回内存快照 `{servers,readOnlyTools,writeTools,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError}`：counts 描述当前发布快照，`lastError` 为最近一次失败尝试的异常类名（成功刷新后清空，非空仅提示类型不含上游正文）；只读，不触发刷新、不调用工具、不返回 server/tool 名或配置。未配置 MCP connector 返回 `404 MCP connector is not enabled`；无/错 admin key 401。

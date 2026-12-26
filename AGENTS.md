@@ -130,6 +130,8 @@
 
 - MCP 刷新状态只读查询（v0.90）：`McpConnector.refreshStatus()` 返回 volatile McpRefreshStatus（counts=当前 published snapshot，lastAttemptAt/lastSuccessAt/lastFailureAt，lastError=最近失败异常类名）。构造成功发现初始化；refreshTools 成功清空 lastError，失败保旧 counts/lastSuccess、更新 lastFailureAt/类名再重抛。admin-only `GET /v1/admin/connectors/mcp/status`（不开放 CORS）无 key 401、无 connector 404，返回 `McpRefreshStatusView` 仅计数/时间/类名，不返回配置/server/tool 名；只读、不触发 refresh/tool。无表/迁移/事件/持久状态；不得放宽既有 refresh/scope/审批规则。
 
+- 配额配置只读查询（v0.91）：admin-key-only `GET /v1/admin/limits`（不开放 CORS）读取启动绑定的 `RunLimitPolicy`、`QuotaLimitOverridesProperties.toOverrides()` 与 `ModelCostEstimator.currency()`，返回 `AdminLimitsView`：base 的 runStarts{max,windowSeconds}/tokens{max,windowHours}/cost{max,windowHours}、currency、配置顺序 overrides（scope +  nullable maxRunStarts/maxTokens/maxCost）。只读配置，不查询/返回当前用量、身份/token/审计；不修改/重置配额，不新增表/迁移/事件/持久状态；无/错 admin key 401、无 CORS。测试覆盖 401 及视图/空继承字段；更新文档/计数/PG。
+
 ## 验证
 
 ```powershell
