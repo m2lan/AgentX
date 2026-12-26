@@ -474,6 +474,10 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
 
+### GET /v1/admin/metrics/alerts/runtime（v0.100）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回告警 webhook 调度器最近内存 tick 状态：`{webhookEnabled,scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastDelivered,lastAlerts}`；`lastError` 仅为最近失败异常类名，成功清空，`lastDelivered/lastAlerts` 为最近成功 tick 的投递结果。调度器不存在时 `schedulerPresent=false`、时间/错误为 null、计数为 0。只读，不触发投递/webhook，不返回 webhook URL/token 或告警 payload，不是持久历史/队列；无/错 admin key 401；无新表/迁移/事件。
+
 ### GET /v1/admin/metrics/alerts（v0.66）
 
 仅 `X-AgentX-Admin-Key`；每次从新的 `RuntimeMetricsSnapshot` 评估可选阈值，不保存历史、不发送通知：

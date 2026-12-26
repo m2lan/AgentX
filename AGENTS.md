@@ -148,6 +148,8 @@
 
 - 双浏览器验收包装脚本（v0.99）：`scripts/verify-browser-embed-acceptance-matrix.ps1` 自动解析 Edge/Chrome（可 `-EdgePath`/`-ChromePath`，缺失失败），转发 `-ServerJar/-Message/-ExpectedReply/-TimeoutSeconds`，顺序调用既有 `verify-browser-embed-acceptance.ps1` 并传 `-BrowserPath`；每浏览器写 `target/browser-acceptance-matrix-{edge,chrome}.log`，仅当日志含 `BROWSER SDK ACCEPTANCE PASSED` 才继续，最终输出 `BROWSER MATRIX ACCEPTANCE PASSED: edge, chrome`；底层临时 SQLite/静态 origin/profile 清理不改，不增测试数；仍是 Edge+Chrome Chromium smoke，不是完整跨浏览器矩阵/严格 sandbox/CSP。
 
+- 告警 webhook 调度运行态只读查询（v0.100）：`AlertWebhookScheduler.runtimeStatus()` 返回内存态 `AlertWebhookRuntimeStatus{lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastDelivered,lastAlerts}`；保留 2 参兼容构造器，3 参可注入 Clock；tick 开始记 attempt，`delivery.deliver()` 成功记 success/delivered/alerts 清 lastError，异常记 failure/类名并保留安全日志；成功含无 firing 告警的 `{delivered:false,alerts:0}`。admin-only `GET /v1/admin/metrics/alerts/runtime`（不开放 CORS）返回 `AlertWebhookRuntimeStatusView{webhookEnabled,scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastDelivered,lastAlerts}`；scheduler 不存在时 present=false/空0。只读，不触发 deliver/webhook、不返回 URL/token/告警 payload，不是持久历史/队列；无表/迁移/事件；不改投递/阈值语义。测试覆盖 runtime 状态与鉴权/无 scheduler，更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

@@ -112,12 +112,22 @@ class AlertWebhookDeliveryServiceTest {
             AlertWebhookDeliveryService delivery = new AlertWebhookDeliveryService(
                 evaluator, settings, JSON, Clock.fixed(NOW, ZoneOffset.UTC));
             AlertWebhookScheduler scheduler =
-                new AlertWebhookScheduler(delivery, Duration.ofSeconds(1));
+                new AlertWebhookScheduler(
+                    delivery, Duration.ofSeconds(1), Clock.fixed(NOW, ZoneOffset.UTC));
 
             scheduler.tick();
+            AlertWebhookRuntimeStatus failed = scheduler.runtimeStatus();
+            assertEquals(NOW, failed.lastAttemptAt());
+            assertTrue(failed.lastFailureAt() != null);
+            assertEquals("PlatformException", failed.lastError());
             assertEquals(1, requests.size());
             status.set(204);
             scheduler.tick();
+            AlertWebhookRuntimeStatus succeeded = scheduler.runtimeStatus();
+            assertTrue(succeeded.lastError() == null);
+            assertTrue(succeeded.lastSuccessAt() != null);
+            assertTrue(succeeded.lastDelivered());
+            assertEquals(1, succeeded.lastAlerts());
             assertEquals(2, requests.size());
             scheduler.close();
         } finally {
