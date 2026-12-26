@@ -206,6 +206,8 @@
 
 - `<agentx-chat>` 错误气泡 role=alert（v0.128）：`_append(role,text)` 在 role==='error' 时 setAttribute('role','alert')，保留 textContent/状态文案/agentx-error 事件与取消语义；429 安全错误测试新增 role 断言。Node 仍 23（SDK10/chat7/iframe-config4/iframe-host2）；无服务端/API/DB 改动；Maven 326/322/4 skipped、PG 326/326 不变。
 
+- admin 观测验收脚本（v0.129）：新增 `scripts/verify-admin-observability.ps1 -ServerJar <jar>`：从 jar manifest 读 Implementation-Version，随机 loopback 端口/临时 SQLite/随机 admin key+signing secret 启动真实 jar，检查 /v1/admin/health databaseReachable、/v1/admin/info version/uptime/timestamps、/v1/admin/metrics/prometheus app_info/uptime/start timestamp、无 key 401；输出安全摘要不打印密钥，finally 杀服务/清 DB。脚本不计 JUnit；用 0.128 jar 实跑通过；无 Java/测试变更；Maven 326/322/4 skipped、PG 326/326、Node 23 沿用。
+
 ## 验证
 
 ```powershell
