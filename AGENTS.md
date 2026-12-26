@@ -146,6 +146,8 @@
 
 - Edge/Chrome 双浏览器 smoke（v0.98）：用同一当前服务 jar 分别运行 `verify-browser-embed-acceptance.ps1`（Chrome 传 `-BrowserPath`），两者均须 `BROWSER SDK ACCEPTANCE PASSED` 且输出 `lastSequence=7`/`sessionsListed=true`/`runsListed=true`/`a11ySemantics=true`/`theme=#111827`；记录两组 run ID/日志。仍是 Edge+Chrome 的 Chromium smoke，不是完整跨浏览器矩阵/严格 sandbox/CSP/完整可访问性；不得改服务端/SDK/表/迁移，临时 SQLite/静态 origin/profile 仍由脚本清理。Maven/Node 计数不变。
 
+- 双浏览器验收包装脚本（v0.99）：`scripts/verify-browser-embed-acceptance-matrix.ps1` 自动解析 Edge/Chrome（可 `-EdgePath`/`-ChromePath`，缺失失败），转发 `-ServerJar/-Message/-ExpectedReply/-TimeoutSeconds`，顺序调用既有 `verify-browser-embed-acceptance.ps1` 并传 `-BrowserPath`；每浏览器写 `target/browser-acceptance-matrix-{edge,chrome}.log`，仅当日志含 `BROWSER SDK ACCEPTANCE PASSED` 才继续，最终输出 `BROWSER MATRIX ACCEPTANCE PASSED: edge, chrome`；底层临时 SQLite/静态 origin/profile 清理不改，不增测试数；仍是 Edge+Chrome Chromium smoke，不是完整跨浏览器矩阵/严格 sandbox/CSP。
+
 ## 验证
 
 ```powershell

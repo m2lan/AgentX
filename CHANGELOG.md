@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.98 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.99 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -97,3 +97,4 @@
 - **v0.96**：admin-key `GET /v1/admin/admin-keys` 只读返回 admin key 验证环接受总数与旧验证 key 数（仅计数）。
 - **v0.97**：admin-key `GET /v1/admin/audit/siem/runtime` 只读查询 SIEM 调度器最近 tick 的时间/错误类型/行数/租约跳过状态。
 - **v0.98**：同一当前服务构建分别用真实无头 Edge 与 Chrome 跑通浏览器 SDK/聊天组件/iframe smoke，记录两组 run ID。
+- **v0.99**：新增双浏览器验收包装脚本，自动依次跑 Edge/Chrome、分文件记录日志并校验两次通过。
