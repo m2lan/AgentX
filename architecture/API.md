@@ -400,6 +400,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
 
+### GET /v1/admin/connectors/mcp/status（v0.90）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回内存快照 `{servers,readOnlyTools,writeTools,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError}`：counts 描述当前发布快照，`lastError` 为最近一次失败尝试的异常类名（成功刷新后清空，非空仅提示类型不含上游正文）；只读，不触发刷新、不调用工具、不返回 server/tool 名或配置。未配置 MCP connector 返回 `404 MCP connector is not enabled`；无/错 admin key 401。
+
 ### POST /v1/admin/connectors/mcp/refresh（v0.87）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。重新连接当前已配置的 MCP servers，并重新执行 `initialize`/`tools/list`；仍只接受管理员 `allowed-tools` 且以 `read-only-tools` 分类，任何 server 缺失允许工具或刷新失败时返回固定 `500 MCP tool refresh failed` 且保留上一份快照。全部成功后原子替换工具快照，返回 `{"refreshed":true,"servers":N,"readOnlyTools":N,"writeTools":N}`（只计数，不含 server/tool 名或上游错误）；没有配置 MCP connector 时返回 `404 MCP connector is not enabled`。仅手动刷新，不改配置/allowlist/scope/角色或审批，不调用工具，不处理 `tools/list_changed` 推送，不新增持久状态。

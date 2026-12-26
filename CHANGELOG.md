@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.89 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.90 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -88,3 +88,4 @@
 - **v0.87**：admin-key `POST /v1/admin/connectors/mcp/refresh` 手动重新发现 MCP 工具目录并原子替换快照，失败保留旧快照。
 - **v0.88**：可选 MCP 工具目录定时刷新调度（daemon 固定延迟），失败保留旧快照并下一 tick 重试。
 - **v0.89**：嵌入 SDK `exportAuditToolCalls` 以文本返回 CSV/JSONL 导出与 next cursor。
+- **v0.90**：admin-key `GET /v1/admin/connectors/mcp/status` 只读查询 MCP 刷新状态/计数/最后失败类型。

@@ -20,6 +20,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -141,6 +143,11 @@ class McpConnectorTest {
                 Set.of("lookup_customer"), Set.of("sales"));
             McpConnector connector = new McpConnector(List.of(config));
             ReadOnlyToolProvider provider = connector.readOnlyToolProvider();
+            McpRefreshStatus initial = connector.refreshStatus();
+            assertEquals(1, initial.servers());
+            assertEquals(1, initial.readOnlyTools());
+            assertNotNull(initial.lastSuccessAt());
+            assertNull(initial.lastError());
             assertEquals("First", provider.toolsFor(requestWith(Set.of("sales")))
                 .get(0).descriptor().description());
 
@@ -150,12 +157,21 @@ class McpConnectorTest {
             assertEquals(1, refreshed.servers());
             assertEquals(1, refreshed.readOnlyTools());
             assertEquals(0, refreshed.writeTools());
+            McpRefreshStatus afterSuccess = connector.refreshStatus();
+            assertEquals(1, afterSuccess.readOnlyTools());
+            assertNull(afterSuccess.lastError());
+            assertNotNull(afterSuccess.lastSuccessAt());
             assertEquals("Second", provider.toolsFor(requestWith(Set.of("sales")))
                 .get(0).descriptor().description());
 
             server.installSimpleMcp("2025-06-18", "sess-3",
                 List.of(tool("other_tool", "Other", schema, Map.of())), null);
             assertThrows(IllegalArgumentException.class, connector::refreshTools);
+            McpRefreshStatus afterFailure = connector.refreshStatus();
+            assertEquals(1, afterFailure.readOnlyTools());
+            assertNotNull(afterFailure.lastAttemptAt());
+            assertNotNull(afterFailure.lastFailureAt());
+            assertEquals("IllegalArgumentException", afterFailure.lastError());
             assertEquals("Second", provider.toolsFor(requestWith(Set.of("sales")))
                 .get(0).descriptor().description());
         }

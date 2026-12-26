@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.time.Instant;
 
 /**
  * Connects to explicitly configured MCP servers, discovers their tool
@@ -40,6 +41,7 @@ public final class McpConnector {
     private final List<McpServerConfig> configs;
     private final DelegatedCredentialProvider credentialProvider;
     private volatile List<BoundServer> servers;
+    private volatile McpRefreshStatus refreshStatus;
 
     public McpConnector(List<McpServerConfig> configs) {
         this(configs, Set.of(), null);
@@ -97,6 +99,9 @@ public final class McpConnector {
         this.configs = List.copyOf(configs);
         this.credentialProvider = credentialProvider;
         this.servers = List.copyOf(discoverTools());
+        Instant initializedAt = Instant.now();
+        this.refreshStatus = statusFor(
+            this.servers, initializedAt, initializedAt, null, null);
     }
 
     /**
@@ -105,15 +110,48 @@ public final class McpConnector {
      * active; in-flight invocations keep their old client/tool references.
      */
     public synchronized McpRefreshResult refreshTools() {
-        List<BoundServer> refreshed = discoverTools();
-        this.servers = List.copyOf(refreshed);
+        Instant attemptedAt = Instant.now();
+        McpRefreshStatus previous = refreshStatus;
+        try {
+            List<BoundServer> refreshed = discoverTools();
+            this.servers = List.copyOf(refreshed);
+            this.refreshStatus = statusFor(
+                refreshed, attemptedAt, attemptedAt, previous.lastFailureAt(), null);
+            int readOnly = 0;
+            int write = 0;
+            for (BoundServer server : refreshed) {
+                readOnly += server.readOnlyTools().size();
+                write += server.writeTools().size();
+            }
+            return new McpRefreshResult(refreshed.size(), readOnly, write);
+        } catch (RuntimeException failure) {
+            this.refreshStatus = statusFor(
+                servers, attemptedAt, previous.lastSuccessAt(), attemptedAt,
+                failure.getClass().getSimpleName());
+            throw failure;
+        }
+    }
+
+    public McpRefreshStatus refreshStatus() {
+        return refreshStatus;
+    }
+
+    private static McpRefreshStatus statusFor(
+        List<BoundServer> snapshot,
+        Instant lastAttemptAt,
+        Instant lastSuccessAt,
+        Instant lastFailureAt,
+        String lastError
+    ) {
         int readOnly = 0;
         int write = 0;
-        for (BoundServer server : refreshed) {
+        for (BoundServer server : snapshot) {
             readOnly += server.readOnlyTools().size();
             write += server.writeTools().size();
         }
-        return new McpRefreshResult(refreshed.size(), readOnly, write);
+        return new McpRefreshStatus(
+            snapshot.size(), readOnly, write,
+            lastAttemptAt, lastSuccessAt, lastFailureAt, lastError);
     }
 
     private List<BoundServer> discoverTools() {

@@ -128,6 +128,8 @@
 
 - 嵌入 SDK 审计导出辅助（v0.89）：`exportAuditToolCalls({format?,maxRows?,runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只调 `GET /v1/audit/tool-calls/export`，仅发 caller token/非 undefined-null query；成功必须按文本读取返回 `{text,contentType,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`，不得强制 JSON 解析 CSV/JSONL；非 2xx 的 JSON 安全 code/message 可用于 `AgentXEmbedError`，非 JSON body 不回显。服务端仍要求 auditor/scope 并执行 CSV 公式中和/转义/maxRows/cursor；不新增/修改服务端路由/表/迁移/事件，不自动翻页/缓存 token。`.d.ts` 同步；Node 18（SDK11/chat5/iframe2），Maven/PG 309 不变。
 
+- MCP 刷新状态只读查询（v0.90）：`McpConnector.refreshStatus()` 返回 volatile McpRefreshStatus（counts=当前 published snapshot，lastAttemptAt/lastSuccessAt/lastFailureAt，lastError=最近失败异常类名）。构造成功发现初始化；refreshTools 成功清空 lastError，失败保旧 counts/lastSuccess、更新 lastFailureAt/类名再重抛。admin-only `GET /v1/admin/connectors/mcp/status`（不开放 CORS）无 key 401、无 connector 404，返回 `McpRefreshStatusView` 仅计数/时间/类名，不返回配置/server/tool 名；只读、不触发 refresh/tool。无表/迁移/事件/持久状态；不得放宽既有 refresh/scope/审批规则。
+
 ## 验证
 
 ```powershell

@@ -27,5 +27,10 @@ class McpConnectorAdminControllerTest {
         assertEquals(PlatformException.Code.NOT_FOUND,
             assertThrows(PlatformException.class,
                 () -> controller.refresh(ADMIN_KEY)).code());
+        assertEquals(PlatformException.Code.UNAUTHENTICATED,
+            assertThrows(PlatformException.class, () -> controller.status(null)).code());
+        assertEquals(PlatformException.Code.NOT_FOUND,
+            assertThrows(PlatformException.class,
+                () -> controller.status(ADMIN_KEY)).code());
     }
 }
