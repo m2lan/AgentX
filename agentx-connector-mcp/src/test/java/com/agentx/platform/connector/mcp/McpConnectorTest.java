@@ -161,6 +161,31 @@ class McpConnectorTest {
         }
     }
 
+    @Test
+    void schedulerTickRefreshesCatalogAndIntervalIsBounded() throws Exception {
+        try (McpTestServer server = new McpTestServer()) {
+            Map<String, Object> schema = Map.of("type", "object");
+            server.installSimpleMcp("2025-06-18", "sess-1",
+                List.of(tool("lookup_customer", "First", schema, Map.of())), null);
+            McpConnector connector = new McpConnector(List.of(config(
+                "crm", server.url(), Set.of("lookup_customer"),
+                Set.of("lookup_customer"), Set.of("sales"))));
+            ReadOnlyToolProvider provider = connector.readOnlyToolProvider();
+            McpRefreshScheduler scheduler = new McpRefreshScheduler(connector, 60_000);
+
+            server.installSimpleMcp("2025-06-18", "sess-2",
+                List.of(tool("lookup_customer", "Scheduled", schema, Map.of())), null);
+            scheduler.tick();
+            assertEquals("Scheduled", provider.toolsFor(requestWith(Set.of("sales")))
+                .get(0).descriptor().description());
+
+            assertThrows(IllegalArgumentException.class,
+                () -> new McpRefreshScheduler(connector, 999));
+            scheduler.close();
+            scheduler.close();
+        }
+    }
+
     private static List<String> names(ReadOnlyToolProvider provider, RuntimeRequest request) {
         return provider.toolsFor(request).stream()
             .map(tool -> tool.descriptor().name())

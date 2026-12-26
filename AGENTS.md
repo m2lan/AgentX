@@ -124,6 +124,8 @@
 
 - MCP 工具目录显式刷新（v0.87）：`McpConnector.refreshTools()` 必须在 synchronized 下重新连接全部配置 servers、initialize/listTools、只绑 allowed-tools 并沿用 read-only-tools 分类，全部成功后才原子替换 volatile snapshot；失败不得替换旧快照，返回 `McpRefreshResult` 只计数。`servers` 读取的 providers 使用局部 snapshot。admin-only `POST /v1/admin/connectors/mcp/refresh`（不开放 CORS）无 key 401、无 connector 404、成功含 counts 的 `McpRefreshView{refreshed:true}`、失败固定 500 `MCP tool refresh failed`（只记录异常类名）；不改配置/allowlist/scope/role/审批、不调工具、不做 tools/list_changed 推送或自动调度，无迁移/事件。测试须覆盖成功替换、失败保留旧工具与 admin/404，更新文档/计数/PG。
 
+- MCP 工具目录定时刷新（v0.88）：`McpConnectorProperties.refresh` (`enabled=false, intervalMs=60000`) 仅在 MCP enabled 且 refresh.enabled 时注册 `McpRefreshScheduler` Bean（initMethod start/destroyMethod close）；interval 1000..86400000 非法启动失败。单 daemon 固定延迟调用同一 `refreshTools()`；成功只记录计数，失败只记异常类名并下一 tick 重试保留旧快照；close shutdownNow、start 幂等。无持久队列/去重/历史/推送处理，配置修改仍需重启；无新 HTTP 路由/表/迁移/事件；不修改 allowlist/read-only/scope/role/审批、不调用工具。测试应覆盖 tick 刷新与间隔校验，更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

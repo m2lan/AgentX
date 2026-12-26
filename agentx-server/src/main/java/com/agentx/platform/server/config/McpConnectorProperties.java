@@ -19,6 +19,7 @@ public class McpConnectorProperties {
 
     private boolean enabled;
     private List<Server> servers = new ArrayList<>();
+    private Refresh refresh = new Refresh();
 
     public boolean isEnabled() {
         return enabled;
@@ -34,6 +35,36 @@ public class McpConnectorProperties {
 
     public void setServers(List<Server> servers) {
         this.servers = servers == null ? new ArrayList<>() : servers;
+    }
+
+    public Refresh getRefresh() {
+        return refresh;
+    }
+
+    public void setRefresh(Refresh refresh) {
+        this.refresh = refresh == null ? new Refresh() : refresh;
+    }
+
+    public static class Refresh {
+
+        private boolean enabled;
+        private long intervalMs = 60_000;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public long getIntervalMs() {
+            return intervalMs;
+        }
+
+        public void setIntervalMs(long intervalMs) {
+            this.intervalMs = intervalMs;
+        }
     }
 
     public static class Server {

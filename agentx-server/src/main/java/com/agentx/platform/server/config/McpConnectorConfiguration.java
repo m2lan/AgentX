@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.connector.mcp.McpConnector;
+import com.agentx.platform.connector.mcp.McpRefreshScheduler;
 import com.agentx.platform.connector.mcp.McpServerConfig;
 import com.agentx.platform.core.tool.DelegatedCredentialProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
@@ -48,6 +49,16 @@ public class McpConnectorConfiguration {
     @Bean
     ReadOnlyToolProvider mcpReadOnlyToolProvider(McpConnector connector) {
         return connector.readOnlyToolProvider();
+    }
+
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnProperty(
+        prefix = "agentx.connectors.mcp.refresh", name = "enabled", havingValue = "true")
+    McpRefreshScheduler mcpRefreshScheduler(
+        McpConnector connector,
+        McpConnectorProperties properties
+    ) {
+        return new McpRefreshScheduler(connector, properties.getRefresh().getIntervalMs());
     }
 
     @Bean
