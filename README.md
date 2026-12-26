@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.70（模型成本汇总查询）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 301/301 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.71（供应商结算 CSV 对账脚本）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 301/301 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -82,6 +82,7 @@
 - admin key 轮换验证（v0.68）：`agentx.security.admin-verification-keys`（`AGENTX_ADMIN_VERIFICATION_KEYS`，逗号分隔）接受旧 admin key 作为**仅验证**凭据；`agentx.security.admin-key` 仍为当前 key；所有 key 至少 24 字符、不得重复，非法配置启动失败。移除旧验证 key 后旧 key 立即失效；没有 KMS、自动轮换、按角色管理员或 token 撤销列表。
 - 定时告警 webhook（v0.69）：开启 `agentx.alerts.webhook.enabled=true` 后可再设 `schedule.enabled=true` 与 `schedule.interval-ms`（1000..86400000，默认 60000）；单线程固定延迟每次重新评估，有告警才 POST 同一 `RuntimeAlertView`，失败仅日志并在下一 tick 重试。无去重/历史/持久队列，持续告警或实例重启后可能重复，无调度时仍可手动 deliver。
 - 模型成本汇总查询（v0.70）：admin-key `GET /v1/admin/costs/summary?from=&to=` 对 `[from,to)` 内 `model.cost` 事件按 `(modelName,currency)` 汇总事件数、输入/输出 token、输入/输出/总成本及币种合计；窗口最长 31 天，非 ISO/反向/超窗/超过 100000 条返回 400；只读已记录估算成本，不是供应商账单、对账文件或用户级费用。
+- 供应商结算 CSV 对账脚本（v0.71）：`scripts/reconcile-model-costs.ps1` 读取 admin 成本汇总或 `-SummaryFile` 与含 `modelName,currency,totalCost` 的 CSV 逐 `(model,currency)` 比较，容差默认 0.000001；全部在容差内输出 `RECONCILIATION PASSED`/exit 0，不符输出 `DIFF` 行与 exit 1；只读、非环回 BaseUrl 必须 https、admin key 可用 env 且不打印，不自动调整平台成本。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -159,7 +160,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.70.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.71.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -278,6 +279,8 @@ agentx:
 **可选定时投递（v0.69）**：在 `agentx.alerts.webhook.enabled=true` 时可设 `agentx.alerts.webhook.schedule.enabled=true` 和 `schedule.interval-ms`（1000..86400000，默认 60000；非法启动失败）。单线程 daemon 以固定延迟每 tick 重新评估；无告警时不联系外网，有告警时用同一 Bearer/JSON POST 发送；失败只记录安全摘要并等下一 tick，不阻塞线程退出。无去重、持久队列、历史或重试次数保证，持续告警可能每 tick 重复，重启后 fired 状态重新开始；调度需要 webhook enabled，否则 Bean 依赖/启动校验失败。
 
 **模型成本汇总查询（v0.70）**：`GET /v1/admin/costs/summary?from=<ISO时刻>&to=<ISO时刻>` 仅 `X-AgentX-Admin-Key`（不开放 CORS）；`from` 含、`to` 不含，必须是 UTC ISO-8601 instant（如 `2026-12-26T00:00:00Z`），反向或超过 31 天返回 400。只聚合该窗口 `agentx_run_event` 中 `model.cost` 事件的已记录会计字段，按 `(modelName,currency)` 返回 `models:[{modelName,currency,events,inputTokens,outputTokens,inputCost,outputCost,totalCost}]` 和 `totalByCurrency`；窗口超过 100000 条 `model.cost` 事件会 400 要求收窄（不会返回截断数据）。不返回用户/run/事件内容/参数；不是供应商发票、对账文件、换算或账单系统，也不替代既有配额/成本事件。
+
+**供应商结算 CSV 对账脚本（v0.71）**：`scripts/reconcile-model-costs.ps1` 以管理员凭据读取同一 `GET /v1/admin/costs/summary`（或 `-SummaryFile` 读取已保存的 JSON 响应，供离线重算/测试），与含 `modelName,currency,totalCost` 表头的结算 CSV 按 `(modelName,currency)`（币种大小写归一）比较 `totalCost`。可传 `-BaseUrl <http(s)> -From <ISO> -To <ISO> -InvoiceCsv <path>`，admin key 优先 `-AdminKey` 否则 `AGENTX_ADMIN_KEY`，脚本不打印 key；非 loopback 的 BaseUrl 必须 https。默认 `-Tolerance 0.000001`，在容差内输出 `OK`/`RECONCILIATION PASSED` 并 exit 0；任一模型/币种缺失、重复 invoice 行或差值超容差输出 `DIFF ...`/`RECONCILIATION FAILED` 并 exit 1。脚本只读，不调整平台成本、不读取真实供应商专属格式/账单鉴权；结算金额仍需人工确认。
 
 ### 模型成本估算（v0.34，可选）
 

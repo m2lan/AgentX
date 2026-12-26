@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.70）
+# 验收运行手册与当前状态（v0.71）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -26,6 +26,7 @@
 | admin key 轮换验证（v0.68） | 通过（2026-12-26） | `AdminKeyVerifierTest`：active/旧验证 key 均接受、移除旧 key 后立即 401、未知 key 固定 401、过短/重复配置启动失败；无 KMS/热更新 |
 | 定时告警 webhook 调度（v0.69） | 通过（2026-12-26） | `AlertWebhookDeliveryServiceTest` 扩展 tick 吞掉失败、下一 tick 重试成功、非法间隔拒绝；可选单线程调度，无去重/历史 |
 | 模型成本汇总查询（v0.70） | 通过（2026-12-26） | `JdbcModelCostSummaryStoreTest` H2 窗口/分组聚合；`ModelCostReportingServiceTest` admin-only 与 31 天/ISO/反向/缺失校验；读取既有 `model.cost` 事件 |
+| 供应商结算 CSV 对账脚本（v0.71） | 通过（2026-12-26） | `scripts/reconcile-model-costs.ps1` 用合成 summary/CSV 验证匹配（2 OK、exit 0）与差异（m1 DIFF -0.01、exit 1）；不输出 admin key；只读辅助脚本，不计入 Maven |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55459 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **301 run / 301 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55459/agentx_test` |
@@ -55,7 +56,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.70.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.71.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -250,6 +251,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 26. 模型成本汇总查询（已验证，v0.70）
 
 `GET /v1/admin/costs/summary?from=<ISO UTC>&to=<ISO UTC>`（admin key、不开放 CORS）对 `[from,to)` 的已记录 `model.cost` 事件按 `(modelName,currency)` 汇总；最长 31 天，非法/反向/缺失/超窗/超过 100000 条都 400，不返回截断数据。返回 events、models 的 token/cost 与 `totalByCurrency`，绝不返回用户/run/prompt/结果/参数/事件原文；不是供应商账单/发票/汇率/用户级费用。`JdbcModelCostSummaryStoreTest` 验证 H2 聚合/窗口外排除；`ModelCostReportingServiceTest` 验证 admin-only 与时间窗/格式。默认 **301 run / 297 pass / 4 skipped**；PostgreSQL 16 **301/301**（`-HostPort 55459`）；无 schema 迁移。
+
+## 27. 供应商结算 CSV 对账脚本（已验证，v0.71）
+
+`scripts/reconcile-model-costs.ps1 -BaseUrl <url> -From <ISO> -To <ISO> -InvoiceCsv <csv>`（admin key 从 `AGENTX_ADMIN_KEY` 或 `-AdminKey`）或 `-SummaryFile` 读取已保存的 `GET /v1/admin/costs/summary` JSON；CSV 表头必须 `modelName,currency,totalCost`。按 `(modelName,currency.upper)` union 逐组对比 `totalCost`，容差默认 0.000001；全部在容差内输出 `RECONCILIATION PASSED`/exit 0，差异输出 `DIFF`/exit 1；不打印 admin key，非 loopback 要求 https。合成数据实测匹配（m1/USD 0.09、m2/EUR 1.25，币种小写与尾零被规范化）2 OK exit 0；m1 invoice 改 0.10 后 m1 DIFF -0.01 exit 1。该脚本只读、不调整平台成本、不上传供应商账单，不是供应商专属格式/真实账单验证；本轮未改 Java，Maven 仍 **301 run / 297 pass / 4 skipped**，PostgreSQL 16 仍 **301/301**。
 
 ## 解除阻塞后需要补的记录
 
