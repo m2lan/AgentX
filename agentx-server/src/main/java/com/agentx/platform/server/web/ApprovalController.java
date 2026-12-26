@@ -13,6 +13,7 @@ import com.agentx.platform.protocol.ApprovalBatchRequest;
 import com.agentx.platform.protocol.ApprovalBatchResponse;
 import com.agentx.platform.protocol.ApprovalBatchResultView;
 import com.agentx.platform.protocol.ApprovalDecisionReasonRequest;
+import com.agentx.platform.protocol.ApprovalVoteView;
 import com.agentx.platform.protocol.ErrorView;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.server.security.RequestAuthentication;
@@ -60,6 +61,19 @@ public class ApprovalController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         return approvals.list(principal, runId).stream().map(this::view).toList();
+    }
+
+    @GetMapping("/runs/{runId}/approvals/{approvalId}/votes")
+    public List<ApprovalVoteView> votes(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String runId,
+        @PathVariable String approvalId
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return approvals.votes(principal, runId, approvalId).stream()
+            .map(vote -> new ApprovalVoteView(
+                vote.approverExternalUserId(), vote.decidedAt(), vote.reason()))
+            .toList();
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ApprovalVote;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.PendingApprovalCursor;
@@ -215,6 +216,22 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             "SELECT COUNT(*) FROM agentx_tool_approval_vote WHERE approval_id = ?",
             Integer.class, approvalId);
         return count == null ? 0 : count;
+    }
+
+    @Override
+    public List<ApprovalVote> votes(String approvalId) {
+        return jdbc.query(
+            """
+                SELECT approver_external_user_id, decided_at, reason
+                FROM agentx_tool_approval_vote
+                WHERE approval_id = ?
+                ORDER BY decided_at, approver_external_user_id
+                """,
+            (resultSet, rowNumber) -> new ApprovalVote(
+                resultSet.getString("approver_external_user_id"),
+                JdbcValues.instant(resultSet, "decided_at"),
+                resultSet.getString("reason")),
+            approvalId);
     }
 
     @Override

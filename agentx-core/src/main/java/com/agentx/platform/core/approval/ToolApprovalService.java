@@ -315,6 +315,19 @@ public final class ToolApprovalService implements ToolApprovalGate {
     }
 
     /**
+     * Lists the recorded quorum votes for one approval. Visibility is the same
+     * as the approval list: the run owner or a scoped approver. A missing or
+     * mismatched approval is reported as not found without leaking its run.
+     */
+    public List<ApprovalVote> votes(Principal actor, String runId, String approvalId) {
+        requireViewableRun(actor, runId);
+        approvals.findById(approvalId)
+            .filter(found -> found.runId().equals(runId))
+            .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+        return approvals.votes(approvalId);
+    }
+
+    /**
      * Cross-run review queue for a principal with the {@code approver} role. It
      * is scoped by the principal's tenant/workspace/agent and excludes that
      * principal's own runs, so a four-eyes approver never sees their own

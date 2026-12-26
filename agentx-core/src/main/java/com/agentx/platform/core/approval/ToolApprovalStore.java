@@ -121,6 +121,14 @@ public interface ToolApprovalStore {
         return 0;
     }
 
+    /**
+     * Lists quorum votes for an approval. Stores without quorum support
+     * normally return an empty list.
+     */
+    default List<ApprovalVote> votes(String approvalId) {
+        return List.of();
+    }
+
     ToolApproval expire(String approvalId, Instant expiredAt);
 
     ToolApproval cancel(String approvalId, Instant cancelledAt);

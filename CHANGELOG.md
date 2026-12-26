@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.63 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.64 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -62,3 +62,4 @@
 - **v0.61**：嵌入 SDK 的 `approve`/`reject` 可传入可选 `{reason}`，批量项与 TypeScript 类型同步支持审批理由。
 - **v0.62**：真实无头浏览器验收脚本（SDK 与 `<agentx-chat>`，Edge/Chrome）并修复浏览器 `fetch` 的非法 this 绑定。
 - **v0.63**：真实无头浏览器加载 `agentx-frame.html` iframe，验证 fragment 清理、title、iframe 内聊天完成事件与回复。
+- **v0.64**：新增只读审批投票历史接口，按既有审批可见性返回每票的审批人、时间和理由。

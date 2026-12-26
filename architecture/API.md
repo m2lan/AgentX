@@ -206,6 +206,19 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 `approvalsReceived` 是 V10 投票表中该审批已记录的不同批准人数，`requiredApprovals` 是当前配置的批准门槛（默认 1）。`decisionReason` 是最终审批决定的可选纯文本理由（v0.60，trim 后最多 500 字符；未提供/空白为 null）；多审批门槛下为最后一票的理由。`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
 
+### GET /v1/runs/{runId}/approvals/{approvalId}/votes（v0.64）
+
+只读返回该审批的已记录 quorum 票（V10 `agentx_tool_approval_vote`），按 `(decidedAt, approverExternalUserId)` 升序：
+
+```json
+[
+  {"approverExternalUserId": "alice", "decidedAt": "...", "reason": "first review"},
+  {"approverExternalUserId": "bob", "decidedAt": "...", "reason": "second review"}
+]
+```
+
+需要与 `GET /v1/runs/{runId}/approvals` 相同的 embed token 可见性：run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体；未知 run/approval、run 与 approval 不匹配或越权统一返回 `404`。只返回已记录的批准票（同一 externalUserId 重复投票幂等不新增）；拒绝不记票、普通拒绝的 `decisionReason` 仍从审批视图读取；JDBC 单审批门槛批准也会记录一票。理由可为 null，无审批 arguments/事件内容，无分页。
+
 ### GET /v1/approvals/pending
 
 跨 run 待审批队列（v0.16；v0.22 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `approver`，否则 `403 forbidden`。只返回**其他用户**在当前 token 的 tenant/workspace/agent 内、对应 run 为 `running` 的 `pending` 审批，按 `created_at`、`approval_id` 升序；自己 run 的审批不进入队列（owner 用 run 级列表或本 run 的 SSE）。

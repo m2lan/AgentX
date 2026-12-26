@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.63）
+# 验收运行手册与当前状态（v0.64）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -19,6 +19,7 @@
 | Prometheus 指标抓取（v0.54） | 通过（2026-12-25） | `RuntimeMetricsPrometheusTest`（1：文本格式/排序/label 转义）、`AdminMetricsControllerTest`（2：快照/HTTP 风格响应与 Prometheus 鉴权/内容类型）；只验证同一 H2 快照的渲染，不是外部 Prometheus server 抓取验收 |
 | 多人审批门槛（H2，v0.55） | 通过（2026-12-25） | `ToolApprovalServiceTest` 新增 quorum 用例（2 个不同审批人、重复票幂等、门槛后 APPROVED；H2 JDBC 投票表）；`SchemaMigrationTest` 新增 V9→V10；未做真实外部审批人多实例/浏览器 UI 验收 |
 | 审批决定理由（H2，v0.60） | 通过（2026-12-25） | `ToolApprovalServiceTest` 8 个（含理由 trim/500 字符/单审批与 quorum 存库）；`SchemaMigrationTest` 14 个（含 V11→V12）；未做真实浏览器审批 UI |
+| 审批投票历史查询（v0.64） | 通过（2026-12-26） | `ToolApprovalServiceTest.quorumNeedsDistinctApprovers...` 验证 owner 可读 2 票、`first review`/`second review` reason、排序与越权 404；PostgreSQL 16 实库见下 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55451 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **294 run / 294 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55451/agentx_test` |
@@ -48,7 +49,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.63.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.64.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -215,6 +216,10 @@ approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `r
 ## 19. 真实浏览器 iframe 嵌入 smoke（已验证，v0.63）
 
 同一无头 Edge 验收（`./scripts/verify-browser-embed-acceptance.ps1`）先完成 SDK 与独立 `<agentx-chat theme="dark">`，再创建同源 iframe `agentx-frame.html#base-url&token&title`；检查 iframe `location.hash` 已清除、chat 的 title 来自 fragment、iframe 内 `sendMessage` 收到 `agentx-run-complete` 与正确 echo reply 并渲染气泡。实测 iframe run `run_52198b7810714ee5b2c0ce81c27b774c`，SDK/chat 为 `run_15acc7def703447a9fb878ca194b54bd` / `run_e2b19a5318c5429db7bef4fd24995996`，`lastSequence=7`。测试未启用 iframe `sandbox`（`allow-scripts` 的 opaque origin 不支持当前精确 CORS），因此不是严格 sandbox/CSP 或可访问性验收；不改变 Maven 计数。
+
+## 20. 审批投票历史查询（已验证，v0.64）
+
+`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 读取 V10 `agentx_tool_approval_vote`：返回按 `(decidedAt, approverExternalUserId)` 排序的 `{approverExternalUserId, decidedAt, reason}`。只有 run owner 或同 tenant/workspace/agent 的 approver 可读；未知/run 不匹配/越权均为 404。`ToolApprovalServiceTest` 的 quorum 用例验证 2 票及 `first review`/`second review` 理由与其他租户 404。默认 **294 run / 290 pass / 4 skipped**；PostgreSQL 16 重跑 **294/294**（`-HostPort 55453`，第一次是已知 Windows `PersistenceRestartTest` 的 @TempDir 文件锁 flake，重跑成功；一次性容器已清理）。无 schema/API 变更之外的表变更。
 
 ## 解除阻塞后需要补的记录
 

@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.63（真实浏览器 iframe 嵌入 smoke）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.64（审批投票历史查询）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 294/294 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -75,6 +75,7 @@
 - SDK 传递审批理由（v0.61）：`AgentXEmbedClient.approve`/`reject` 支持可选第三参 `{reason}`，省略时仍发送无 body 的兼容请求；`decideBatch` 类型允许每个 decision 带 `reason`；`ToolApprovalView` 类型补 `decisionReason: string | null`。只转发纯文本，服务端仍执行 v0.60 的 strip/500 字符与全部审批授权。
 - 真实无头浏览器验收（v0.62）：`scripts/verify-browser-embed-acceptance.ps1` 启动真实 Echo 服务、临时 SQLite、允许 CORS 的临时静态 origin 和无头 Edge/Chrome；页面经 fragment 接收短时 embed token 后清除 URL，由 SDK 完成 session→run→SSE→waitForRun→events，再由 `<agentx-chat theme="dark">` 提交消息并验证 `agentx-run-complete`、两个气泡、回复和 `--agentx-chat-bg=#111827`。同时修复 `AgentXEmbedClient` 保存 fetch 为方法导致真实浏览器 `Illegal invocation` 的 bug（现包成箭头函数）。无头 Windows 实测通过：SDK run `run_389b08a0fca849a7bdbaa355a12437fb`，chat run `run_d4dc5d8651044ab6abf30d90247a3067`，`message.delta=4`、`lastSequence=7`。仅 smoke，不是跨浏览器矩阵、iframe 沙箱或可访问性验收。
 - 真实浏览器 iframe 嵌入 smoke（v0.63）：同一无头 Edge 验收再加载 `agentx-frame.html#base-url&token&title` iframe，验证 iframe fragment 在渲染后被清空、`<agentx-chat>` 得到 fragment title、经 iframe 内聊天组件发消息并收到 `agentx-run-complete`/正确回复/气泡；随后移除 iframe。实测 SDK `run_15acc7def703447a9fb878ca194b54bd`、chat `run_e2b19a5318c5429db7bef4fd24995996`、iframe `run_52198b7810714ee5b2c0ce81c27b774c`。仍不是带严格 sandbox/CSP 的安全验收或可访问性验收。
+- 审批投票历史查询（v0.64）：`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 返回已记录的 quorum 票 `{approverExternalUserId, decidedAt, reason}`（按时间/用户排序）；沿用 run 归属/scope 的审批可见性（owner 或同 scope approver），未知/不匹配/越权 404。只读，不暴露审批 arguments 或新事件，不改既有 reason 存储/四眼/quorum 权限。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -150,7 +151,7 @@ $env:AGENTX_SIGNING_SECRET = "<replace-with-a-random-secret-of-at-least-32-bytes
 $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-characters>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.63.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.64.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -772,6 +773,7 @@ curl -X POST http://localhost:8080/v1/embed-tokens \
 - 审批人用 `GET /v1/approvals/pending?limit=50` 发现待办：仅 `approver` 角色可用（否则 `403`），按 token 的 tenant/workspace/agent 过滤，只含其他用户的 RUNNING run 的 PENDING 审批（排除自己的 run），按 `created_at`、`approval_id` 升序；`limit` 默认 50、范围 1–200。返回与 run 级列表相同的 `ToolApprovalView`，含 `arguments`。v0.22 起可选 `toolName`/`externalUserId` 精确过滤（`externalUserId` 是请求所属用户，不是审批人），还有更多待办时响应头 `X-AgentX-Approval-Next-Cursor` 给出不透明游标，把该值原样作为下一次的 `cursor` 即可继续，最后一页没有该头；没有推送，处理后再次轮询即可。详见 [ADR 0024](architecture/0024-approval-queue-filters-and-cursor.md)。
 - 无角色、跨 tenant/workspace/agent 的用户看不到 run 的存在，返回 `404`；这仍是资源归属校验，不是连接器级 RBAC。v0.55 支持**多人审批门槛**（`agentx.approval.required-approvals`，默认 `1`，范围 `1..10`）：当值大于 1 时，每个同作用域、满足 `approver`/四眼规则的审批人投一票，审批保持 `pending`，达到 N 个**不同 externalUserId** 的批准票后才转为 `approved` 并写一次 `approval.decided`；任何有资格的审批人拒绝则立即 `rejected`。重复投票（同 externalUserId）幂等且不增加计数；最后一票的审批人作为 `decidedBy`。票存储在 V10 `agentx_tool_approval_vote`（已批准的历史审批升级时回填一票）。`ToolApprovalView` 追加 `approvalsReceived`（已记录的不同批准票数）和 `requiredApprovals`。配置在重启时读取，改动后同样作用于已有 PENDING 审批；不是顺序多级链、条件批准或复选审批。详见 [ADR 0017](architecture/0017-independent-approver-role-and-four-eyes.md)、[ADR 0018](architecture/0018-approver-pending-queue.md) 和 [ADR 0055](architecture/0055-multi-approver-quorum.md)。
 - v0.60 起 approve/reject 可带可选 JSON body `{"reason":"..."}`（无 body/空对象兼容），`/v1/approvals/batch-decide` 每项也可带 `reason`。理由会去掉首尾空白，最长 500 字符，空白视为未提供；超长返回 `400 invalid_request`。最终审批的 `decision_reason` 存 V12 `agentx_tool_approval` 并在 `ToolApprovalView.decisionReason` 返回；批次的全部结构校验仍在任何决定执行前完成，批内某项超长会整体 400。多审批门槛下每张批准票的理由写入 `agentx_tool_approval_vote.reason`，最终 `decisionReason` 是达到门槛时的最后一张票理由。拒绝理由也按同一规则保存。理由是纯文本，不是 HTML/Markdown，不进入 SSE/公开事件，也不是条件批准。
+- v0.64 起 `GET /v1/runs/{runId}/approvals/{approvalId}/votes` 可读取审批的投票历史：返回按 `(decidedAt, approverExternalUserId)` 排序的 `{approverExternalUserId, decidedAt, reason}` 数组；仅 run owner 或同 tenant/workspace/agent 的 `approver` 可读（与审批列表同一可见性），未知/不匹配/越权统一 `404`。只读，无分页，不返回审批 arguments；普通 reject 无票、单审批门槛的批准在 JDBC 实现中也会有一票（`requiredApprovals=1`）。理由仍是纯文本，中间票 reason 现可通过此接口查看。
 
 ### 批量审批决策（v0.26）
 

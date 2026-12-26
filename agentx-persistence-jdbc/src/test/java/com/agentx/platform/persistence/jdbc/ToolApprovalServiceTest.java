@@ -135,6 +135,24 @@ class ToolApprovalServiceTest {
         assertEquals(2, quorum.approvalCount(pending.approvalId()));
         ToolApproval resumed = waiting.get(2, TimeUnit.SECONDS);
         assertEquals(ToolApprovalStatus.APPROVED, resumed.status());
+
+        Principal owner = new Principal(
+            "tenant-a", "workspace-1", "alice", "agent-1", "embed",
+            Instant.now().plusSeconds(60), Set.of());
+        var votes = quorum.votes(owner, created.run().runId(), pending.approvalId());
+        assertEquals(2, votes.size());
+        assertEquals("alice", votes.get(0).approverExternalUserId());
+        assertEquals("first review", votes.get(0).reason());
+        assertEquals("bob", votes.get(1).approverExternalUserId());
+        assertEquals("second review", votes.get(1).reason());
+        assertEquals("second review", quorum.votes(
+            owner, created.run().runId(), pending.approvalId()).get(1).reason());
+        Principal otherTenant = new Principal(
+            "tenant-b", "workspace-1", "bob", "agent-1", "embed",
+            Instant.now().plusSeconds(60), Set.of("approver"));
+        PlatformException denied = assertThrows(PlatformException.class,
+            () -> quorum.votes(otherTenant, created.run().runId(), pending.approvalId()));
+        assertEquals(PlatformException.Code.NOT_FOUND, denied.code());
     }
 
     @Test
