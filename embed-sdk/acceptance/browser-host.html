@@ -8,12 +8,23 @@
 <pre id="acceptance-result" data-status="running">running</pre>
 <script type="module">
 import { AgentXEmbedClient } from './agentx-embed.mjs';
+import { attachAgentXFrame } from './agentx-frame-host.mjs';
 import './agentx-chat.mjs';
 
 const out = document.getElementById('acceptance-result');
 function report(status, text) {
   out.dataset.status = status;
   out.textContent = text;
+}
+
+async function waitForFrameHeight(frame, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const height = Number.parseInt(frame.style.height, 10);
+    if (Number.isInteger(height) && height > 0) return height;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('iframe did not apply a positive resize height');
 }
 
 try {
@@ -149,37 +160,37 @@ try {
   frame.title = 'AgentX iframe acceptance';
   frame.style.width = '480px';
   frame.style.height = '420px';
-  const frameResize = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      window.removeEventListener('message', onMessage);
-      reject(new Error('iframe did not report its height'));
-    }, 15_000);
-    const onMessage = (event) => {
-      if (event.source !== frame.contentWindow
-          || event.origin !== window.location.origin
-          || event.data?.type !== 'agentx-frame:resize') return;
-      clearTimeout(timer);
-      window.removeEventListener('message', onMessage);
-      resolve(event.data);
-    };
-    window.addEventListener('message', onMessage);
-  });
   const frameLoaded = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('iframe did not load in time')), 15_000);
     frame.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
   });
-  frame.src = `/agentx-frame.html#${new URLSearchParams({
-    'base-url': baseUrl,
+  const detachFrame = attachAgentXFrame(frame, {
+    baseUrl,
     token,
     title: 'Iframe acceptance',
-    'session-id': session.sessionId,
+    sessionId: session.sessionId,
     theme: 'dark',
-  }).toString()}`;
+    frameUrl: '/agentx-frame.html',
+  });
+  const configured = new URL(frame.getAttribute('src'), window.location.href);
+  const configuredParams = new URLSearchParams(configured.hash.slice(1));
+  if (configured.pathname !== '/agentx-frame.html'
+      || configuredParams.get('title') !== 'Iframe acceptance'
+      || configuredParams.get('session-id') !== session.sessionId
+      || configuredParams.get('theme') !== 'dark') {
+    throw new Error('iframe host helper did not set the expected fragment config');
+  }
   document.body.append(frame);
   await frameLoaded;
-  const resizeMessage = await frameResize;
-  if (!Number.isInteger(resizeMessage.height) || resizeMessage.height <= 0) {
-    throw new Error('iframe resize message did not contain a positive height');
+  const appliedHeight = await waitForFrameHeight(frame);
+  const heightBeforeForeignMessage = frame.style.height;
+  window.dispatchEvent(new MessageEvent('message', {
+    source: frame.contentWindow,
+    origin: 'https://foreign.example',
+    data: { type: 'agentx-frame:resize', height: appliedHeight + 999 },
+  }));
+  if (frame.style.height !== heightBeforeForeignMessage) {
+    throw new Error('iframe host helper applied a message from a foreign origin');
   }
   const frameWindow = frame.contentWindow;
   const frameDoc = frame.contentDocument;
@@ -223,6 +234,7 @@ try {
   if (!frameChat.shadowRoot.textContent.includes(expectedReply)) {
     throw new Error('iframe chat did not render the expected reply');
   }
+  detachFrame();
   frame.remove();
 
   report('passed', [
@@ -237,6 +249,7 @@ try {
     `a11ySemantics=true`,
     `axTreeSemantics=true`,
     `resizeReported=true`,
+    `hostHelperResize=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,
   ].join('\n'));

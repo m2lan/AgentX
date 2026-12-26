@@ -64,6 +64,7 @@ const assets = new Map([
   ['/browser-host.html', { type: 'text/html; charset=utf-8', file: path.join(sdkRoot, 'acceptance', 'browser-host.html') }],
   ['/agentx-frame.html', { type: 'text/html; charset=utf-8', file: path.join(sdkRoot, 'agentx-frame.html') }],
   ['/agentx-frame-config.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-frame-config.mjs') }],
+  ['/agentx-frame-host.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-frame-host.mjs') }],
   ['/agentx-embed.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-embed.mjs') }],
   ['/agentx-chat.mjs', { type: 'text/javascript; charset=utf-8', file: path.join(sdkRoot, 'agentx-chat.mjs') }],
 ]);

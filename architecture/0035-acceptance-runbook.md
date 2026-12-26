@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.113）
+# 验收运行手册与当前状态（v0.114）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -69,6 +69,7 @@
 | OAuth 用户连接聚合摘要（v0.111） | 通过（2026-12-26） | `JdbcOAuthUserConnectionSummaryTest` billing1/crm2 聚合排序；`OAuthUserConnectionSummaryControllerTest` 映射/禁用/401；Maven 323 run / 319 pass，PG 323/323（端口 55482） |
 | iframe 高度通知（v0.112） | 通过（2026-12-26） | 真实 Edge/Chrome iframe smoke 收到 source/origin/type 校验通过的 resize 正高度；均 `resizeReported=true` |
 | iframe host helper（v0.113） | 通过（2026-12-26） | `iframe-host.test.mjs` 2 个 jsdom 测试：fragment/resize/cleanup 与无效配置不设 src；Node 总 23 |
+| iframe host helper 浏览器验收（v0.114） | 通过（2026-12-26） | 真实 Edge/Chrome 改用 `attachAgentXFrame`；均 `resizeReported=true`、`hostHelperResize=true`、foreign-origin 消息被忽略 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **323 run / 323 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -98,7 +99,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.113.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.114.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -465,6 +466,10 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 ## 69. iframe host helper（已验证，v0.113）
 
 新 `embed-sdk/agentx-frame-host.mjs` 导出 `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`：复用 parseFrameConfig 校验并只用校验值设置 fragment src（规范化 base-url，不增加额外字段），用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用到 `iframe.style.height`，返回 cleanup；无效配置不设置 src，缺 iframe/window 抛 TypeError，不自动重试/改 token/隐藏错误。新增 `iframe-host.test.mjs` 2 个 jsdom 测试（fragment/resize/cleanup/越权消息忽略、无效配置不设 src/缺 iframe），Node 总 **23**（SDK11/chat6/iframe-config4/iframe-host2）；日志 `target/node-iframe-host-v0113b.log` 等。不改服务端/API/DB；Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 仍 **323/323**。
+
+## 70. iframe host helper 浏览器验收（已验证，v0.114）
+
+`browser-host.mjs` 静态资产加入 `/agentx-frame-host.mjs`；`browser-host.html` 导入 `attachAgentXFrame`，断言 helper 设置 `/agentx-frame.html` 且 title/session-id/theme 参数正确；等待 `iframe.style.height` 为正整数，同 source 但 foreign-origin 的 resize 不改变高度，完成后 cleanup 并移除 iframe，结果追加 `hostHelperResize=true`。用 `agentx-server-0.113.0-SNAPSHOT.jar` 双浏览器包装：Edge SDK `run_68389ea0b79a401099fead714d4c8882`/chat `run_e5868b56f5f3402abd00deac620711be`/iframe `run_9e0b3bfaee2041baa40b84ea49f46f7f`；Chrome SDK `run_bef5f4d115cf4e6599b2bab5c31fb5fa`/chat `run_ded6d019c519400aa500daf149556c8f`/iframe `run_971b94e88b244563955a957632ac3190`；均含 `resizeReported=true`、`hostHelperResize=true`。日志 `target/browser-acceptance-v0114-matrix.log` 及 `target/browser-acceptance-matrix-{edge,chrome}.log`。不改产品/服务端/API/DB；Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 仍 **323/323**，Node 23。
 
 ## 解除阻塞后需要补的记录
 

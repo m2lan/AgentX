@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.113（iframe host helper）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 323/323 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.114（iframe host helper 浏览器验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 323/323 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -125,6 +125,7 @@
 - OAuth 用户连接聚合摘要（v0.111）：admin-key `GET /v1/admin/oauth/user-connections/summary` 返回 `{enabled,totalConnections,providers:[{provider,connections}]}`，按 provider 聚合排序；只返回计数，不含 principal/externalUserId、token 或连接明细；不触发 OAuth 或修改连接。
 - iframe 高度通知（v0.112）：`agentx-frame.html` 在 iframe 内用 `ResizeObserver` 监听内容并在高度变化时 `postMessage({type:"agentx-frame:resize",height}, "*")`；只含正整数高度，不含 token/内容。宿主需校验 `event.source` 与 `event.origin` 后自行调整 iframe；组件不会自动改父页面。真实 Edge/Chrome iframe smoke 均收到非零高度并输出 `resizeReported=true`。
 - iframe host helper（v0.113）：新增 `embed-sdk/agentx-frame-host.mjs` 的 `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`；复用 `parseFrameConfig` 校验并设置去 token 的 fragment URL，监听同源/同 source 的 `agentx-frame:resize` 并设置 `iframe.style.height`，返回 cleanup；无效配置不设置 src，不自动泄露 token。
+- iframe host helper 浏览器验收（v0.114）：真实 Edge/Chrome 浏览器验收改用 `attachAgentXFrame` 配置 iframe，校验 helper 设置 fragment 后收到 resize 并写入正高度，同时验证 foreign-origin resize 不生效；结果追加 `hostHelperResize=true`。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -202,7 +203,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.113.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.114.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

@@ -176,6 +176,8 @@
 
 - iframe host helper（v0.113）：新增 `embed-sdk/agentx-frame-host.mjs` `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`，复用 parseFrameConfig 校验（规范化 base-url），只用校验值设置带 fragment 的 src；用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用于 iframe.style.height，返回 cleanup；无效配置不设 src，缺 iframe/window TypeError，不自动重试/改 token/隐藏错误。Node 23（SDK11/chat6/iframe-config4/iframe-host2，jsdom 仅 devDependency）；Maven/PG 323 不变；无服务端/API/DB 改动。
 
+- iframe host helper 浏览器验收（v0.114）：`browser-host.mjs` 静态资产加 `/agentx-frame-host.mjs`；`browser-host.html` 用 `attachAgentXFrame` 设置 iframe，断言 src pathname 与 title/session-id/theme 参数，等待 iframe.style.height 正整数，foreign-origin 的 resize 不改变高度，完成后 cleanup+remove，结果追加 `hostHelperResize=true`。不改产品/服务端/API/DB；仍仅 Edge/Chrome smoke，Maven 323/Node 23 不变。
+
 ## 验证
 
 ```powershell
