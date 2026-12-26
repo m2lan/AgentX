@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.66 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.67 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -65,3 +65,4 @@
 - **v0.64**：新增只读审批投票历史接口，按既有审批可见性返回每票的审批人、时间和理由。
 - **v0.65**：新增 admin-key 的 SIEM 游标/租约状态查询和无活跃租约时的手动游标清空重放接口。
 - **v0.66**：新增 admin-key 的 `GET /v1/admin/metrics/alerts`，对失败 run、失败工具事件和待审批数量的可选阈值进行拉取式评估。
+- **v0.67**：可选告警 webhook：admin-key 手动 `POST /v1/admin/metrics/alerts/deliver` 同步推送当前 `RuntimeAlertView`，无告警不联系外网。

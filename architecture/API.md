@@ -457,6 +457,10 @@ label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。�
 
 可选配置 `agentx.alerts.failed-runs-threshold`（`runsByStatus.failed`）、`failed-tool-events-threshold`（`toolEventsByType["tool.call.failed"]`）、`pending-approvals-threshold`（`approvalsByStatus.pending`）；null/省略关闭该规则，负整数启动失败，0 表示计数大于 0 触发。触发规则严格 `value > threshold`，按 failed-runs、failed-tool-events、pending-approvals 顺序返回；未超阈值时 `alerts` 为空。只读聚合计数，不含用户身份、事件行、参数或历史告警；不能代替外部监控/主动投递告警。
 
+### POST /v1/admin/metrics/alerts/deliver（v0.67）
+
+仅当 `agentx.alerts.webhook.enabled=true` 且路由已注册时可用；仅 `X-AgentX-Admin-Key`。配置 `agentx.alerts.webhook.url` 必须为无 userinfo/query/fragment 的绝对 http(s) URI；可选 `bearer-token`（≤4096 非空白）和 `request-timeout-ms`（100..60000，默认 5000）。每次重新评估当前 `RuntimeAlertView`：无触发规则时返回 `200 {"delivered":false,"alerts":0}` 且不联系 webhook；有告警时以 `Content-Type: application/json` 同步 POST 同一 `RuntimeAlertView`，2xx 返回 `200 {"delivered":true,"alerts":N}`。非 2xx/IO/超时/中断返回固定 `500 Alert webhook delivery failed`，不回显上游响应且不跟随重定向。该请求线程投递无调度、无重试、无持久化、无去重/告警历史，调用方重试可能重复；未启用时路由不存在。
+
 ### GET /v1/admin/audit/siem（v0.65）
 
 仅 `X-AgentX-Admin-Key` 可读（不开 CORS），返回 V9 调度游标的运行状态，不返回 webhook URL、bearer token、游标原文、审计行或用户身份：
