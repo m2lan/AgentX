@@ -144,6 +144,8 @@
 
 - SIEM 调度运行态只读查询（v0.97）：`AuditSiemScheduler.runtimeStatus()` 返回 volatile 内存态 `AuditSiemRuntimeStatus{lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`；runOnce 开始记 attempt，未取得租约置 lastLeaseSkipped=true，成功（含空页）记 success/lastRows 清 lastError，异常记 failure/异常类名后重抛；不持久化。admin-only `GET /v1/admin/audit/siem/runtime`（不开放 CORS）返回 `AuditSiemRuntimeStatusView{scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`，无 scheduler 时 present=false/其余空0；只读、不触发 tick/webhook、不返回 webhook URL/token/审计行，不是持久历史/队列。无表/迁移/事件；不改既有投递/租约/游标/重放语义。测试覆盖状态断言与鉴权/无 scheduler；更新文档/计数/PG。
 
+- Edge/Chrome 双浏览器 smoke（v0.98）：用同一当前服务 jar 分别运行 `verify-browser-embed-acceptance.ps1`（Chrome 传 `-BrowserPath`），两者均须 `BROWSER SDK ACCEPTANCE PASSED` 且输出 `lastSequence=7`/`sessionsListed=true`/`runsListed=true`/`a11ySemantics=true`/`theme=#111827`；记录两组 run ID/日志。仍是 Edge+Chrome 的 Chromium smoke，不是完整跨浏览器矩阵/严格 sandbox/CSP/完整可访问性；不得改服务端/SDK/表/迁移，临时 SQLite/静态 origin/profile 仍由脚本清理。Maven/Node 计数不变。
+
 ## 验证
 
 ```powershell

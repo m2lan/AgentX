@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.97（SIEM 调度运行态只读查询）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 313/313 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.98（Edge/Chrome 双浏览器 smoke）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 313/313 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -109,6 +109,7 @@
 - 嵌入 SDK SIEM 审计投递辅助（v0.95）：`deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` POST `/v1/audit/tool-calls/deliver`（无 body，仅 query）并返回 `{delivered,rows,nextCursor}`（nextCursor 取 `X-AgentX-Audit-Next-Cursor`）；只发 caller token，需 auditor 角色/服务端 scope；不自动翻页/重试、不新增服务端/表/迁移。
 - admin key 验证环计数查询（v0.96）：admin-key `GET /v1/admin/admin-keys` 返回 `{acceptedKeyCount,verificationKeyCount}`（含 active 的总接受 key 数与额外旧验证 key 数）；只返回计数，不返回 key 值/摘要/id 或验证结果，不新增/轮换/撤销 key；admin key only、无 CORS，无表/迁移。
 - SIEM 调度运行态只读查询（v0.97）：admin-key `GET /v1/admin/audit/siem/runtime` 返回 `{scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`；`lastError` 仅最近失败异常类名，`lastLeaseSkipped` 表示最近 tick 因租约被其他实例持有而跳过；只读内存态，不触发投递/webhook、不返回 URL/token/审计行，不是持久队列/历史。
+- Edge/Chrome 双浏览器 smoke（v0.98）：同一份当前 0.97.0 服务构建先后用真实无头 Edge 与 Chrome 运行 `verify-browser-embed-acceptance.ps1`（`-BrowserPath` 指定 Chrome），两者均 `BROWSER SDK ACCEPTANCE PASSED`，覆盖 SDK session/run/SSE/run list、`<agentx-chat>` 暗色主题、iframe 及 `a11ySemantics=true`；仍是 Chromium Edge/Chrome 的 smoke，不是完整跨浏览器矩阵或严格 sandbox/CSP 验收。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -186,7 +187,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.97.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.98.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

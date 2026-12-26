@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.97）
+# 验收运行手册与当前状态（v0.98）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -53,6 +53,7 @@
 | 嵌入 SDK SIEM 审计投递辅助（v0.95） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper mock 增加 POST `/v1/audit/tool-calls/deliver`：query 过滤、Bearer、`{delivered:true,rows:2}`、`deliver-next` cursor；Node 总 19 |
 | admin key 验证环计数查询（v0.96） | 通过（2026-12-26） | `AdminKeyRingControllerTest` 使用 active+2 旧测试 key 返回 3/2 计数与 401；Maven 313 run / 309 pass，PG 313/313（端口 55473） |
 | SIEM 调度运行态只读查询（v0.97） | 通过（2026-12-26） | `AuditSiemSchedulerTest` 成功/失败/租约跳过状态断言；`AuditSiemRuntimeControllerTest` 401 与 disabled 空视图；Maven 313 run / 309 pass，PG 313/313（端口 55473） |
+| Edge/Chrome 双浏览器 smoke（v0.98） | 通过（2026-12-26） | 同一 0.97.0 服务构建分别用真实无头 Edge（`run_3a3723...e12b`）与 Chrome（`run_0934c8...6d3f`）；两者 `BROWSER SDK ACCEPTANCE PASSED`，`lastSequence=7`/`sessionsListed=true`/`runsListed=true`/`a11ySemantics=true` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55473 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **313 run / 313 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55473/agentx_test` |
@@ -82,7 +83,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.97.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.98.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -385,6 +386,10 @@ admin-key-only `GET /v1/admin/admin-keys`（不开放 CORS）返回 `{acceptedKe
 ## 53. SIEM 调度运行态只读查询（已验证，v0.97）
 
 admin-key-only `GET /v1/admin/audit/siem/runtime`（不开放 CORS）返回 `{scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`。`AuditSiemScheduler.runtimeStatus()` 的 volatile 内存态由 runOnce 更新：attempt 开始记录；未取得 DB 租约置 `lastLeaseSkipped=true`；成功（含空页）记录 success/lastRows 并清 lastError；异常记录 failure/异常类名后重抛。调度器不存在时 present=false/其余空0；只读，不触发 tick/webhook、不返回 webhook URL/token/审计行，不是持久投递历史/队列。既有投递/租约/游标/重放语义不变。`AuditSiemSchedulerTest` 扩展成功/失败/跳过断言；新增 `AuditSiemRuntimeControllerTest` 401 与 disabled 视图。默认 **313 run / 309 pass / 4 skipped**；PostgreSQL 16 **313/313**（`-HostPort 55473`，容器已清理）；无 schema 迁移/事件。
+
+## 54. Edge/Chrome 双浏览器 smoke（已验证，v0.98）
+
+同一当前 `agentx-server-0.97.0-SNAPSHOT.jar` 构建先后运行 `./scripts/verify-browser-embed-acceptance.ps1`（默认 Edge）与加 `-BrowserPath 'C:\Program Files\Google\Chrome\Application\chrome.exe'` 的 Chrome 运行；两者都输出 `BROWSER SDK ACCEPTANCE PASSED`、`lastSequence=7`、`sessionsListed=true`、`runsListed=true`、`a11ySemantics=true`、`theme=#111827`、`reply=AgentX echo: hello browser sdk`。Edge：SDK `run_3a372348d8384357bc5da8cdef89e12b`、chat `run_4fa071a54ed24a19a5d31d0234dd2c67`、iframe `run_b165bb5ff7144098b325ecc2c7727b82`；Chrome：SDK `run_0934c865d1e04d378afc1705c1706d3f`、chat `run_94b144f3d8e94b9caefa7535f132bb85`、iframe `run_422c0bd090e24c748e5a9332dcc471d2`。日志 `target/browser-acceptance-v098-edge.log` 与 `target/browser-acceptance-v098-chrome.log`；临时 SQLite/静态 origin/profile 已由脚本清理。仍是 Edge+Chrome 的 Chromium smoke，不是 Firefox/Safari 跨浏览器矩阵/严格 sandbox/CSP/完整可访问性验收。无代码/Maven 变化：Maven 仍 **313 run / 309 pass / 4 skipped**；PostgreSQL 16 仍 **313/313**。
 
 ## 解除阻塞后需要补的记录
 
