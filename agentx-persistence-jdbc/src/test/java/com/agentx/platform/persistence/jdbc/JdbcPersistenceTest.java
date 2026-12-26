@@ -659,6 +659,20 @@ class JdbcPersistenceTest {
             new ToolCallAuditToolSummary("lookup_customer", 6, 3, 2, 1),
             new ToolCallAuditToolSummary("create_note", 2, 1, 1, 0)
         ), global.tools());
+
+        List<ToolCallAudit> allRows = audit.findToolCallsAll(window, null, 20);
+        assertEquals(8, allRows.size());
+        assertTrue(allRows.stream().anyMatch(
+            row -> row.runId().equals(otherTenantRun.runId())));
+        List<ToolCallAudit> firstPage = audit.findToolCallsAll(window, null, 3);
+        assertEquals(3, firstPage.size());
+        ToolCallAudit last = firstPage.get(firstPage.size() - 1);
+        List<ToolCallAudit> nextPage = audit.findToolCallsAll(
+            window,
+            new ToolCallAuditCursor(last.occurredAt(), last.sequence(), last.runId()),
+            20);
+        assertEquals(5, nextPage.size());
+        assertTrue(nextPage.stream().noneMatch(firstPage::contains));
     }
 
     private AgentSession createSession(String sessionId) {

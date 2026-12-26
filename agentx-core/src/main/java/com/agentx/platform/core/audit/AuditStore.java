@@ -68,4 +68,17 @@ public interface AuditStore {
     default ToolCallAuditSummary summarizeAllToolCalls(ToolCallAuditFilter filter) {
         throw new UnsupportedOperationException("Global tool-call summary is not supported");
     }
+
+    /**
+     * Returns global newest-first tool lifecycle metadata, narrowed by
+     * {@code filter} and strictly after the optional keyset position.
+     * Stores that cannot offer a safe global page reject the call.
+     */
+    default List<ToolCallAudit> findToolCallsAll(
+        ToolCallAuditFilter filter,
+        ToolCallAuditCursor after,
+        int limit
+    ) {
+        throw new UnsupportedOperationException("Global tool-call list is not supported");
+    }
 }

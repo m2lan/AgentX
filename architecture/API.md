@@ -383,6 +383,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 `from`/`to` 缺失、超出 31 天窗口、非法时间、非法 `eventType`、空或超长过滤值均返回 `400 invalid_request`；非 `auditor` 返回 `403 forbidden`。见 [ADR 0030](0030-tool-call-audit-summary.md)。
 
+### GET /v1/admin/audit/tool-calls（v0.132）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS，无/错 key 401），跨全部 tenant/workspace/agent 的只读工具生命周期元数据列表。查询参数同上行的 `runId`、`externalUserId`、`toolName`、`eventType`、`from`、`to`（可选收窄；`from` 含、`to` 不含，非法/反向/毫秒范围溢出返回 400），以及 `cursor`（上一页响应头中的不透明 keyset 位置）和 `limit`（默认 100，范围 1–500）。按 `(occurredAt DESC, sequence DESC, runId DESC)` 稳定排序；响应为现有 `ToolCallAuditView[]` 的 7 个安全字段（`runId`、`externalUserId`、`toolCallId`、`toolName`、`eventType`、`sequence`、`occurredAt`），不返回参数/结果/错误/模型文本/审批细节。还有更多结果时只通过 `X-AgentX-Audit-Next-Cursor` 响应头返回游标，末页不出现；该游标只是 keyset 位置，不是授权凭证。与原 `auditor` 作用域列表互不影响，不新增表/迁移/事件。
+
 ### GET /v1/admin/audit/tool-calls/summary（v0.122）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS，无/错 key 401），跨全部 tenant/workspace/agent 的只读工具生命周期聚合；它不是 embed auditor 的替代授权，仍不返回事件行、run/call id、用户标识、参数、结果、错误文案或模型文本。查询参数与响应 `ToolCallAuditSummaryView` 同上行：`runId`、`externalUserId`、`toolName`、`eventType` 可选，`from`/`to` 必填（带 offset ISO-8601 时间，`[from,to)` 最长 31 天）；过滤在全局范围内收窄。返回 `totalEvents`/`startedEvents`/`completedEvents`/`failedEvents` 与按 `totalEvents DESC, toolName ASC` 的 `tools[]` 计数；缺失/空白工具名归 `unknown-tool`。窗口内所有匹配事件都统计，不截断/抽样，无分页/额外响应头；无新表/迁移/事件，不写库、不调用工具。见 [ADR 0122](0122-admin-audit-summary.md)。

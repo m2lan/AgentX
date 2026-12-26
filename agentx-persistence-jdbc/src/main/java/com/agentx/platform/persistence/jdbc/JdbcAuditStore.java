@@ -44,6 +44,28 @@ public final class JdbcAuditStore implements AuditStore, ToolCallAuditForwardSto
         StringBuilder sql = selectEvents(
             "e.run_id, e.sequence, e.type, e.occurred_at, e.data_json, r.external_user_id");
         List<Object> arguments = scopeArguments(tenantId, workspaceId, agentId);
+        return readPage(sql, arguments, filter, after, limit);
+    }
+
+    @Override
+    public List<ToolCallAudit> findToolCallsAll(
+        ToolCallAuditFilter filter,
+        ToolCallAuditCursor after,
+        int limit
+    ) {
+        StringBuilder sql = selectAllEvents(
+            "e.run_id, e.sequence, e.type, e.occurred_at, e.data_json, r.external_user_id");
+        List<Object> arguments = new ArrayList<>();
+        return readPage(sql, arguments, filter, after, limit);
+    }
+
+    private List<ToolCallAudit> readPage(
+        StringBuilder sql,
+        List<Object> arguments,
+        ToolCallAuditFilter filter,
+        ToolCallAuditCursor after,
+        int limit
+    ) {
         appendFilter(sql, arguments, filter);
         if (after != null) {
             sql.append(

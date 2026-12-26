@@ -53,6 +53,33 @@ public final class ToolCallAuditService {
     }
 
     /**
+     * Admin-only newest-first metadata page across all scopes. The caller has
+     * already been authenticated by admin key; filters narrow the global view
+     * and limit/cursor keep the same bounds and keyset semantics as
+     * {@link #page}.
+     */
+    public ToolCallAuditPage pageAll(ToolCallAuditQuery query) {
+        Objects.requireNonNull(query, "query");
+        ToolCallAuditFilter filter = validateSummaryFilter(
+            query.runId(),
+            query.externalUserId(),
+            query.toolName(),
+            query.eventType(),
+            query.from(),
+            query.to()
+        );
+        ToolCallAuditCursor after = query.cursor() == null
+            ? null
+            : decodeCursor(query.cursor());
+        int limit = query.limit() == null ? DEFAULT_LIMIT : query.limit();
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_LIMIT);
+        }
+        return readAll(filter, after, limit);
+    }
+
+    /**
      * Bounded export read using the same scope and filter validation as
      * {@link #page}. The query's {@code limit} is ignored; {@code maxRows}
      * bounds the returned metadata rows and a non-null cursor means more rows
@@ -193,6 +220,22 @@ public final class ToolCallAuditService {
             validated.after(),
             maximum + 1
         );
+        if (rows.size() <= maximum) {
+            return new ToolCallAuditPage(rows, null);
+        }
+        List<ToolCallAudit> items = List.copyOf(rows.subList(0, maximum));
+        ToolCallAudit last = items.get(items.size() - 1);
+        String nextCursor = new ToolCallAuditCursor(
+            last.occurredAt(), last.sequence(), last.runId()).encode();
+        return new ToolCallAuditPage(items, nextCursor);
+    }
+
+    private ToolCallAuditPage readAll(
+        ToolCallAuditFilter filter,
+        ToolCallAuditCursor after,
+        int maximum
+    ) {
+        List<ToolCallAudit> rows = audit.findToolCallsAll(filter, after, maximum + 1);
         if (rows.size() <= maximum) {
             return new ToolCallAuditPage(rows, null);
         }

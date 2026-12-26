@@ -2,22 +2,27 @@ package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAudit;
+import com.agentx.platform.core.audit.ToolCallAuditCursor;
 import com.agentx.platform.core.audit.ToolCallAuditFilter;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.ToolCallAuditSummary;
 import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.RunEventTypes;
+import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AdminAuditSummaryControllerTest {
@@ -28,6 +33,11 @@ class AdminAuditSummaryControllerTest {
     @Test
     void returnsGlobalAuditCountsAndRejectsMissingKeyOrWindow() {
         AtomicReference<ToolCallAuditFilter> captured = new AtomicReference<>();
+        AtomicReference<ToolCallAuditFilter> listFilter = new AtomicReference<>();
+        AtomicReference<ToolCallAuditCursor> listAfter = new AtomicReference<>();
+        AtomicReference<Integer> listLimit = new AtomicReference<>();
+        Instant from = Instant.parse("2026-12-26T10:00:00Z");
+        Instant to = Instant.parse("2026-12-26T11:00:00Z");
         AuditStore store = new AuditStore() {
             @Override
             public List<ToolCallAudit> findToolCalls(
@@ -51,13 +61,31 @@ class AdminAuditSummaryControllerTest {
                     1,
                     List.of(new ToolCallAuditToolSummary("lookup_customer", 3, 1, 1, 1)));
             }
+
+            @Override
+            public List<ToolCallAudit> findToolCallsAll(
+                ToolCallAuditFilter filter,
+                ToolCallAuditCursor after,
+                int limit
+            ) {
+                listFilter.set(filter);
+                listAfter.set(after);
+                listLimit.set(limit);
+                return List.of(
+                    new ToolCallAudit(
+                        "run_1", "alice", "call_1", "lookup_customer",
+                        RunEventTypes.TOOL_CALL_STARTED, 3, to.minusSeconds(3)),
+                    new ToolCallAudit(
+                        "run_1", "alice", "call_2", "lookup_customer",
+                        RunEventTypes.TOOL_CALL_COMPLETED, 2, to.minusSeconds(2)),
+                    new ToolCallAudit(
+                        "run_1", "alice", "call_3", "lookup_customer",
+                        RunEventTypes.TOOL_CALL_FAILED, 1, to.minusSeconds(1)));
+            }
         };
         AdminAuditSummaryController controller = new AdminAuditSummaryController(
             new AdminKeyVerifier(ADMIN_KEY),
             new ToolCallAuditService(store));
-        Instant from = Instant.parse("2026-12-26T10:00:00Z");
-        Instant to = Instant.parse("2026-12-26T11:00:00Z");
-
         ToolCallAuditSummaryView view = controller.summary(
             ADMIN_KEY,
             "run_1",
@@ -77,9 +105,33 @@ class AdminAuditSummaryControllerTest {
             "run_1", "alice", "lookup_customer",
             RunEventTypes.TOOL_CALL_STARTED, from, to), captured.get());
 
+        ResponseEntity<List<ToolCallAuditView>> page = controller.toolCalls(
+            ADMIN_KEY,
+            2,
+            "run_1",
+            "alice",
+            "lookup_customer",
+            RunEventTypes.TOOL_CALL_STARTED,
+            from.toString(),
+            to.toString(),
+            null);
+        assertEquals(200, page.getStatusCode().value());
+        assertEquals(2, page.getBody().size());
+        assertEquals("call_1", page.getBody().get(0).toolCallId());
+        assertNotNull(page.getHeaders().getFirst(AuditController.NEXT_CURSOR_HEADER));
+        assertEquals(new ToolCallAuditFilter(
+            "run_1", "alice", "lookup_customer",
+            RunEventTypes.TOOL_CALL_STARTED, from, to), listFilter.get());
+        assertNull(listAfter.get());
+        assertEquals(3, listLimit.get());
+
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,
                 () -> controller.summary(ADMIN_KEY, null, null, null, null, null, null)).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> controller.toolCalls(ADMIN_KEY, 0, null, null, null, null,
+                    null, null, null)).code());
         assertEquals(PlatformException.Code.UNAUTHENTICATED,
             assertThrows(PlatformException.class,
                 () -> controller.summary(null, null, null, null, null,

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.131）
+# 验收运行手册与当前状态（v0.132）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -76,17 +76,18 @@
 | `<agentx-chat>` 类型声明（v0.118） | 通过（2026-12-26） | `agentx-chat.d.mts`；tsc strict NodeNext 创建组件/调用方法校验退出 0 |
 | `<agentx-chat>` 类型化事件（v0.119） | 通过（2026-12-26） | `AgentXChatEventMap` 与 add/removeEventListener 重载；tsc strict NodeNext detail 类型校验退出 0 |
 | 当前边界文档校正（v0.120） | 完成（2026-12-26） | README 过时边界同步；`git diff --check`；无代码/测试/API/DB 变更 |
-| 管理员应用信息（v0.121） | 通过（2026-12-26） | `AdminApplicationInfoControllerTest`：版本/JVM/startedAt/uptime/checkedAt 与 401；Maven 326/322，PG 326/326（端口 55487） |
-| admin 全局工具调用审计聚合（v0.122） | 通过（2026-12-26） | `AdminAuditSummaryControllerTest` 映射/过滤透传/缺时间窗 400/401；`JdbcPersistenceTest` 跨 tenant 全局聚合；Maven 326/322，PG 326/326（端口 55487） |
-| Prometheus 应用版本信息（v0.123） | 通过（2026-12-26） | `RuntimeMetricsPrometheusTest` 断言 `agentx_app_info{version=...} 1`；复用 manifest version；Maven 326/322，PG 326/326（端口 55487） |
-| admin 聚合健康（v0.124） | 通过（2026-12-26） | `AdminHealthControllerTest` H2 200、down DataSource 503、version/checkedAt、401；Maven 326/322，PG 326/326（端口 55487） |
+| 管理员应用信息（v0.121） | 通过（2026-12-26） | `AdminApplicationInfoControllerTest`：版本/JVM/startedAt/uptime/checkedAt 与 401；Maven 326/322，PG 326/326（端口 55488） |
+| admin 全局工具调用审计聚合（v0.122） | 通过（2026-12-26） | `AdminAuditSummaryControllerTest` 映射/过滤透传/缺时间窗 400/401；`JdbcPersistenceTest` 跨 tenant 全局聚合；Maven 326/322，PG 326/326（端口 55488） |
+| Prometheus 应用版本信息（v0.123） | 通过（2026-12-26） | `RuntimeMetricsPrometheusTest` 断言 `agentx_app_info{version=...} 1`；复用 manifest version；Maven 326/322，PG 326/326（端口 55488） |
+| admin 聚合健康（v0.124） | 通过（2026-12-26） | `AdminHealthControllerTest` H2 200、down DataSource 503、version/checkedAt、401；Maven 326/322，PG 326/326（端口 55488） |
 | Prometheus 版本指标接线测试（v0.125） | 通过（2026-12-26） | `AdminMetricsControllerTest` scrape 断言 `agentx_app_info{version=<ApplicationBuildInfo.version()>} 1`；无生产代码变化 |
 | `<agentx-chat>` 输入法组合态 Enter 保护（v0.126） | 通过（2026-12-26） | `agentx-chat.test.mjs` 第 7 个测试：isComposing Enter 不发送/不 preventDefault，普通 Enter 仍发送；Node 总 23 |
-| Prometheus 应用启动时间/uptime（v0.127） | 通过（2026-12-26） | `AdminMetricsControllerTest` 断言 startedAt=NOW-90s、uptime=90 与 start timestamp；Maven 326/322，PG 326/326（端口 55487） |
+| Prometheus 应用启动时间/uptime（v0.127） | 通过（2026-12-26） | `AdminMetricsControllerTest` 断言 startedAt=NOW-90s、uptime=90 与 start timestamp；Maven 326/322，PG 326/326（端口 55488） |
 | `<agentx-chat>` 错误气泡 role=alert（v0.128） | 通过（2026-12-26） | `agentx-chat.test.mjs` 429 安全错误测试断言 `.bubble.error` 的 role=alert；Node 仍 23 |
 | admin 观测验收脚本（v0.129） | 通过（2026-12-26） | 真实 0.128 JAR + 临时 SQLite：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`，version=0.128.0-SNAPSHOT、databaseReachable=True、prometheusAppInfo=true、prometheusUptimeSeconds=1 |
 | iframe host helper 高度上限（v0.130） | 通过（2026-12-26） | `iframe-host.test.mjs`：maxHeight=400 将 999 夹为 400，maxHeight=0 不设 src；Node 仍 23 |
 | `<agentx-chat>` 流式自动滚动（v0.131） | 通过（2026-12-26） | `agentx-chat.test.mjs` 首测用可控 scrollHeight/scrollTop，每个 agentx-event 重置 scrollTop=0 后最终断言 500；Node 仍 23 |
+| admin 全局工具调用审计列表（v0.132） | 通过（2026-12-26） | `JdbcPersistenceTest` 跨 tenant 8 行/limit=3→5 行 keyset；`AdminAuditSummaryControllerTest` list 字段/limit+1/Next-Cursor/limit=0 400；Maven 326/322，PG 326/326（端口 55488） |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -116,7 +117,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.131.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.132.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -514,48 +515,53 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 
 ## 77. 管理员应用信息（已验证，v0.121）
 
-admin-key-only `GET /v1/admin/info`（无 CORS、无/错 key 401）返回 `ApplicationInfoView{version,javaVersion,startedAt,uptimeSeconds,checkedAt}`：version 来自 class Package 的 Implementation-Version（空白→`unknown`），javaVersion 来自 `java.version`（缺省 `unknown`），startedAt 为控制器构造时 Clock，uptime=max(0, checkedAt-startedAt 秒)，checkedAt 为请求时 Clock；不返回 key/token/env/path/host/db/connector 配置，无写库/表/迁移/事件。`AdminApplicationInfoControllerTest` 1 个测试覆盖字段与 401；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55487`，一次性容器已清理，日志 `target/postgres-acceptance-v0121.log`）；Node 23 测试不变。
+admin-key-only `GET /v1/admin/info`（无 CORS、无/错 key 401）返回 `ApplicationInfoView{version,javaVersion,startedAt,uptimeSeconds,checkedAt}`：version 来自 class Package 的 Implementation-Version（空白→`unknown`），javaVersion 来自 `java.version`（缺省 `unknown`），startedAt 为控制器构造时 Clock，uptime=max(0, checkedAt-startedAt 秒)，checkedAt 为请求时 Clock；不返回 key/token/env/path/host/db/connector 配置，无写库/表/迁移/事件。`AdminApplicationInfoControllerTest` 1 个测试覆盖字段与 401；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55488`，一次性容器已清理，日志 `target/postgres-acceptance-v0121.log`）；Node 23 测试不变。
 真实 `agentx-server-0.121.0-SNAPSHOT.jar` + 临时 SQLite 启动探测返回 `{"version":"0.121.0-SNAPSHOT","javaVersion":"17.0.10","startedAt":"...","uptimeSeconds":1,"checkedAt":"..."}`；探测进程与临时 DB 已清理。
 
 ## 78. admin 全局工具调用审计聚合（已验证，v0.122）
 
-admin-key-only `GET /v1/admin/audit/tool-calls/summary`（无 CORS、无/错 key 401）跨全部 tenant/workspace/agent 聚合工具生命周期计数。`ToolCallAuditService.summaryAll` 不依赖 Principal/角色，复用过滤校验；`from`/`to` 必填（`[from,to)`、最长 31 天），可按 `runId`/`externalUserId`/`toolName`/`eventType` 收窄。返回 `ToolCallAuditSummaryView` 计数与按 `totalEvents DESC, toolName ASC` 的 `tools[]`，不含事件行/用户标识/参数/结果/错误/模型文本；无写库/新表/迁移/事件。`AuditStore.summarizeAllToolCalls` 默认抛 UnsupportedOperationException，`JdbcAuditStore` 覆盖为无 scope 条件的只读聚合（复用 appendFilter；原 `summarizeToolCalls(scope)` 语义不变）。测试：`JdbcPersistenceTest.auditSummaryAggregatesWithinScopeAndHonoursTheSameFilters` 增加跨 tenant 全局断言，`AdminAuditSummaryControllerTest` 覆盖字段/过滤/缺窗口 400/401；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55487`，一次性容器已清理，日志 `target/postgres-acceptance-v0122.log`）；Node 仍 **23** 测试。
+admin-key-only `GET /v1/admin/audit/tool-calls/summary`（无 CORS、无/错 key 401）跨全部 tenant/workspace/agent 聚合工具生命周期计数。`ToolCallAuditService.summaryAll` 不依赖 Principal/角色，复用过滤校验；`from`/`to` 必填（`[from,to)`、最长 31 天），可按 `runId`/`externalUserId`/`toolName`/`eventType` 收窄。返回 `ToolCallAuditSummaryView` 计数与按 `totalEvents DESC, toolName ASC` 的 `tools[]`，不含事件行/用户标识/参数/结果/错误/模型文本；无写库/新表/迁移/事件。`AuditStore.summarizeAllToolCalls` 默认抛 UnsupportedOperationException，`JdbcAuditStore` 覆盖为无 scope 条件的只读聚合（复用 appendFilter；原 `summarizeToolCalls(scope)` 语义不变）。测试：`JdbcPersistenceTest.auditSummaryAggregatesWithinScopeAndHonoursTheSameFilters` 增加跨 tenant 全局断言，`AdminAuditSummaryControllerTest` 覆盖字段/过滤/缺窗口 400/401；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55488`，一次性容器已清理，日志 `target/postgres-acceptance-v0122.log`）；Node 仍 **23** 测试。
 
 ## 79. Prometheus 应用版本信息（已验证，v0.123）
 
-抽出包内 `ApplicationBuildInfo.version()`（`Package.getImplementationVersion()`，null/空白→`unknown`），`AdminApplicationInfoController` 与 `AdminMetricsController` 共用。`RuntimeMetricsPrometheus.render(snapshot, generatedAt, applicationVersion)` 新增 `# HELP/# TYPE agentx_app_info gauge` 和 `agentx_app_info{version="..."} 1`（使用既有 label 转义，位于 oauth_state_rows 后、generated_timestamp 前；旧两参重载保留默认 `unknown`）。admin key、无 CORS、no-store 不变；无新 DB 查询/表/迁移/事件。`RuntimeMetricsPrometheusTest` 校验 `0.123.0-SNAPSHOT` 样本。默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55487`，一次性容器已清理，日志 `target/postgres-acceptance-v0123.log`）；Node 仍 **23** 测试。
+抽出包内 `ApplicationBuildInfo.version()`（`Package.getImplementationVersion()`，null/空白→`unknown`），`AdminApplicationInfoController` 与 `AdminMetricsController` 共用。`RuntimeMetricsPrometheus.render(snapshot, generatedAt, applicationVersion)` 新增 `# HELP/# TYPE agentx_app_info gauge` 和 `agentx_app_info{version="..."} 1`（使用既有 label 转义，位于 oauth_state_rows 后、generated_timestamp 前；旧两参重载保留默认 `unknown`）。admin key、无 CORS、no-store 不变；无新 DB 查询/表/迁移/事件。`RuntimeMetricsPrometheusTest` 校验 `0.123.0-SNAPSHOT` 样本。默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55488`，一次性容器已清理，日志 `target/postgres-acceptance-v0123.log`）；Node 仍 **23** 测试。
 
 ## 80. admin 聚合健康（已验证，v0.124）
 
-admin-key-only `GET /v1/admin/health`（无 CORS、无/错 key 401）复用数据库 `SELECT 1` 探测并返回 `AdminHealthView{databaseReachable,version,checkedAt}`：可达 200、不可达 503；失败只返回 `databaseReachable=false`，不暴露驱动/异常/连接串/凭据；`version` 复用 `ApplicationBuildInfo.version()`，`checkedAt` 为 Clock。`AdminDatabaseHealthController.probe(DataSource)` 提为包内静态供原 `/v1/admin/health/database` 与新聚合端点共用；无写库/新表/迁移/事件，不替代数据库专用端点、进程存活或外部 SLA。`AdminHealthControllerTest` 1 个测试（H2 up/down、version/checkedAt、401）；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55487`，一次性容器已清理，日志 `target/postgres-acceptance-v0124.log`）；Node 仍 **23** 测试。
+admin-key-only `GET /v1/admin/health`（无 CORS、无/错 key 401）复用数据库 `SELECT 1` 探测并返回 `AdminHealthView{databaseReachable,version,checkedAt}`：可达 200、不可达 503；失败只返回 `databaseReachable=false`，不暴露驱动/异常/连接串/凭据；`version` 复用 `ApplicationBuildInfo.version()`，`checkedAt` 为 Clock。`AdminDatabaseHealthController.probe(DataSource)` 提为包内静态供原 `/v1/admin/health/database` 与新聚合端点共用；无写库/新表/迁移/事件，不替代数据库专用端点、进程存活或外部 SLA。`AdminHealthControllerTest` 1 个测试（H2 up/down、version/checkedAt、401）；默认 Maven **326 run / 322 pass / 4 skipped**，Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55488`，一次性容器已清理，日志 `target/postgres-acceptance-v0124.log`）；Node 仍 **23** 测试。
 
 ## 81. Prometheus 版本指标接线测试（已验证，v0.125）
 
-在 `AdminMetricsControllerTest.prometheusScrapeUsesTheSameAdminKeyAndRendersPointInTimeGauges` 增加断言：`agentx_app_info{version="<ApplicationBuildInfo.version()>"} 1\n` 出现在响应中，确认控制器实际把 manifest 版本传给渲染器。仅测试/文档变更，无生产代码/API/配置/DB 变化。默认 Maven **326 run / 322 pass / 4 skipped**，日志 `target/maven-test-v0125.log`；生产代码与 v0.124 相同，PostgreSQL 16 的 **326/326**（`-HostPort 55487`，日志 `target/postgres-acceptance-v0124.log`）仍适用；Node 仍 **23** 测试。
+在 `AdminMetricsControllerTest.prometheusScrapeUsesTheSameAdminKeyAndRendersPointInTimeGauges` 增加断言：`agentx_app_info{version="<ApplicationBuildInfo.version()>"} 1\n` 出现在响应中，确认控制器实际把 manifest 版本传给渲染器。仅测试/文档变更，无生产代码/API/配置/DB 变化。默认 Maven **326 run / 322 pass / 4 skipped**，日志 `target/maven-test-v0125.log`；生产代码与 v0.124 相同，PostgreSQL 16 的 **326/326**（`-HostPort 55488`，日志 `target/postgres-acceptance-v0124.log`）仍适用；Node 仍 **23** 测试。
 
 ## 82. `<agentx-chat>` 输入法组合态 Enter 保护（已验证，v0.126）
 
-`agentx-chat.mjs` 的 textarea keydown listener 开头 `if (event.isComposing || event.keyCode === 229) return;`：组合态不触发 Enter 发送、Escape 取消或 preventDefault；组合结束后 Enter 发送、Shift+Enter 换行、Escape 取消与 accessibility 语义不变。`agentx-chat.test.mjs` 第 7 个测试用 jsdom `KeyboardEvent({isComposing:true})` 断言不发送/不 preventDefault，随后普通 Enter 仍发送并 preventDefault；chat 7 个、Node 总 **24**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0126.log`。仅前端组件/Node 测试无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.124 生产代码，`-HostPort 55487`）适用。
+`agentx-chat.mjs` 的 textarea keydown listener 开头 `if (event.isComposing || event.keyCode === 229) return;`：组合态不触发 Enter 发送、Escape 取消或 preventDefault；组合结束后 Enter 发送、Shift+Enter 换行、Escape 取消与 accessibility 语义不变。`agentx-chat.test.mjs` 第 7 个测试用 jsdom `KeyboardEvent({isComposing:true})` 断言不发送/不 preventDefault，随后普通 Enter 仍发送并 preventDefault；chat 7 个、Node 总 **24**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0126.log`。仅前端组件/Node 测试无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.124 生产代码，`-HostPort 55488`）适用。
 
 ## 83. Prometheus 应用启动时间/uptime（已验证，v0.127）
 
-`AdminMetricsController` 构造时捕获 `Clock.instant()` 作为 startedAt（包内四参构造器供确定性测试），调用四参 `RuntimeMetricsPrometheus.render(snapshot, now, version, startedAt)` 输出 `agentx_app_started_timestamp_seconds`（Unix 秒，3 位小数）与 `agentx_app_uptime_seconds`（`max(0, Duration.between(startedAt, generatedAt).getSeconds())`）。三参 render 保持只输出 app_info；仍 admin key/no CORS/no-store，无新 DB 查询/表/迁移/事件。`AdminMetricsControllerTest` 用 `startedAt=NOW-90s` 断言两指标和 uptime=90。默认 Maven **326 run / 322 pass / 4 skipped**（日志 `target/maven-test-v0127b.log`），Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55487`，一次性容器已清理，日志 `target/postgres-acceptance-v0127.log`）；Node 仍 **23** 测试。
+`AdminMetricsController` 构造时捕获 `Clock.instant()` 作为 startedAt（包内四参构造器供确定性测试），调用四参 `RuntimeMetricsPrometheus.render(snapshot, now, version, startedAt)` 输出 `agentx_app_started_timestamp_seconds`（Unix 秒，3 位小数）与 `agentx_app_uptime_seconds`（`max(0, Duration.between(startedAt, generatedAt).getSeconds())`）。三参 render 保持只输出 app_info；仍 admin key/no CORS/no-store，无新 DB 查询/表/迁移/事件。`AdminMetricsControllerTest` 用 `startedAt=NOW-90s` 断言两指标和 uptime=90。默认 Maven **326 run / 322 pass / 4 skipped**（日志 `target/maven-test-v0127b.log`），Docker PostgreSQL 16 全量 **326/326**（`-HostPort 55488`，一次性容器已清理，日志 `target/postgres-acceptance-v0127.log`）；Node 仍 **23** 测试。
 
 ## 84. `<agentx-chat>` 错误气泡 role=alert（已验证，v0.128）
 
-`AgentXChatElement._append(role,text)` 在 role==='error' 时调用 `setAttribute('role','alert')`；仍使用 textContent，不改变错误事件 `agentx-error`、状态 role=status、取消或审批语义。`agentx-chat.test.mjs` 429 安全错误测试断言 `.bubble.error` 的 role 为 alert；Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0128.log`。仅前端组件/Node 测试，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.127 生产代码，`-HostPort 55487`）适用。
+`AgentXChatElement._append(role,text)` 在 role==='error' 时调用 `setAttribute('role','alert')`；仍使用 textContent，不改变错误事件 `agentx-error`、状态 role=status、取消或审批语义。`agentx-chat.test.mjs` 429 安全错误测试断言 `.bubble.error` 的 role 为 alert；Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0128.log`。仅前端组件/Node 测试，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.127 生产代码，`-HostPort 55488`）适用。
 
 ## 85. admin 观测验收脚本（已验证，v0.129）
 
-新增 `scripts/verify-admin-observability.ps1 -ServerJar <jar>`：读取 JAR manifest 的 Implementation-Version，随机 loopback 端口/临时 SQLite/随机 admin key 与 signing secret 启动真实 JAR，轮询 `/v1/admin/health` 并断言 databaseReachable=true；调用 `/v1/admin/info` 断言 version 等于 manifest、uptimeSeconds≥0、startedAt/checkedAt 存在；抓取 `/v1/admin/metrics/prometheus` 断言 app_info 版本、非负 uptime 与 start timestamp；无 admin key 的 `/v1/admin/health` 必须 401。输出安全摘要，不打印 admin key/signing secret/DB 路径，finally 停止 java 并清理临时 SQLite（含 shm/wal）；脚本不计 Maven 测试数。用 `agentx-server-0.128.0-SNAPSHOT.jar` 实跑：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`、`version=0.128.0-SNAPSHOT`、`databaseReachable=True`、`prometheusAppInfo=true`、`prometheusUptimeSeconds=1`，日志 `target/admin-observability-acceptance-v0129.log`。无 Java 测试变更：Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55487`），Node **23**。
+新增 `scripts/verify-admin-observability.ps1 -ServerJar <jar>`：读取 JAR manifest 的 Implementation-Version，随机 loopback 端口/临时 SQLite/随机 admin key 与 signing secret 启动真实 JAR，轮询 `/v1/admin/health` 并断言 databaseReachable=true；调用 `/v1/admin/info` 断言 version 等于 manifest、uptimeSeconds≥0、startedAt/checkedAt 存在；抓取 `/v1/admin/metrics/prometheus` 断言 app_info 版本、非负 uptime 与 start timestamp；无 admin key 的 `/v1/admin/health` 必须 401。输出安全摘要，不打印 admin key/signing secret/DB 路径，finally 停止 java 并清理临时 SQLite（含 shm/wal）；脚本不计 Maven 测试数。用 `agentx-server-0.128.0-SNAPSHOT.jar` 实跑：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`、`version=0.128.0-SNAPSHOT`、`databaseReachable=True`、`prometheusAppInfo=true`、`prometheusUptimeSeconds=1`，日志 `target/admin-observability-acceptance-v0129.log`。无 Java 测试变更：Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55488`），Node **23**。
 
 ## 86. iframe host helper 高度上限（已验证，v0.130）
 
-`attachAgentXFrame` 新增可选 `maxHeight`（正整数，默认 100000；0/负数/非整数在设置 src 前抛 `AgentXFrameConfigError`）。resize 消息仍须来源/origin/type/正整数 height 校验，通过后设置 `Math.min(height, maxHeight)px`；不改变消息协议、frame 内容或 cleanup。`agentx-frame-host.d.mts` 增加 `maxHeight?: number`。jsdom `iframe-host.test.mjs` 现有 2 个测试扩展：maxHeight=400 时 999→400，非法 maxHeight=0 不设置 src；Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-iframe-host-v0130.log`。仅前端 helper/测试/类型声明，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55487`）适用。
+`attachAgentXFrame` 新增可选 `maxHeight`（正整数，默认 100000；0/负数/非整数在设置 src 前抛 `AgentXFrameConfigError`）。resize 消息仍须来源/origin/type/正整数 height 校验，通过后设置 `Math.min(height, maxHeight)px`；不改变消息协议、frame 内容或 cleanup。`agentx-frame-host.d.mts` 增加 `maxHeight?: number`。jsdom `iframe-host.test.mjs` 现有 2 个测试扩展：maxHeight=400 时 999→400，非法 maxHeight=0 不设置 src；Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-iframe-host-v0130.log`。仅前端 helper/测试/类型声明，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55488`）适用。
 
 ## 87. `<agentx-chat>` 流式自动滚动（已验证，v0.131）
 
-每个 `message.delta` 将 `event.text` 追加到 `assistant.textContent` 后设 `this._messages.scrollTop = this._messages.scrollHeight`；`run.completed` 用 `finalRun.reply` 替换文本后也执行一次；不改变事件顺序/文本安全渲染/状态/错误/取消/API。`agentx-chat.test.mjs` 首个测试用自定义 scrollHeight=500、scrollTop 存储，在每个 agentx-event 把 scrollTop 重置 0，最终断言 500；chat 7 个、Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0131.log`。仅前端组件/Node 测试，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55487`）适用。
+每个 `message.delta` 将 `event.text` 追加到 `assistant.textContent` 后设 `this._messages.scrollTop = this._messages.scrollHeight`；`run.completed` 用 `finalRun.reply` 替换文本后也执行一次；不改变事件顺序/文本安全渲染/状态/错误/取消/API。`agentx-chat.test.mjs` 首个测试用自定义 scrollHeight=500、scrollTop 存储，在每个 agentx-event 把 scrollTop 重置 0，最终断言 500；chat 7 个、Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0131.log`。仅前端组件/Node 测试，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55488`）适用。
+
+## 88. admin 全局工具调用审计列表（已验证，v0.132）
+
+admin-key-only `GET /v1/admin/audit/tool-calls`（无 CORS、无/错 key 401）跨全部 tenant/workspace/agent 返回 `ToolCallAuditView[]` 的 7 个安全字段（runId、externalUserId、toolCallId、toolName、eventType、sequence、occurredAt），不含参数/结果/错误/模型文本/审批细节。`limit` 默认 100、范围 1–500；`cursor` 用既有 `X-AgentX-Audit-Next-Cursor`（仅更多时出现）；filters `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 可收窄，排序 `(occurredAt DESC, sequence DESC, runId DESC)`。
+`AuditStore.findToolCallsAll` 默认抛 UnsupportedOperationException，`JdbcAuditStore` 覆盖为无 scope 查询并与 scoped 查询共用 `readPage` keyset/toolName 后置筛选。`ToolCallAuditService.pageAll` 不依赖 Principal，复用过滤/limit/cursor 校验。旧 auditor scoped 接口与 v0.122 admin summary 语义不变；无新表/迁移/事件。测试扩展 `JdbcPersistenceTest`（全局 8 行、limit=3 后 5 行）与 `AdminAuditSummaryControllerTest`（字段/limit+1/Next-Cursor/limit=0 400）；Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0132.log`），Docker PostgreSQL 16 **326/326**（`-HostPort 55488`，一次性容器已清理，`target/postgres-acceptance-v0132.log`）；Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 

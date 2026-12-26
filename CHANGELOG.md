@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.131 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.132 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -130,3 +130,4 @@
 - **v0.129**：新增 admin 观测真服务验收脚本，覆盖 health/info/prometheus、401 与 manifest 版本。
 - **v0.130**：`attachAgentXFrame` 新增 `maxHeight`（默认 100000）并限制 resize 高度。
 - **v0.131**：`<agentx-chat>` 流式 delta 和最终回复写入后自动滚动消息区到底部。
+- **v0.132**：admin-only `GET /v1/admin/audit/tool-calls` 跨全部作用域分页返回工具调用元数据。

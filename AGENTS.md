@@ -212,6 +212,8 @@
 
 - `<agentx-chat>` 流式自动滚动（v0.131）：message.delta 追加 textContent 后与 run.completed 最终回复替换后均设 `this._messages.scrollTop = this._messages.scrollHeight`；不改事件/安全渲染/状态/接口。agentx-chat.test.mjs 首个测试用可定义 scrollHeight/scrollTop 并在每个 agentx-event 重置 scrollTop=0，最终断言 500；Node 仍 23、Maven 326/322/4 skipped、PG 326/326 不变。
 
+- admin 全局工具调用审计列表（v0.132）：新 GET /v1/admin/audit/tool-calls（AdminAuditSummaryController.toolCalls）admin-key-only/无CORS/401，跨全部 scope；limit 默认100范围1..500，cursor 用既有 X-AgentX-Audit-Next-Cursor；返回 ToolCallAuditView 7 安全字段，无参数/结果/错误/模型文本。AuditStore.findToolCallsAll 默认抛 UnsupportedOperationException，JdbcAuditStore 覆盖为无 scope 查询并共用 readPage（排序 occurredAt DESC,sequence DESC,runId DESC，toolName 后置筛选）；ToolCallAuditService.pageAll 复用 validateSummaryFilter/limit/cursor。旧 auditor scoped 接口/ v0.122 summary 不变；无新表/迁移/事件。测试扩展 JdbcPersistenceTest 和 AdminAuditSummaryControllerTest（无新方法）；Maven 326 run/322 pass/4 skipped，PG 326/326（55488），Node 23。
+
 ## 验证
 
 ```powershell
