@@ -160,6 +160,8 @@
 
 - OAuth 配置只读目录（v0.105）：admin-only `GET /v1/admin/oauth/configuration`（不开放 CORS）读取 enabled 配置与可选 OAuthClientsProperties/OAuthAuthorizationCodeProperties，返回 `OAuthConfigurationView{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序；共享 client 仅 name/allowedTools/scopes/tokenUriConfigured/revocationUriConfigured/expirySkewSeconds/requestTimeoutMs，用户 provider 另 authorization/redirect URI 配置布尔；绝不返回 clientId/clientSecret/URI 原文/token，不触发 OAuth、不调用 toClients/toProviders、不改配置/缓存；无表/迁移/事件，无/错 key 401。测试覆盖安全字段/关闭/401；文档/计数/PG 同步。
 
+- 真实浏览器 Accessibility 树 smoke（v0.106）：`browser-host.html` 直接聊天完成后设 `window.__agentxA11yReady=true` 并等待 `__agentxA11yContinue(ok)`；`browser-host.mjs` 看到 ready 后 CDP `Accessibility.enable`/`getFullAXTree`，断言 region/"Browser acceptance"、log、status、textbox/"Message"、button/"Send"、button/"New"；通过后继续 iframe smoke，最终追加 `axTreeSemantics=true`。仍是 Edge/Chrome 自动 smoke，不是屏幕阅读器/键盘矩阵/WCAG/完整 a11y；不改产品/API，不增 Maven/Node 计数。
+
 ## 验证
 
 ```powershell

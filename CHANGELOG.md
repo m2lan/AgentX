@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.105 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.106 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -104,3 +104,4 @@
 - **v0.103**：iframe fragment 新增可选 `session-id`，组件首条消息直接复用该会话且不创建新会话；真实 Edge/Chrome iframe smoke 校验复用。
 - **v0.104**：iframe fragment 新增可选 `theme`（`light|dark|auto`），透传到组件同名属性；真实 Edge/Chrome iframe smoke 验证暗色主题。
 - **v0.105**：admin-key `GET /v1/admin/oauth/configuration` 只读列出共享 OAuth client 与用户授权 provider 的安全配置字段。
+- **v0.106**：真实 Edge/Chrome 浏览器验收新增 CDP Accessibility 树断言，验证组件 region/log/status/textbox/buttons 可访问语义。

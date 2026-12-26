@@ -134,6 +134,14 @@ try {
     throw new Error('chat component did not render the expected reply');
   }
 
+  window.__agentxA11yReady = true;
+  const axPassed = await new Promise((resolve) => {
+    window.__agentxA11yContinue = resolve;
+  });
+  if (!axPassed) {
+    throw new Error('browser accessibility tree did not expose chat semantics');
+  }
+
   // Remove the token-bearing attribute before the DOM is dumped.
   chat.remove();
 
@@ -208,6 +216,7 @@ try {
     `sessionsListed=true`,
     `runsListed=true`,
     `a11ySemantics=true`,
+    `axTreeSemantics=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,
   ].join('\n'));

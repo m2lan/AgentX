@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.105）
+# 验收运行手册与当前状态（v0.106）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -61,6 +61,7 @@
 | iframe session-id 续接（v0.103） | 通过（2026-12-26） | `iframe-config.test.mjs` 3 个；真实 Edge/Chrome iframe smoke 均校验组件 session-id 与 `frameRun.sessionId` 复用 SDK 会话；Node 总 20 |
 | iframe theme 透传（v0.104） | 通过（2026-12-26） | `iframe-config.test.mjs` 4 个；真实 Edge/Chrome iframe smoke 校验 theme=dark 与 computed `--agentx-chat-bg=#111827`；Node 总 21 |
 | OAuth 配置只读目录（v0.105） | 通过（2026-12-26） | `OAuthConfigurationControllerTest` 共享 client/用户 provider 安全字段、关闭空列表与 401；Maven 317 run / 313 pass，PG 317/317（端口 55477） |
+| 真实浏览器 Accessibility 树 smoke（v0.106） | 通过（2026-12-26） | CDP `Accessibility.getFullAXTree` 在 Edge/Chrome 均验证 region/log/status/textbox/Send/New 与 `axTreeSemantics=true` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55477 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **317 run / 317 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55477/agentx_test` |
@@ -90,7 +91,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.105.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.106.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -425,6 +426,10 @@ admin-key-only `GET /v1/admin/connectors/mcp/schedule`（不开放 CORS）从 En
 ## 61. OAuth 配置只读目录（已验证，v0.105）
 
 admin-key-only `GET /v1/admin/oauth/configuration`（不开放 CORS）读取 enabled 配置及可选 `OAuthClientsProperties`/`OAuthAuthorizationCodeProperties`，返回 `OAuthConfigurationView{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`（按 name 排序）。共享 client 仅 name/allowedTools/scopes/tokenUriConfigured/revocationUriConfigured/expirySkewSeconds/requestTimeoutMs；用户 provider 另含 authorizationUriConfigured/redirectUriConfigured。绝不返回 clientId/clientSecret/URI 原文/token；不触发 OAuth、不调用 `toClients()/toProviders()`、不改配置或缓存；无表单/迁移/事件；无/错 admin key 401。`OAuthConfigurationControllerTest` 覆盖安全字段、关闭空列表、401。默认 **317 run / 313 pass / 4 skipped**；PostgreSQL 16 **317/317**（`-HostPort 55477`，容器已清理）；无 schema 迁移/事件。
+
+## 62. 真实浏览器 Accessibility 树 smoke（已验证，v0.106）
+
+`browser-host.html` 直接聊天组件完成回复后设 `window.__agentxA11yReady=true` 并等待 harness 的 `__agentxA11yContinue(ok)`；`browser-host.mjs` 看到 ready 后调用 CDP `Accessibility.enable`/`getFullAXTree`，断言 `region`/"Browser acceptance"、`log`、`status`、`textbox`/"Message"、`button`/"Send"、`button`/"New"，通过后继续 iframe smoke，最终输出追加 `axTreeSemantics=true`。用 `agentx-server-0.105.0-SNAPSHOT.jar`：Edge `run_ac4cb29fc9274377a0d76db09065c033`/`run_5b46071c469b4d65a737d5ce09be167c`/`run_dbdb12d012b44935846f314f225985f3`；Chrome `run_e04ac496b74c495a99e674f835333d49`/`run_68566fc350214d42835312de2a59d0b5`/`run_57ec3cd71f5a4b1e91fbbbc23d53ffd1`；均 `BROWSER SDK ACCEPTANCE PASSED` 且 `a11ySemantics=true`/`axTreeSemantics=true`。日志 `target/browser-acceptance-v0106-edge-ax.log`、`target/browser-acceptance-v0106-chrome-ax.log`。仍是 Edge/Chrome 自动 smoke，不是屏幕阅读器/键盘矩阵/WCAG/完整可访问性审计；不改产品/API，Maven 仍 **317 run / 313 pass / 4 skipped**，PostgreSQL 16 仍 **317/317**，Node 21。
 
 ## 解除阻塞后需要补的记录
 

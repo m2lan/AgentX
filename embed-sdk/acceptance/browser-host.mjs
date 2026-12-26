@@ -196,12 +196,39 @@ async function runBrowser() {
   });
 
   const expression = "(() => { const el = document.getElementById('acceptance-result');"
-    + " return el ? { status: el.dataset.status, text: el.textContent } : null; })()";
+    + " return el ? { status: el.dataset.status, text: el.textContent,"
+    + " a11yReady: window.__agentxA11yReady === true } : null; })()";
+  let a11yChecked = false;
   while (Date.now() < deadline) {
     const evaluated = await cdp('Runtime.evaluate', {
       expression, returnByValue: true,
     });
     const value = evaluated?.result?.value;
+    if (value && value.a11yReady && !a11yChecked) {
+      a11yChecked = true;
+      let ok = false;
+      try {
+        await cdp('Accessibility.enable');
+        const tree = await cdp('Accessibility.getFullAXTree');
+        const nodes = Array.isArray(tree?.nodes) ? tree.nodes : [];
+        const hasRole = (role) => nodes.some((node) => node.role?.value === role);
+        const hasNamed = (role, name) => nodes.some((node) =>
+          node.role?.value === role && node.name?.value === name);
+        ok = hasNamed('region', 'Browser acceptance')
+          && hasRole('log')
+          && hasRole('status')
+          && hasNamed('textbox', 'Message')
+          && hasNamed('button', 'Send')
+          && hasNamed('button', 'New');
+      } catch {
+        // A failed tree query is reported as a failed browser acceptance.
+      }
+      await cdp('Runtime.evaluate', {
+        expression: `window.__agentxA11yContinue && window.__agentxA11yContinue(${ok ? 'true' : 'false'})`,
+        returnByValue: true,
+      });
+      continue;
+    }
     if (value && (value.status === 'passed' || value.status === 'failed')) {
       return value;
     }
