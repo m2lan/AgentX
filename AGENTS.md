@@ -138,6 +138,8 @@
 
 - 嵌入签名密钥环只读查询（v0.94）：`EmbedTokenService.activeKeyId()`/`verificationKeyIds()` 只暴露 public key id（额外验证 keys 配置顺序，不含 active）；admin-only `GET /v1/admin/embed-keys`（不开放 CORS）返回 `EmbedSigningKeysView{activeKeyId,verificationKeyIds}`；无/错 key 401。不得返回 secret/token/admin key，不签发/验证/轮换/重载/撤销、不改 key ring/签名/验证语义；无表/迁移/事件。测试覆盖 active/verification 列表与 401；更新文档/计数/PG。
 
+- 嵌入 SDK SIEM 审计投递辅助（v0.95）：`AgentXEmbedClient.deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只 POST `/v1/audit/tool-calls/deliver`，无 body，仅非 undefined/null query，只发 caller token；`requestWithMeta` 返回 `{delivered,rows,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`（无则 null）。服务端仍要求 auditor/scope、配置 webhook、现有 7 元数据字段并保留可能重复的手动投递语义；不自动翻页/重试，不新增/修改路由/表/迁移/事件。`.d.ts`/README 同步；Node 19（SDK11/chat6/iframe2），Maven/PG 311 不变。
+
 ## 验证
 
 ```powershell

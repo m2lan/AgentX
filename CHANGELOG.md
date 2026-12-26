@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.94 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.95 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -93,3 +93,4 @@
 - **v0.92**：`<agentx-chat>` 消息输入在发送中支持 Escape 键盘取消并带 `aria-keyshortcuts`。
 - **v0.93**：admin-key `GET /v1/admin/connectors/mcp/tools` 只读返回当前 MCP 工具目录的名称/分类（无描述/schema/结果）。
 - **v0.94**：admin-key `GET /v1/admin/embed-keys` 只读返回嵌入 token 签名 key ring 的 public key ids（无 secret/token）。
+- **v0.95**：嵌入 SDK `deliverAuditToolCalls` 封装既有 auditor SIEM 手动投递端点并解包 next cursor。

@@ -297,6 +297,7 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
   await withServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     seen.push({
+      method: request.method,
       path: url.pathname,
       search: url.search,
       authorization: request.headers.authorization,
@@ -325,6 +326,12 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
         'X-AgentX-Audit-Next-Cursor': 'export-next',
       });
       response.end('runId,externalUserId,toolName\nexport_1,alice,lookup_customer\n');
+    } else if (url.pathname === '/v1/audit/tool-calls/deliver') {
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-AgentX-Audit-Next-Cursor': 'deliver-next',
+      });
+      response.end(JSON.stringify({ delivered: true, rows: 2 }));
     } else {
       json(response, 404, { code: 'not_found', message: 'not found' });
     }
@@ -383,6 +390,24 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
     assert.equal(exportQuery.get('maxRows'), '2');
     assert.equal(exportQuery.get('runId'), 'run_1');
     assert.equal(exportQuery.get('cursor'), 'audit cursor/1');
+
+    const delivered = await client.deliverAuditToolCalls({
+      runId: 'run_1',
+      from: '2026-12-26T00:00:00Z',
+      to: '2026-12-27T00:00:00Z',
+      cursor: 'audit cursor/1',
+    });
+    assert.equal(delivered.delivered, true);
+    assert.equal(delivered.rows, 2);
+    assert.equal(delivered.nextCursor, 'deliver-next');
+    assert.equal(seen[3].method, 'POST');
+    assert.equal(seen[3].path, '/v1/audit/tool-calls/deliver');
+    assert.equal(seen[3].authorization, 'Bearer embed-token');
+    const deliverQuery = new URLSearchParams(seen[3].search);
+    assert.equal(deliverQuery.get('runId'), 'run_1');
+    assert.equal(deliverQuery.get('from'), '2026-12-26T00:00:00Z');
+    assert.equal(deliverQuery.get('to'), '2026-12-27T00:00:00Z');
+    assert.equal(deliverQuery.get('cursor'), 'audit cursor/1');
   });
 });
 

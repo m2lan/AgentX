@@ -185,6 +185,15 @@ export class AgentXEmbedClient {
     to?: string;
     cursor?: string;
   }): Promise<{ text: string; contentType: string | null; nextCursor: string | null }>;
+  deliverAuditToolCalls(options?: {
+    runId?: string;
+    externalUserId?: string;
+    toolName?: string;
+    eventType?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  }): Promise<{ delivered: boolean; rows: number; nextCursor: string | null }>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;

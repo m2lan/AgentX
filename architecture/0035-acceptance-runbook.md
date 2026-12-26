@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.94）
+# 验收运行手册与当前状态（v0.95）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -50,6 +50,7 @@
 | 聊天组件键盘取消（v0.92） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 aria-keyshortcuts 与发送中 Escape 取消断言，取消 runId/状态文案；Node 总 19（SDK11/chat6/iframe2） |
 | MCP 工具目录只读查询（v0.93） | 通过（2026-12-26） | `McpConnectorTest` catalog 初始/失败保留断言；`McpConnectorAdminControllerTest` tools 401/404；Maven 311 run / 307 pass，PG 311/311（端口 55471） |
 | 嵌入签名密钥环只读查询（v0.94） | 通过（2026-12-26） | `EmbedSigningKeysControllerTest` active/verification key id 只读返回与 401；Maven 311 run / 307 pass，PG 311/311（端口 55471） |
+| 嵌入 SDK SIEM 审计投递辅助（v0.95） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper mock 增加 POST `/v1/audit/tool-calls/deliver`：query 过滤、Bearer、`{delivered:true,rows:2}`、`deliver-next` cursor；Node 总 19 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55471 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **311 run / 311 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55471/agentx_test` |
@@ -79,7 +80,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.94.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.95.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -370,6 +371,10 @@ admin-key-only `GET /v1/admin/connectors/mcp/tools`（不开放 CORS）从 `McpC
 ## 50. 嵌入签名密钥环只读查询（已验证，v0.94）
 
 admin-key-only `GET /v1/admin/embed-keys`（不开放 CORS）返回 `{activeKeyId,verificationKeyIds}`；`EmbedTokenService.activeKeyId()` 取活跃签名 key id，`verificationKeyIds()` 按配置顺序返回额外验证 key ids（不含 active）。只暴露公开 key id，不返回 signing secret/token/admin key，不签发/验证/轮换/重载/撤销 key，不改变 key ring/签名/验证语义。`EmbedSigningKeysControllerTest` 用合成签名密钥验证 active `k2`/verification `k1` 只读返回与无/错 admin key 401。默认 **311 run / 307 pass / 4 skipped**；PostgreSQL 16 **311/311**（`-HostPort 55471`，容器已清理）；无 schema 迁移/事件。
+
+## 51. 嵌入 SDK SIEM 审计投递辅助（已验证，v0.95）
+
+`AgentXEmbedClient.deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只 `POST /v1/audit/tool-calls/deliver`，无请求体，仅非 undefined/null query，只发 caller embed token；解包 JSON `{delivered,rows}` 与 `X-AgentX-Audit-Next-Cursor` 返回 `{delivered,rows,nextCursor}`（缺失 null）。服务端仍要求 auditor 角色/token scope/已配置固定 webhook、只投递 7 字段元数据；手动投递可能重复，不自动翻页/重试，不新增/修改服务端路由、表、迁移或事件。`agentx-embed.test.mjs` 审计 helper 用例增加 POST/query/Bearer/响应/next cursor mock 断言；Node 总 **19**（11+6+2）通过。无 Java/DB 改动，Maven 仍 **311 run / 307 pass / 4 skipped**，PostgreSQL 16 仍 **311/311**。
 
 ## 解除阻塞后需要补的记录
 
