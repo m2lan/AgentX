@@ -58,4 +58,14 @@ public interface AuditStore {
             after = new ToolCallAuditCursor(last.occurredAt(), last.sequence(), last.runId());
         }
     }
+
+    /**
+     * Counts tool lifecycle events across all scopes, narrowed only by
+     * {@code filter}. This is an admin-only global read; callers must enforce
+     * the required time window before invoking it. Stores that cannot offer a
+     * global aggregate safely reject the call.
+     */
+    default ToolCallAuditSummary summarizeAllToolCalls(ToolCallAuditFilter filter) {
+        throw new UnsupportedOperationException("Global tool-call summary is not supported");
+    }
 }

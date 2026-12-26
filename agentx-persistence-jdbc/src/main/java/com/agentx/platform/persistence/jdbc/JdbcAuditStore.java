@@ -126,6 +126,22 @@ public final class JdbcAuditStore implements AuditStore, ToolCallAuditForwardSto
         StringBuilder sql = selectEvents("e.type, e.data_json");
         List<Object> arguments = scopeArguments(tenantId, workspaceId, agentId);
         appendFilter(sql, arguments, filter);
+        return summarize(sql, arguments, filter);
+    }
+
+    @Override
+    public ToolCallAuditSummary summarizeAllToolCalls(ToolCallAuditFilter filter) {
+        StringBuilder sql = selectAllEvents("e.type, e.data_json");
+        List<Object> arguments = new ArrayList<>();
+        appendFilter(sql, arguments, filter);
+        return summarize(sql, arguments, filter);
+    }
+
+    private ToolCallAuditSummary summarize(
+        StringBuilder sql,
+        List<Object> arguments,
+        ToolCallAuditFilter filter
+    ) {
         ToolCallAuditSummaryAccumulator accumulator = new ToolCallAuditSummaryAccumulator();
         return jdbc.query(sql.toString(), resultSet -> {
             while (resultSet.next()) {
@@ -138,6 +154,18 @@ public final class JdbcAuditStore implements AuditStore, ToolCallAuditForwardSto
             }
             return accumulator.finish();
         }, arguments.toArray());
+    }
+
+    private static StringBuilder selectAllEvents(String columns) {
+        return new StringBuilder("SELECT ")
+            .append(columns)
+            .append('\n')
+            .append(
+                """
+                FROM agentx_run_event e
+                JOIN agentx_run r ON r.run_id = e.run_id
+                WHERE e.type IN ('tool.call.started', 'tool.call.completed', 'tool.call.failed')
+                """);
     }
 
     private static StringBuilder selectEvents(String columns) {

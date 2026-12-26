@@ -642,6 +642,23 @@ class JdbcPersistenceTest {
             assertEquals(0, other.totalEvents());
             assertTrue(other.tools().isEmpty());
         }
+
+        AgentSession otherTenantSession = sessions.create(new AgentSession(
+            "sess_audit_summary_other_tenant", "tenant-b", "workspace-1", "carol", "agent-1",
+            "test", Map.of(), NOW, NOW));
+        AgentRun otherTenantRun = newRun("run_audit_sum_other_tenant", otherTenantSession, NOW);
+        runs.create(otherTenantRun, null);
+        runs.markRunning(
+            otherTenantRun.runId(), WORKER, NOW.plusSeconds(1), NOW.plusSeconds(120));
+        runs.appendToolEvent(otherTenantRun.runId(), WORKER, RunEventTypes.TOOL_CALL_STARTED,
+            "call_other_1", "lookup_customer", null, t12);
+
+        ToolCallAuditSummary global = audit.summarizeAllToolCalls(window);
+        assertEquals(8, global.totalEvents());
+        assertEquals(List.of(
+            new ToolCallAuditToolSummary("lookup_customer", 6, 3, 2, 1),
+            new ToolCallAuditToolSummary("create_note", 2, 1, 1, 0)
+        ), global.tools());
     }
 
     private AgentSession createSession(String sessionId) {

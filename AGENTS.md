@@ -192,6 +192,8 @@
 
 - 管理员应用信息（v0.121）：admin-key-only `GET /v1/admin/info`（无 CORS、401）返回 ApplicationInfoView{version,javaVersion,startedAt,uptimeSeconds,checkedAt}。version 取 class Package Implementation-Version（空白→unknown），javaVersion 取 java.version（缺省 unknown），startedAt 为控制器构造时 Clock，uptime=max(0, checkedAt-startedAt 秒)，checkedAt=当前 Clock；不返回 key/token/env/path/host/db/connector 配置，无写库/表/迁移/事件。公共构造器加 @Autowired，包内构造器供测试；AdminApplicationInfoControllerTest 1 个。默认 Maven 324 run/320 pass/4 skipped；PG 324/324（端口 55483）；Node 23。
 
+- admin 全局工具调用审计聚合（v0.122）：admin-key-only `GET /v1/admin/audit/tool-calls/summary`（无 CORS/401）跨全部 tenant/workspace/agent 聚合；ToolCallAuditService.summaryAll 复用过滤校验（from/to 必填、[from,to)≤31 天、runId/externalUserId/toolName/eventType 可选），返回 ToolCallAuditSummaryView 计数与排序，不返回事件/用户/参数/结果/错误/模型文本。AuditStore.summarizeAllToolCalls 默认抛 UnsupportedOperationException，JdbcAuditStore 覆盖为无 scope 条件的只读聚合并复用 appendFilter；旧 summary(actor) 仍必须 auditor+token scope。测试：JdbcPersistenceTest 全局断言 + AdminAuditSummaryControllerTest；Maven 325 run/321 pass/4 skipped，PG 325/325（55484），Node 23；无新表/迁移/事件。
+
 ## 验证
 
 ```powershell

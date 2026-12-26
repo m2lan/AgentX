@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.121 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.122 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -120,3 +120,4 @@
 - **v0.119**：为 `<agentx-chat>` 的 run/error 等自定义事件新增类型化 detail 与监听重载。
 - **v0.120**：校正 README 当前边界中的过时陈述，同步已交付模型验收、成本/告警、审批门槛、SIEM、MCP 刷新、嵌入与配额能力。
 - **v0.121**：admin-only `GET /v1/admin/info` 返回构建版本、Java 版本、启动时刻与 uptime。
+- **v0.122**：admin-only `GET /v1/admin/audit/tool-calls/summary` 跨全部作用域聚合工具生命周期计数（时间窗 ≤31 天）。

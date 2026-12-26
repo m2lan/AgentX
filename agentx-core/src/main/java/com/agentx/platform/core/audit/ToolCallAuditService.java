@@ -89,6 +89,31 @@ public final class ToolCallAuditService {
             query.from(),
             query.to()
         );
+        requireSummaryWindow(filter);
+        return audit.summarizeToolCalls(
+            actor.tenantId(), actor.workspaceId(), actor.agentId(), filter);
+    }
+
+    /**
+     * Admin-only summary across all scopes. The caller has already been
+     * authenticated with the admin key; filters and the required bounded time
+     * window are validated here without inventing a tenant scope.
+     */
+    public ToolCallAuditSummary summaryAll(ToolCallAuditSummaryQuery query) {
+        Objects.requireNonNull(query, "query");
+        ToolCallAuditFilter filter = validateSummaryFilter(
+            query.runId(),
+            query.externalUserId(),
+            query.toolName(),
+            query.eventType(),
+            query.from(),
+            query.to()
+        );
+        requireSummaryWindow(filter);
+        return audit.summarizeAllToolCalls(filter);
+    }
+
+    private static void requireSummaryWindow(ToolCallAuditFilter filter) {
         if (filter.from() == null || filter.to() == null) {
             throw PlatformException.invalid(
                 "from and to are required for tool-call summary");
@@ -97,8 +122,6 @@ public final class ToolCallAuditService {
             throw PlatformException.invalid(
                 "tool-call summary time window must not exceed 31 days");
         }
-        return audit.summarizeToolCalls(
-            actor.tenantId(), actor.workspaceId(), actor.agentId(), filter);
     }
 
     private ValidatedAudit validate(Principal actor, ToolCallAuditQuery query) {
@@ -132,6 +155,17 @@ public final class ToolCallAuditService {
             throw new PlatformException(
                 PlatformException.Code.FORBIDDEN, "The auditor role is required");
         }
+        return validateSummaryFilter(runId, externalUserId, toolName, eventType, from, to);
+    }
+
+    private static ToolCallAuditFilter validateSummaryFilter(
+        String runId,
+        String externalUserId,
+        String toolName,
+        String eventType,
+        Instant from,
+        Instant to
+    ) {
         if (eventType != null && !TOOL_EVENT_TYPES.contains(eventType)) {
             throw PlatformException.invalid(
                 "eventType must be one of tool.call.started, tool.call.completed, tool.call.failed");
