@@ -142,6 +142,8 @@
 
 - admin key 验证环计数查询（v0.96）：`AdminKeyVerifier.acceptedKeyCount()`（active+旧 key 总数）与 `verificationKeyCount()`（额外旧 key 数）只返回计数；admin-only `GET /v1/admin/admin-keys`（不开放 CORS）返回 `AdminKeyRingView{acceptedKeyCount,verificationKeyCount}`；无/错 key 401。不得返回 key 值/摘要/id/token/验证结果，不新增/轮换/撤销/重载 key，不改常数时间校验/401 文案或旧 key 完整 admin 权限。无表/迁移/事件；测试覆盖 3/2 计数与 401，文档/计数/PG 同步。
 
+- SIEM 调度运行态只读查询（v0.97）：`AuditSiemScheduler.runtimeStatus()` 返回 volatile 内存态 `AuditSiemRuntimeStatus{lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`；runOnce 开始记 attempt，未取得租约置 lastLeaseSkipped=true，成功（含空页）记 success/lastRows 清 lastError，异常记 failure/异常类名后重抛；不持久化。admin-only `GET /v1/admin/audit/siem/runtime`（不开放 CORS）返回 `AuditSiemRuntimeStatusView{scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`，无 scheduler 时 present=false/其余空0；只读、不触发 tick/webhook、不返回 webhook URL/token/审计行，不是持久历史/队列。无表/迁移/事件；不改既有投递/租约/游标/重放语义。测试覆盖状态断言与鉴权/无 scheduler；更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

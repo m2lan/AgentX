@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.96 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.97 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -95,3 +95,4 @@
 - **v0.94**：admin-key `GET /v1/admin/embed-keys` 只读返回嵌入 token 签名 key ring 的 public key ids（无 secret/token）。
 - **v0.95**：嵌入 SDK `deliverAuditToolCalls` 封装既有 auditor SIEM 手动投递端点并解包 next cursor。
 - **v0.96**：admin-key `GET /v1/admin/admin-keys` 只读返回 admin key 验证环接受总数与旧验证 key 数（仅计数）。
+- **v0.97**：admin-key `GET /v1/admin/audit/siem/runtime` 只读查询 SIEM 调度器最近 tick 的时间/错误类型/行数/租约跳过状态。

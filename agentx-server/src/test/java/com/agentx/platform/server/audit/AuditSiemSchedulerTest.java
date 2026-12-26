@@ -52,6 +52,12 @@ class AuditSiemSchedulerTest {
             assertEquals(2, first.rows());
             assertTrue(first.delivered());
             assertFalse(first.skipped());
+            AuditSiemRuntimeStatus runtime = scheduler.runtimeStatus();
+            assertEquals(NOW, runtime.lastAttemptAt());
+            assertEquals(NOW, runtime.lastSuccessAt());
+            assertNull(runtime.lastError());
+            assertEquals(2, runtime.lastRows());
+            assertFalse(runtime.lastLeaseSkipped());
             assertEquals(1, webhook.requests.size());
             assertEquals(2, webhook.requests.get(0).split("\n").length);
             assertNotNullAndDistinct(cursors.cursor());
@@ -60,6 +66,10 @@ class AuditSiemSchedulerTest {
             assertThrows(PlatformException.class, scheduler::runOnce);
             assertEquals(2, webhook.requests.size());
             assertFalse(cursors.isLeased());
+            AuditSiemRuntimeStatus failed = scheduler.runtimeStatus();
+            assertEquals(NOW, failed.lastFailureAt());
+            assertEquals("PlatformException", failed.lastError());
+            assertEquals(2, failed.lastRows());
             String afterFailure = cursors.cursor();
 
             webhook.status.set(204);
@@ -98,6 +108,7 @@ class AuditSiemSchedulerTest {
             assertTrue(skipped.skipped());
             assertEquals(0, skipped.rows());
             assertEquals(0, webhook.requests.size());
+            assertTrue(scheduler.runtimeStatus().lastLeaseSkipped());
             cursors.release("other", NOW.plusSeconds(1));
 
             webhook.status.set(503);

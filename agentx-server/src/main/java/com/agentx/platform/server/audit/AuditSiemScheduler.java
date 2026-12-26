@@ -42,6 +42,12 @@ public final class AuditSiemScheduler implements AutoCloseable {
     private final String owner;
     private final ScheduledExecutorService executor;
     private final AtomicBoolean started = new AtomicBoolean();
+    private volatile Instant lastAttemptAt;
+    private volatile Instant lastSuccessAt;
+    private volatile Instant lastFailureAt;
+    private volatile String lastError;
+    private volatile int lastRows;
+    private volatile boolean lastLeaseSkipped;
 
     public AuditSiemScheduler(
         ToolCallAuditForwardService forward,
@@ -97,15 +103,24 @@ public final class AuditSiemScheduler implements AutoCloseable {
         );
     }
 
+    public AuditSiemRuntimeStatus runtimeStatus() {
+        return new AuditSiemRuntimeStatus(
+            lastAttemptAt, lastSuccessAt, lastFailureAt,
+            lastError, lastRows, lastLeaseSkipped);
+    }
+
     /**
      * One bounded tick for tests or embedding. Throws when delivery/read fails
      * after releasing the lease; the scheduled loop catches and logs instead.
      */
     public Tick runOnce() {
         Instant now = clock.instant();
+        lastAttemptAt = now;
+        lastLeaseSkipped = false;
         Optional<AuditSiemCursorStore.ClaimedCursor> claimed =
             cursors.tryClaim(owner, now, now.plus(schedule.lease()));
         if (claimed.isEmpty()) {
+            lastLeaseSkipped = true;
             return new Tick(0, false, true);
         }
         try {
@@ -122,6 +137,9 @@ public final class AuditSiemScheduler implements AutoCloseable {
                 principal, claimed.get().cursorToken(), maxRows);
             if (rows.isEmpty()) {
                 cursors.release(owner, clock.instant());
+                lastSuccessAt = clock.instant();
+                lastRows = 0;
+                lastError = null;
                 return new Tick(0, false, false);
             }
             int delivered = delivery.deliverPage(rows);
@@ -130,6 +148,9 @@ public final class AuditSiemScheduler implements AutoCloseable {
             if (!committed) {
                 log.warn("SIEM audit delivery cursor lease was lost before commit");
             }
+            lastSuccessAt = clock.instant();
+            lastRows = delivered;
+            lastError = null;
             return new Tick(delivered, delivered > 0, false);
         } catch (RuntimeException failure) {
             try {
@@ -137,6 +158,8 @@ public final class AuditSiemScheduler implements AutoCloseable {
             } catch (RuntimeException releaseFailure) {
                 log.warn("SIEM audit delivery lease release failed");
             }
+            lastFailureAt = clock.instant();
+            lastError = failure.getClass().getSimpleName();
             throw failure;
         }
     }
