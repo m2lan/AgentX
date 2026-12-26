@@ -58,3 +58,17 @@ test('parseFrameConfig reads optional session-id and rejects an oversized value'
     (error) => error instanceof AgentXFrameConfigError && /session-id is too long/.test(error.message),
   );
 });
+
+test('parseFrameConfig passes a bounded optional theme and rejects unknown values', () => {
+  const base = {
+    'base-url': 'https://agentx.example.com/',
+    token: 'embed.token-_value',
+  };
+  const dark = '#' + new URLSearchParams({ ...base, theme: 'dark' }).toString();
+  assert.equal(parseFrameConfig(dark).theme, 'dark');
+  assert.equal('theme' in parseFrameConfig('#' + new URLSearchParams(base).toString()), false);
+  assert.throws(
+    () => parseFrameConfig('#' + new URLSearchParams({ ...base, theme: 'neon' }).toString()),
+    (error) => error instanceof AgentXFrameConfigError && /theme must be/.test(error.message),
+  );
+});

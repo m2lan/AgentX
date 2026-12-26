@@ -16,7 +16,7 @@ export class AgentXFrameConfigError extends Error {
 
 /**
  * @param {string} hash location.hash (with or without leading '#')
- * @returns {{baseUrl: string, token: string, sessionId?: string}}
+ * @returns {{baseUrl: string, token: string, sessionId?: string, theme?: 'light'|'dark'|'auto'}}
  */
 export function parseFrameConfig(hash) {
   const raw = typeof hash === 'string' ? hash : '';
@@ -45,10 +45,15 @@ export function parseFrameConfig(hash) {
   if (sessionId.length > 160) {
     throw new AgentXFrameConfigError('session-id is too long');
   }
+  const theme = (params.get('theme') || '').trim();
+  if (theme && !['light', 'dark', 'auto'].includes(theme)) {
+    throw new AgentXFrameConfigError('theme must be light, dark, or auto');
+  }
   const config = {
     baseUrl: parsed.toString().replace(/\/+$/, ''),
     token,
   };
   if (sessionId) config.sessionId = sessionId;
+  if (theme) config.theme = theme;
   return config;
 }

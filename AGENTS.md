@@ -156,6 +156,8 @@
 
 - iframe fragment session-id（v0.103）：`parseFrameConfig` trim 可选 `session-id`，非空≤160（超长安全 AgentXFrameConfigError，不回显 token），缺省不返回 sessionId；`agentx-frame.html` 先清 fragment 后把非空值设到 `<agentx-chat>`，沿用组件既有首条消息直连该 owned session、不 createSession 的规则；空白视为未设置，服务端仍校验归属。`browser-host.html` iframe fragment 带 SDK 会话 sessionId 并断言组件属性与 frameRun.sessionId 一致。Node 20（SDK11/chat6/iframe3），Maven/PG 316 不变；不得新增服务端/表/迁移。
 
+- iframe fragment theme（v0.104）：`parseFrameConfig` 读取可选 theme，只允许 light/dark/auto（其他非空值安全 AgentXFrameConfigError，不回显 token；缺省不返回字段）；`agentx-frame.html` 清 fragment 后设到 `<agentx-chat>` 同名属性，组件既有 CSS 变量/prefers-color-scheme 语义不变；`browser-host.html` iframe fragment 加 theme=dark，断言组件 theme 属性与 computed `--agentx-chat-bg=#111827`。Node 21（SDK11/chat6/iframe4），Maven/PG 316 不变；不得新增服务端/表/迁移。
+
 ## 验证
 
 ```powershell

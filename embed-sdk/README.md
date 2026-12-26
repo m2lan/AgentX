@@ -87,8 +87,8 @@ frame.title = 'AgentX chat';
 document.querySelector('#chat-slot').append(frame);
 ```
 
-- 配置只从 URL fragment 读取（`base-url`、`token`、可选 `title` 与 `session-id`）；fragment 不发送给静态文件服务器，页面读取成功后立即 `history.replaceState` 清理 URL 与当前历史条目，然后渲染 `<agentx-chat>`。v0.103 的 `session-id` trim 后非空时设置组件属性，首条消息复用该会话，不调用 `createSession`。
-- `agentx-frame-config.mjs` 的 `parseFrameConfig(hash)` 要求 http(s) base-url 与 1..8192 字符 token，可选 session-id 非空时≤160 字符；错误消息不包含 token。`node test/iframe-config.test.mjs` 有 3 个测试（规范化、缺失/不安全输入/超长 token、session-id 解析与超长拒绝）。
+- 配置只从 URL fragment 读取（`base-url`、`token`、可选 `title`、`session-id` 与 `theme`）；fragment 不发送给静态文件服务器，页面读取成功后立即 `history.replaceState` 清理 URL 与当前历史条目，然后渲染 `<agentx-chat>`。v0.103 的 `session-id` trim 后非空时设置组件属性，首条消息复用该会话，不调用 `createSession`。v0.104 的 `theme` 仅接受 `light|dark|auto`，非法值安全报错，设置到组件同名属性。
+- `agentx-frame-config.mjs` 的 `parseFrameConfig(hash)` 要求 http(s) base-url 与 1..8192 字符 token，可选 session-id 非空时≤160 字符，可选 theme 仅 `light|dark|auto`；错误消息不包含 token。`node test/iframe-config.test.mjs` 有 4 个测试（规范化、缺失/不安全输入/超长 token、session-id 解析与超长拒绝、theme 取值与非法拒绝）。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -100,7 +100,7 @@ node embed-sdk/test/agentx-chat.test.mjs
 node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时、当前配额查询、用户 OAuth 连接辅助、审计查询/汇总/导出/SIEM 投递，以及 11 个 SDK 测试中的审批/投票辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理、region/log/status/aria-busy/focus-visible 基础语义与 Escape 键盘取消（6 个）；`iframe-config.test.mjs` 覆盖 fragment 配置（含 session-id，3 个）；当前 Node 共 20 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时、当前配额查询、用户 OAuth 连接辅助、审计查询/汇总/导出/SIEM 投递，以及 11 个 SDK 测试中的审批/投票辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理、region/log/status/aria-busy/focus-visible 基础语义与 Escape 键盘取消（6 个）；`iframe-config.test.mjs` 覆盖 fragment 配置（含 session-id 与 theme，4 个）；当前 Node 共 21 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -109,7 +109,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.103.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.104.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

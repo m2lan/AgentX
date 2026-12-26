@@ -150,6 +150,7 @@ try {
     token,
     title: 'Iframe acceptance',
     'session-id': session.sessionId,
+    theme: 'dark',
   }).toString()}`;
   document.body.append(frame);
   await frameLoaded;
@@ -166,6 +167,10 @@ try {
   }
   if (frameChat.getAttribute('session-id') !== session.sessionId) {
     throw new Error('iframe did not apply the fragment session-id');
+  }
+  if (frameChat.getAttribute('theme') !== 'dark'
+      || getComputedStyle(frameChat).getPropertyValue('--agentx-chat-bg').trim() !== '#111827') {
+    throw new Error('iframe did not apply the dark fragment theme');
   }
   const frameCompleted = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('iframe chat timed out')), 30_000);

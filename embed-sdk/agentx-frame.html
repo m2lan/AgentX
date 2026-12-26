@@ -35,6 +35,9 @@
       if (config.sessionId) {
         chat.setAttribute('session-id', config.sessionId);
       }
+      if (config.theme) {
+        chat.setAttribute('theme', config.theme);
+      }
       mount.append(chat);
     } catch (error) {
       mount.hidden = true;
