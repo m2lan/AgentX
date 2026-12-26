@@ -162,6 +162,8 @@
 
 - 真实浏览器 Accessibility 树 smoke（v0.106）：`browser-host.html` 直接聊天完成后设 `window.__agentxA11yReady=true` 并等待 `__agentxA11yContinue(ok)`；`browser-host.mjs` 看到 ready 后 CDP `Accessibility.enable`/`getFullAXTree`，断言 region/"Browser acceptance"、log、status、textbox/"Message"、button/"Send"、button/"New"；通过后继续 iframe smoke，最终追加 `axTreeSemantics=true`。仍是 Edge/Chrome 自动 smoke，不是屏幕阅读器/键盘矩阵/WCAG/完整 a11y；不改产品/API，不增 Maven/Node 计数。
 
+- OAuth shared token 缓存状态只读查询（v0.107）：`OAuthTokenService.runtimeStatus()` 在每个 ClientState 锁内返回 `{clientName,cached,expiresAt,refreshAt}`（无 cache 时时间 null）按 name 排序，绝不返回 access token/credential/secret；admin-only `GET /v1/admin/oauth/token-cache`（不开放 CORS）返回 `OAuthTokenCacheView{enabled,clientCount,cachedClientCount,clients:[{name,cached,expiresAt,refreshAt}]}`，disabled 时空/0；只读，不触发获取/刷新/撤销、不改缓存；无表/迁移/事件，无/错 key 401。测试覆盖 cached/revoke 状态与禁用/401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell

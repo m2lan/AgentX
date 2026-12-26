@@ -13,7 +13,7 @@
 
     <groupId>com.agentx</groupId>
     <artifactId>agentx-platform-parent</artifactId>
-    <version>0.106.0-SNAPSHOT</version>
+    <version>0.107.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>AgentX Platform</name>
     <description>Embeddable, connector-oriented agent platform. Service-first; one kernel for self-hosted and managed deployments.</description>

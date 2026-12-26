@@ -387,6 +387,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序。`sharedClients[]` 仅含 `{name,allowedTools,scopes,tokenUriConfigured,revocationUriConfigured,expirySkewSeconds,requestTimeoutMs}`；`userProviders[]` 仅含 `{name,allowedTools,scopes,authorizationUriConfigured,tokenUriConfigured,revocationUriConfigured,redirectUriConfigured,expirySkewSeconds,requestTimeoutMs}`。只读配置目录，不返回 clientId/clientSecret/token/URI 原文；不触发 OAuth 请求、不修改 client/provider，不返回密钥。无/错 admin key 401；无新表/迁移/事件。
 
+### GET /v1/admin/oauth/token-cache（v0.107）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{enabled,clientCount,cachedClientCount,clients:[{name,cached,expiresAt,refreshAt}]}`，按 name 排序；仅共享 client-credentials 的内存 token 缓存元数据，`cached=false` 时时间字段为 null。只读，不返回 access token/client secret，不触发获取/刷新/撤销，不修改缓存；无/错 admin key 401；无表/迁移/事件。
+
 ### POST /v1/oauth/clients/{clientName}/revoke（v0.32）
 
 宿主后端撤销一个已配置 OAuth client 当前缓存的 client-credentials access token。必须带 `X-AgentX-Admin-Key`（不是 embed bearer token；浏览器 CORS 不开放该请求头）。无请求体。平台会向该 client 配置的 `revocation-uri` 发送 `token`（form 编码）与 `token_type_hint=access_token`，并用该 client 的 Basic client auth；不跟随重定向，受 `request-timeout-ms` 约束。

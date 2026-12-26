@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -139,6 +140,28 @@ public final class OAuthTokenService implements DelegatedCredentialProvider {
             }
             state.token = null;
         }
+    }
+
+    /**
+     * Returns only token lifecycle metadata for each shared client; token
+     * values and credentials are never included.
+     */
+    public List<OAuthTokenCacheStatus> runtimeStatus() {
+        return clientsByName.values().stream()
+            .map(state -> {
+                synchronized (state) {
+                    CachedToken token = state.token;
+                    if (token == null) {
+                        return new OAuthTokenCacheStatus(
+                            state.config.name(), false, null, null);
+                    }
+                    return new OAuthTokenCacheStatus(
+                        state.config.name(), true,
+                        token.expiresAt(), token.refreshAt());
+                }
+            })
+            .sorted(Comparator.comparing(OAuthTokenCacheStatus::clientName))
+            .toList();
     }
 
     private Optional<DelegatedCredential> credential(ClientState state) {

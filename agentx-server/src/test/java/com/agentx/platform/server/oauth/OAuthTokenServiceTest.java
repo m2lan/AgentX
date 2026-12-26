@@ -44,6 +44,11 @@ class OAuthTokenServiceTest {
                 .orElseThrow();
             assertEquals("Bearer tok-1", first.value());
             assertEquals(1, server.tokenCalls.get());
+            List<OAuthTokenCacheStatus> cached = service.runtimeStatus();
+            assertEquals(1, cached.size());
+            assertTrue(cached.get(0).cached());
+            assertEquals(NOW.plusSeconds(60), cached.get(0).expiresAt());
+            assertEquals(NOW.plusSeconds(55), cached.get(0).refreshAt());
             assertEquals("Bearer tok-1",
                 service.credentialFor(ALICE, "create_note").orElseThrow().value());
             assertEquals(1, server.tokenCalls.get(), "one client credential is shared by its tools");
@@ -125,6 +130,7 @@ class OAuthTokenServiceTest {
             service.revoke("crm");
 
             assertEquals(1, server.revokeCalls.get());
+            assertTrue(service.runtimeStatus().get(0).cached() == false);
             assertTrue(server.revokeBodies.get(0).contains("token=tok-1"),
                 server.revokeBodies.get(0));
             assertTrue(server.revokeBodies.get(0).contains("token_type_hint=access_token"));
