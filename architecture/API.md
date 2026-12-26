@@ -442,6 +442,21 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
 
+### GET /v1/admin/metrics/alerts（v0.66）
+
+仅 `X-AgentX-Admin-Key`；每次从新的 `RuntimeMetricsSnapshot` 评估可选阈值，不保存历史、不发送通知：
+
+```json
+{
+  "generatedAt": "2026-12-26T08:00:00Z",
+  "alerts": [
+    {"name": "failed-runs", "value": 2, "threshold": 1}
+  ]
+}
+```
+
+可选配置 `agentx.alerts.failed-runs-threshold`（`runsByStatus.failed`）、`failed-tool-events-threshold`（`toolEventsByType["tool.call.failed"]`）、`pending-approvals-threshold`（`approvalsByStatus.pending`）；null/省略关闭该规则，负整数启动失败，0 表示计数大于 0 触发。触发规则严格 `value > threshold`，按 failed-runs、failed-tool-events、pending-approvals 顺序返回；未超阈值时 `alerts` 为空。只读聚合计数，不含用户身份、事件行、参数或历史告警；不能代替外部监控/主动投递告警。
+
 ### GET /v1/admin/audit/siem（v0.65）
 
 仅 `X-AgentX-Admin-Key` 可读（不开 CORS），返回 V9 调度游标的运行状态，不返回 webhook URL、bearer token、游标原文、审计行或用户身份：
