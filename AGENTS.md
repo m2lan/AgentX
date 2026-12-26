@@ -168,6 +168,8 @@
 
 - HTTP 连接器工具目录只读查询（v0.109）：admin-only `GET /v1/admin/connectors/http/catalog`（不开放 CORS）读 http.enabled 与可选 HttpConnectorProperties，返回 `HttpConnectorCatalogView{enabled,readToolNames,writeToolNames,readOpenApi:[{name,allowedOperationIds}],writeOpenApi:[...]}`，disabled 全数组空；只读名称/显式 operation allowlist，不返回 base URL/path/headers/credential/schema/scope，不触发导入/连接器、不改配置；无表/迁移/事件，无/错 key 401。测试覆盖四类工具名/allowlist/禁用/401；文档/计数/PG 同步。
 
+- SIEM 调度配置只读查询（v0.110）：admin-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Environment 读 enabled/schedule.enabled/interval-ms(60000)/max-rows(1000)/request-timeout-ms(5000) 与 URL/tenant/workspace/agent 是否配置，经 ObjectProvider<AuditSiemScheduler> 返回 schedulerPresent，形成 `AuditSiemScheduleView{enabled,scheduleEnabled,intervalMs,maxRows,requestTimeoutMs,webhookUrlConfigured,tenantConfigured,workspaceConfigured,agentConfigured,schedulerPresent}`；不返回 webhook URL/token 或 scope ID，不触发投递/修改调度；无表/迁移/事件，无/错 key 401。测试覆盖显式/缺省/401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell

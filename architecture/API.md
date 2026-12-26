@@ -543,6 +543,10 @@ label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。�
 
 只读平台已记录的估算成本事件；不返回用户身份、run、prompt、结果、参数或事件原文，不提供供应商账单导入、发票核对、汇率换算、用户级归因或历史存储；窗口超过 100000 条 `model.cost` 事件时返回 `400 invalid_request` 要求收窄，不会返回截断数据。`from` 含、`to` 不含。
 
+### GET /v1/admin/audit/siem/schedule（v0.110）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{enabled,scheduleEnabled,intervalMs,maxRows,requestTimeoutMs,webhookUrlConfigured,tenantConfigured,workspaceConfigured,agentConfigured,schedulerPresent}`；默认 interval 60000、maxRows 1000、requestTimeout 5000。只返回启动配置与布尔值，不返回 webhook URL/token 或 tenant/workspace/agent ID，不触发投递/修改调度；无/错 admin key 401；无新表/迁移/事件。
+
 ### GET /v1/admin/audit/siem/runtime（v0.97）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 SIEM 调度器最近内存 tick 状态：`{scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastRows,lastLeaseSkipped}`；`lastError` 仅为最近失败异常类名，成功清空，`lastRows` 为最近成功 tick 的投递行数，`lastLeaseSkipped` 表示最近 tick 因未取得 DB 租约而跳过。调度器不存在时 `schedulerPresent=false`、时间/错误为 null；只读，不触发 tick/投递/webhook，不返回 webhook URL/token/审计行，不是持久投递历史/队列。无/错 admin key 401；无新表/迁移/事件。

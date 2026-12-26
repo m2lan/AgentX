@@ -1,6 +1,8 @@
 package com.agentx.platform.server.web;
 
 import com.agentx.platform.protocol.AuditSiemRuntimeStatusView;
+import com.agentx.platform.protocol.AuditSiemScheduleView;
+import com.agentx.platform.server.config.AuditSiemProperties;
 import com.agentx.platform.server.audit.AuditSiemRuntimeStatus;
 import com.agentx.platform.server.audit.AuditSiemScheduler;
 import com.agentx.platform.server.security.AdminKeyVerifier;
@@ -57,5 +59,36 @@ public class AuditSiemRuntimeController {
             status.lastRows(),
             status.lastLeaseSkipped()
         );
+    }
+
+    @GetMapping("/schedule")
+    public AuditSiemScheduleView schedule(
+        @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey
+    ) {
+        adminKeys.requireValid(adminKey);
+        AuditSiemProperties defaults = new AuditSiemProperties();
+        return new AuditSiemScheduleView(
+            environment.getProperty(
+                "agentx.audit.siem.enabled", Boolean.class, false),
+            environment.getProperty(
+                "agentx.audit.siem.schedule.enabled", Boolean.class, false),
+            environment.getProperty(
+                "agentx.audit.siem.schedule.interval-ms", Long.class,
+                defaults.getSchedule().getIntervalMs()),
+            environment.getProperty(
+                "agentx.audit.siem.max-rows", Integer.class, defaults.getMaxRows()),
+            environment.getProperty(
+                "agentx.audit.siem.request-timeout-ms", Long.class,
+                defaults.getRequestTimeoutMs()),
+            configured(environment.getProperty("agentx.audit.siem.url")),
+            configured(environment.getProperty("agentx.audit.siem.schedule.tenant-id")),
+            configured(environment.getProperty("agentx.audit.siem.schedule.workspace-id")),
+            configured(environment.getProperty("agentx.audit.siem.schedule.agent-id")),
+            schedulers.getIfAvailable() != null
+        );
+    }
+
+    private static boolean configured(String value) {
+        return value != null && !value.isBlank();
     }
 }
