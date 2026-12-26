@@ -174,6 +174,17 @@ export class AgentXEmbedClient {
     from?: string;
     to?: string;
   }): Promise<ToolCallAuditSummaryView>;
+  exportAuditToolCalls(options?: {
+    format?: 'csv' | 'jsonl';
+    maxRows?: number;
+    runId?: string;
+    externalUserId?: string;
+    toolName?: string;
+    eventType?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  }): Promise<{ text: string; contentType: string | null; nextCursor: string | null }>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;

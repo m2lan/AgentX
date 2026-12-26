@@ -242,6 +242,48 @@ export class AgentXEmbedClient {
   }
 
   /**
+   * Reads the auditor-only CSV/JSONL metadata export as text instead of
+   * forcing JSON parsing on its non-JSON success body.
+   */
+  async exportAuditToolCalls({
+    format, maxRows, runId, externalUserId, toolName, eventType, from, to, cursor,
+  } = {}) {
+    const query = new URLSearchParams();
+    if (format !== undefined && format !== null) query.set('format', format);
+    if (maxRows !== undefined && maxRows !== null) query.set('maxRows', String(maxRows));
+    if (runId !== undefined && runId !== null) query.set('runId', runId);
+    if (externalUserId !== undefined && externalUserId !== null) {
+      query.set('externalUserId', externalUserId);
+    }
+    if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
+    if (eventType !== undefined && eventType !== null) query.set('eventType', eventType);
+    if (from !== undefined && from !== null) query.set('from', from);
+    if (to !== undefined && to !== null) query.set('to', to);
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const response = await this.fetch(
+      this.baseUrl + `/v1/audit/tool-calls/export${suffix}`,
+      { method: 'GET', headers: this.authHeaders() },
+    );
+    const text = await response.text();
+    if (!response.ok) {
+      let parsed = null;
+      if (text) {
+        try { parsed = JSON.parse(text); } catch { parsed = null; }
+      }
+      throw new AgentXEmbedError(
+        parsed?.message || `AgentX request failed (HTTP ${response.status})`,
+        { status: response.status, code: parsed?.code || null },
+      );
+    }
+    return {
+      text,
+      contentType: response.headers.get('Content-Type'),
+      nextCursor: response.headers.get('X-AgentX-Audit-Next-Cursor'),
+    };
+  }
+
+  /**
    * Cross-run pending approvals visible to an approver embed token, including
    * the server's next cursor header. Only use a token whose host-issued roles
    * include approver.

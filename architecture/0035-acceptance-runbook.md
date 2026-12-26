@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.88）
+# 验收运行手册与当前状态（v0.89）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -44,6 +44,7 @@
 | 嵌入 SDK 审计查询辅助（v0.86） | 通过（2026-12-26） | `agentx-embed.test.mjs` 新用例：审计过滤 query、GET `/v1/audit/tool-calls`、`X-AgentX-Audit-Next-Cursor` 解包、Bearer；summary query/计数/tools；Node 总 17 |
 | MCP 工具目录显式刷新（v0.87） | 通过（2026-12-26） | `McpConnectorTest` 刷新后 provider 见新描述、失败保留旧快照；`McpConnectorAdminControllerTest` 401/404；Maven 309 run / 305 pass，PG 309/309 |
 | MCP 工具目录定时刷新（v0.88） | 通过（2026-12-26） | `McpConnectorTest.schedulerTickRefreshesCatalogAndIntervalIsBounded` tick 后 provider 见 Scheduled、interval<1000 拒绝、close 幂等；Maven 309 run / 305 pass，PG 309/309 |
+| 嵌入 SDK 审计导出辅助（v0.89） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper 用例增加导出 mock：GET `/v1/audit/tool-calls/export`、query 编码、Bearer、CSV 文本、Content-Type 与 `export-next` cursor；Node 总 18 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55467 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **309 run / 309 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55467/agentx_test` |
@@ -73,7 +74,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.88.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.89.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -340,6 +341,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 44. MCP 工具目录定时刷新（已验证，v0.88）
 
 `agentx.connectors.mcp.refresh.enabled=true` + `interval-ms` 1000..86400000（默认 60000），仅在 MCP enabled 时注册 `McpRefreshScheduler` Bean（initMethod=start, destroyMethod=close）。单 daemon 固定延迟 tick 调用 `McpConnector.refreshTools()`，成功记计数，失败只记异常类名并保留旧快照等下一 tick；close shutdownNow。无持久队列/去重/历史/`tools/list_changed` 推送处理；配置修改仍重启。`McpConnectorTest.schedulerTickRefreshesCatalogAndIntervalIsBounded` 验证 tick 后描述 First→Scheduled、interval<1000 拒绝、close 幂等。默认 **309 run / 305 pass / 4 skipped**；PostgreSQL 16 **309/309**（`-HostPort 55467`，容器已清理）；无 schema 迁移。
+
+## 45. 嵌入 SDK 审计导出辅助（已验证，v0.89）
+
+`AgentXEmbedClient.exportAuditToolCalls({format?,maxRows?,runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只调 `GET /v1/audit/tool-calls/export`，只发 caller embed token/非 undefined-null query；按文本返回 `{text,contentType,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`（缺失 null），不强制 JSON 解析 CSV/JSONL。非 2xx 仅从 JSON msg/code 构造 `AgentXEmbedError`，非 JSON body 不回显。服务端仍要求 auditor 角色/scope 并执行 CSV 公式中和/转义/maxRows/cursor。`.d.ts` 同步。`agentx-embed.test.mjs` 审计用例 mock 导出，断言 query 编码、GET/Bearer、CSV 文本、Content-Type、`export-next`；Node 总 **18**（11+5+2）通过。无 Java/DB 改动，Maven 仍 **309 run / 305 pass / 4 skipped**，PostgreSQL 16 仍 **309/309**。
 
 ## 解除阻塞后需要补的记录
 

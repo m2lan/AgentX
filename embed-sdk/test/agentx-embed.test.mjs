@@ -319,6 +319,12 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
           startedEvents: 1, completedEvents: 1, failedEvents: 1,
         }],
       });
+    } else if (url.pathname === '/v1/audit/tool-calls/export') {
+      response.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'X-AgentX-Audit-Next-Cursor': 'export-next',
+      });
+      response.end('runId,externalUserId,toolName\nexport_1,alice,lookup_customer\n');
     } else {
       json(response, 404, { code: 'not_found', message: 'not found' });
     }
@@ -363,6 +369,20 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
     assert.equal(summaryQuery.get('runId'), 'run_1');
     assert.equal(summaryQuery.get('from'), '2026-12-26T00:00:00Z');
     assert.equal(summaryQuery.get('to'), '2026-12-27T00:00:00Z');
+
+    const exported = await client.exportAuditToolCalls({
+      format: 'csv', maxRows: 2, runId: 'run_1', cursor: 'audit cursor/1',
+    });
+    assert.equal(exported.text,
+      'runId,externalUserId,toolName\nexport_1,alice,lookup_customer\n');
+    assert.equal(exported.nextCursor, 'export-next');
+    assert.ok(exported.contentType.startsWith('text/csv'));
+    assert.equal(seen[2].path, '/v1/audit/tool-calls/export');
+    const exportQuery = new URLSearchParams(seen[2].search);
+    assert.equal(exportQuery.get('format'), 'csv');
+    assert.equal(exportQuery.get('maxRows'), '2');
+    assert.equal(exportQuery.get('runId'), 'run_1');
+    assert.equal(exportQuery.get('cursor'), 'audit cursor/1');
   });
 });
 

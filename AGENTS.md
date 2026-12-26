@@ -126,6 +126,8 @@
 
 - MCP 工具目录定时刷新（v0.88）：`McpConnectorProperties.refresh` (`enabled=false, intervalMs=60000`) 仅在 MCP enabled 且 refresh.enabled 时注册 `McpRefreshScheduler` Bean（initMethod start/destroyMethod close）；interval 1000..86400000 非法启动失败。单 daemon 固定延迟调用同一 `refreshTools()`；成功只记录计数，失败只记异常类名并下一 tick 重试保留旧快照；close shutdownNow、start 幂等。无持久队列/去重/历史/推送处理，配置修改仍需重启；无新 HTTP 路由/表/迁移/事件；不修改 allowlist/read-only/scope/role/审批、不调用工具。测试应覆盖 tick 刷新与间隔校验，更新文档/计数/PG。
 
+- 嵌入 SDK 审计导出辅助（v0.89）：`exportAuditToolCalls({format?,maxRows?,runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只调 `GET /v1/audit/tool-calls/export`，仅发 caller token/非 undefined-null query；成功必须按文本读取返回 `{text,contentType,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`，不得强制 JSON 解析 CSV/JSONL；非 2xx 的 JSON 安全 code/message 可用于 `AgentXEmbedError`，非 JSON body 不回显。服务端仍要求 auditor/scope 并执行 CSV 公式中和/转义/maxRows/cursor；不新增/修改服务端路由/表/迁移/事件，不自动翻页/缓存 token。`.d.ts` 同步；Node 18（SDK11/chat5/iframe2），Maven/PG 309 不变。
+
 ## 验证
 
 ```powershell
