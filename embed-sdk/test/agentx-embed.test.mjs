@@ -93,6 +93,52 @@ test('request surfaces structured safe errors and rejects non-JSON success', asy
   });
 });
 
+test('listSessions sends optional query and unwraps the next cursor header', async () => {
+  const seen = [];
+  await withServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    seen.push({
+      method: request.method,
+      path: url.pathname,
+      search: url.search,
+      authorization: request.headers.authorization,
+    });
+    if (url.searchParams.get('cursor') === 'next/with space') {
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-AgentX-Session-Next-Cursor': 'next-cursor',
+      });
+      response.end(JSON.stringify([
+        { sessionId: 'sess_2', title: 'Second page' },
+      ]));
+    } else {
+      json(response, 200, [{ sessionId: 'sess_1', title: 'First page' }]);
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({
+      baseUrl: baseUrl + '/',
+      token: 'embed-token',
+    });
+    const first = await client.listSessions({ limit: 25 });
+    assert.deepEqual(first.items.map((item) => item.sessionId), ['sess_1']);
+    assert.equal(first.nextCursor, null);
+
+    const second = await client.listSessions({
+      limit: 1,
+      cursor: 'next/with space',
+    });
+    assert.deepEqual(second.items.map((item) => item.sessionId), ['sess_2']);
+    assert.equal(second.nextCursor, 'next-cursor');
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].method, 'GET');
+    assert.equal(seen[0].path, '/v1/sessions');
+    assert.equal(seen[0].search, '?limit=25');
+    assert.equal(seen[0].authorization, 'Bearer embed-token');
+    assert.equal(seen[1].path, '/v1/sessions');
+    assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space');
+  });
+});
+
 test('streamRun parses chunk-split SSE data and resumes with after', async () => {
   let seenPath = '';
   let seenAuth = '';

@@ -101,6 +101,22 @@ export class AgentXEmbedClient {
     return this.request('GET', `/v1/sessions/${encodeURIComponent(sessionId)}`);
   }
 
+  /**
+   * Lists sessions owned by the embed token's exact tenant/workspace/agent/
+   * externalUserId scope, with the server's opaque keyset next cursor.
+   */
+  async listSessions({ limit, cursor } = {}) {
+    const query = new URLSearchParams();
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta('GET', `/v1/sessions${suffix}`);
+    return {
+      items: body,
+      nextCursor: headers.get('X-AgentX-Session-Next-Cursor'),
+    };
+  }
+
   startRun(sessionId, message, { idempotencyKey } = {}) {
     return this.request(
       'POST',
