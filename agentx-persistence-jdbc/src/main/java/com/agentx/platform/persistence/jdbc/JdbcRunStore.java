@@ -454,6 +454,41 @@ public final class JdbcRunStore implements RunStore {
         );
     }
 
+    @Override
+    public List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        if (beforeCreatedAt == null) {
+            return jdbc.query(
+                "SELECT " + RUN_COLUMNS
+                    + " FROM agentx_run WHERE session_id = ?"
+                    + " ORDER BY created_at DESC, run_id DESC LIMIT ?",
+                runMapper,
+                sessionId,
+                limit
+            );
+        }
+        long before = JdbcValues.timestamp(beforeCreatedAt);
+        return jdbc.query(
+            "SELECT " + RUN_COLUMNS
+                + " FROM agentx_run WHERE session_id = ?"
+                + " AND (created_at < ? OR (created_at = ? AND run_id < ?))"
+                + " ORDER BY created_at DESC, run_id DESC LIMIT ?",
+            runMapper,
+            sessionId,
+            before,
+            before,
+            beforeRunId,
+            limit
+        );
+    }
+
     private AgentRun terminalTransition(
         String runId,
         String workerId,

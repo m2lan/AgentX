@@ -90,6 +90,7 @@ class CorsApiTest {
         assertTrue(exposed.contains("x-agentx-audit-next-cursor"), exposed);
         assertTrue(exposed.contains("x-agentx-approval-next-cursor"), exposed);
         assertTrue(exposed.contains("x-agentx-session-next-cursor"), exposed);
+        assertTrue(exposed.contains("x-agentx-run-next-cursor"), exposed);
         assertFalse(exposed.contains("authorization"), exposed);
         assertFalse(exposed.contains("*"), exposed);
     }

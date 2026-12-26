@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.79 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.80 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -78,3 +78,4 @@
 - **v0.77**：非空角色目录同时校验访问策略规则的 `roles`，目录外角色启动失败。
 - **v0.78**：`<agentx-chat>` 增加 region/log/actions 语义、`aria-busy` 状态与 focus-visible outline，补 jsdom 断言。
 - **v0.79**：真实无头浏览器验收加入 chat 基础可访问性语义与 aria-busy true→false 断言，输出 `a11ySemantics=true`。
+- **v0.80**：`GET /v1/sessions/{sessionId}/runs` 会话运行列表，`(createdAt DESC, runId DESC)` keyset 分页与 `X-AgentX-Run-Next-Cursor`。

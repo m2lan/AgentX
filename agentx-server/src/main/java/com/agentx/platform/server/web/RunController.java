@@ -5,6 +5,7 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.run.RunStartResult;
+import com.agentx.platform.core.run.RunPage;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.StartRunRequest;
@@ -28,6 +29,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/v1")
 public class RunController {
+
+    public static final String NEXT_CURSOR_HEADER = "X-AgentX-Run-Next-Cursor";
 
     private final RequestAuthentication authentication;
     private final RunService runs;
@@ -63,6 +66,22 @@ public class RunController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         return ApiViews.run(runs.requireOwned(principal, runId));
+    }
+
+    @GetMapping("/sessions/{sessionId}/runs")
+    public ResponseEntity<List<RunView>> list(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String sessionId,
+        @RequestParam(name = "limit", required = false) Integer limit,
+        @RequestParam(name = "cursor", required = false) String cursor
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        RunPage page = runs.listRuns(principal, sessionId, limit, cursor);
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items().stream().map(ApiViews::run).toList());
     }
 
     @GetMapping("/runs/{runId}/events")

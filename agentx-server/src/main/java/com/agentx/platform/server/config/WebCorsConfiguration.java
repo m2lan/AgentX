@@ -3,6 +3,7 @@ package com.agentx.platform.server.config;
 import com.agentx.platform.server.web.AuditController;
 import com.agentx.platform.server.web.ApprovalController;
 import com.agentx.platform.server.web.SessionController;
+import com.agentx.platform.server.web.RunController;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -37,7 +38,8 @@ public class WebCorsConfiguration {
                     .exposedHeaders(
                         AuditController.NEXT_CURSOR_HEADER,
                         ApprovalController.NEXT_CURSOR_HEADER,
-                        SessionController.NEXT_CURSOR_HEADER)
+                        SessionController.NEXT_CURSOR_HEADER,
+                        RunController.NEXT_CURSOR_HEADER)
                     .allowCredentials(false)
                     .maxAge(600);
             }

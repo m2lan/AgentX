@@ -121,6 +121,42 @@ class RunServiceTest {
     }
 
     @Test
+    void listRunsUsesOwnedSessionAndKeysetPagination() {
+        RunService service = service(request -> Flux.empty());
+        Instant base = NOW;
+        storeQueuedRun("run_a", session.sessionId(), base);
+        storeQueuedRun("run_b", session.sessionId(), base.plusSeconds(1));
+        storeQueuedRun("run_c", session.sessionId(), base.plusSeconds(2));
+        AgentSession other = sessionService.create(ALICE, "other", null);
+        storeQueuedRun("run_d", other.sessionId(), base.plusSeconds(3));
+
+        RunPage first = service.listRuns(ALICE, session.sessionId(), 2, null);
+        assertEquals(List.of("run_c", "run_b"),
+            first.items().stream().map(AgentRun::runId).toList());
+        assertNotNull(first.nextCursor());
+        RunPage second = service.listRuns(ALICE, session.sessionId(), 2, first.nextCursor());
+        assertEquals(List.of("run_a"),
+            second.items().stream().map(AgentRun::runId).toList());
+        assertNull(second.nextCursor());
+
+        assertEquals(PlatformException.Code.NOT_FOUND,
+            assertThrows(PlatformException.class,
+                () -> service.listRuns(BOB, session.sessionId(), 2, null)).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.listRuns(ALICE, session.sessionId(), 0, null)).code());
+        assertThrows(PlatformException.class,
+            () -> service.listRuns(ALICE, session.sessionId(), 2, "not-a-cursor"));
+    }
+
+    private void storeQueuedRun(String runId, String sessionId, Instant createdAt) {
+        runStore.create(new AgentRun(
+            runId, sessionId, ALICE.tenantId(), ALICE.workspaceId(),
+            ALICE.externalUserId(), ALICE.agentId(), "hello",
+            RunStatus.QUEUED, null, null, createdAt, null));
+    }
+
+    @Test
     void anotherUserCannotStartRunForForeignSession() {
         RunService service = service(request -> Flux.just(new RuntimeOutput.TextDelta("no")));
 

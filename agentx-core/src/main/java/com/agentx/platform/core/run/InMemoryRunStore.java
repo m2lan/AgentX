@@ -303,6 +303,28 @@ public final class InMemoryRunStore implements RunStore {
             .toList();
     }
 
+    @Override
+    public synchronized List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return runs.values().stream()
+            .filter(run -> run.sessionId().equals(sessionId))
+            .filter(run -> beforeCreatedAt == null
+                || run.createdAt().isBefore(beforeCreatedAt)
+                || (run.createdAt().equals(beforeCreatedAt)
+                    && run.runId().compareTo(beforeRunId) < 0))
+            .sorted(Comparator.comparing(AgentRun::createdAt)
+                .thenComparing(AgentRun::runId).reversed())
+            .limit(limit)
+            .toList();
+    }
+
     private void appendEvent(String runId, String type, Instant occurredAt, String text, String error) {
         appendEvent(runId, type, occurredAt, text, error, null);
     }

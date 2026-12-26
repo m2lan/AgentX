@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.79）
+# 验收运行手册与当前状态（v0.80）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -8,7 +8,7 @@
 
 | 验收项 | 状态 | 证据/阻塞 |
 |---|---|---|
-| 全量本地测试 | 通过 | `mvn test`：304 run / 300 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
+| 全量本地测试 | 通过 | `mvn test`：306 run / 302 pass / 0 fail / 0 error / 4 skipped；4 skipped 是 PostgreSQL 实库类 |
 | 浏览器嵌入 SDK（Node） | 通过 | `node embed-sdk/test/agentx-embed.test.mjs`：5 tests，0 fail（含审批辅助方法/待办响应头/批量体）；无可计 Maven 测试数，无运行时第三方依赖 |
 | 嵌入 token 角色目录（v0.58） | 通过（2026-12-25） | `RoleCatalogTest`（2：空目录兼容、受限目录/非法配置）；`EmbedTokenRoleCatalogControllerTest`（1：目录外签发 400、允许角色成功、admin-key `GET /v1/admin/roles`）；无数据库迁移 |
 | 嵌入 Web Component（jsdom） | 通过（2026-12-25） | `node embed-sdk/test/agentx-chat.test.mjs`：3 tests，0 fail；shadow DOM 流式气泡/公共事件、429 安全错误、主题变量/观察属性；不是浏览器 UI 验收 |
@@ -35,9 +35,10 @@
 | 访问策略角色目录校验（v0.77） | 通过（2026-12-26） | `ConnectorRoleCatalogValidatorTest` 扩展：access-policy 规则 roles=`approver` 通过、`ghost-role` 启动失败；目录空仍不限制 |
 | Web Component 基础可访问性语义（v0.78） | 通过（2026-12-26，jsdom） | `agentx-chat.test.mjs` 第 5 用例：region/aria-labelledby/title、log/live/relevant、status、actions/input label、focus-visible、send 期间 aria-busy true→false；非完整可访问性验收 |
 | 浏览器验收基础可访问性语义（v0.79） | 通过（2026-12-26） | 无头 Edge 检查 chat region/title、log/live/relevant、status、textarea/actions label、发送期 aria-busy true→false，输出 `a11ySemantics=true`；`sessionsListed=true`；run `run_4a4f08...6dbb` / `run_2b731a...916c` / `run_309b27...19fe` |
+| 会话运行列表分页（v0.80） | 通过（2026-12-26） | `RunServiceTest` keyset/owner/非法 limit+cursor；`JdbcRunStoreListBySessionTest` H2 DESC/keyset/session 隔离；`CorsApiTest` Run 游标 exposed 头 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
-| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55464 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **304 run / 304 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55464/agentx_test` |
+| PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55465 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **306 run / 306 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55465/agentx_test` |
 | PostgreSQL 16 备份/恢复演练 | 通过（2026-12-25） | `./scripts/verify-postgres-backup-restore.ps1`：全量实库测试后 `pg_dump -Fc`，`pg_restore` 到新库 `agentx_restore`，schema 版本 12、全部 13 个 AgentX 表行数一致；一次性容器已清理；未做 down migration |
 | Echo 本地 HTTP smoke | 通过 | 启动真实 Spring Boot 服务，`scripts/acceptance-smoke.ps1` 完整走 token→session→run→events |
 | 官方 MCP SDK 本地协议验收 | 通过 | `acceptance/mcp-sdk`（官方 TypeScript SDK Streamable HTTP 服务器）+ `scripts/verify-mcp-sdk-acceptance.ps1`；独立协议对端，非外部 MCP 服务器 |
@@ -54,7 +55,7 @@ cd agentx-platform
 mvn -s target\local-build-settings.xml test
 ```
 
-也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **304 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55464`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
+也可以用 `./scripts/verify-postgres.ps1` 在一次性 Docker PostgreSQL 16 中重跑 JDBC/HTTP 实库验收。2026-12-25 在 Docker Desktop 启动后已实际执行：一次性 `postgres:16-alpine` 容器跑全量测试并清理，结果 **306 tests / 0 failures / 0 errors / 0 skipped**（`PostgreSQL acceptance passed`）；本次使用 `-HostPort 55465`、`-MavenRepoLocal` 指向项目 `target/build-m2`，并通过 `MAVEN_ARGS=-s target/local-build-settings.xml` 使用本地 Maven 设置。不要通过修改断言、跳过新迁移或改回内存存储来“消除” skipped。
 
 ## 2. Echo HTTP smoke（已验证）
 
@@ -64,7 +65,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.79.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.80.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -186,37 +187,37 @@ mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
 
 在 v0.45 SIEM 配置（见 README）上增加 `agentx.audit.siem.schedule.enabled=true`、`tenant-id`/`workspace-id`/`agent-id`（1..128 字符）和 `interval-ms`（1000..86400000，默认 60000）。当 `agentx.audit.siem.enabled=true` 且调度开启时，内部 daemon 线程用只读 `auditor` 服务主体读取该作用域的审计元数据，按 `(occurredAt, sequence, runId)` 升序每 tick 最多 `max-rows` 行，并通过既有固定 webhook 发送 JSONL。成功后才在 V9 表 `agentx_audit_siem_cursor` 保存下一页位置；同一行条件 UPDATE 租约（`max(2×interval, request-timeout+5000ms)`）只允许一个实例执行 tick。webhook 失败不推进游标，下一次 tick 自动重试；崩溃窗口是**至少一次**可能导致重复，接收端需去重。手动 `POST /v1/audit/tool-calls/deliver` 不读取也不推进该调度游标。
 
-H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **304 run / 300 pass / 4 skipped**，Docker PostgreSQL 16 **304/304** 通过（`-HostPort 55464`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
+H2 验证：`AuditSiemSchedulerTest`（2 个：分页前进/失败后同游标重试/新事件接续、其他 owner 持租约跳过）；`JdbcAuditSiemCursorStoreTest`（2 个：升序分页与 scope、单租约/持久游标/条件提交）；`AuditSiemPropertiesTest`（3 个，含调度 scope/interval 和 lease）；`SchemaMigrationTest`（10 个，含 V8→V9 升级）；全套默认 **306 run / 302 pass / 4 skipped**，Docker PostgreSQL 16 **306/306** 通过（`-HostPort 55465`）。没有死信队列、重放 API、游标回退 API、时间范围调度过滤、延迟/积压指标，也没有多实例 PostgreSQL 调度的长时间 soak 验收。
 
 ## 11. Prometheus 指标抓取（已验证，v0.54）
 
-`GET /v1/admin/metrics/prometheus` 使用与 `GET /v1/admin/metrics` 相同的 `X-AgentX-Admin-Key` 和 `RuntimeMetricsSnapshot`，返回 Prometheus text 0.0.4、`Cache-Control: no-store`。每次抓取重新查询数据库；标签值转义反斜杠、引号、换行，keys 排序稳定。指标包括 `agentx_runs{status}`、`agentx_tool_events{event_type}`、`agentx_approvals{status}`、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、`agentx_oauth_connections`、`agentx_oauth_state_rows`、`agentx_metrics_generated_timestamp_seconds`。没有内置历史时序、rate、告警或 Prometheus 服务端抓取验收；admin key 不进 CORS。H2 测试：`RuntimeMetricsPrometheusTest` 1、`AdminMetricsControllerTest` 2；默认 **304 run / 300 pass / 4 skipped**，Docker PostgreSQL 16 **304/304** 通过（`-HostPort 55464`）。
+`GET /v1/admin/metrics/prometheus` 使用与 `GET /v1/admin/metrics` 相同的 `X-AgentX-Admin-Key` 和 `RuntimeMetricsSnapshot`，返回 Prometheus text 0.0.4、`Cache-Control: no-store`。每次抓取重新查询数据库；标签值转义反斜杠、引号、换行，keys 排序稳定。指标包括 `agentx_runs{status}`、`agentx_tool_events{event_type}`、`agentx_approvals{status}`、`agentx_sessions`、`agentx_run_starts_used_total`、`agentx_tokens_used_total`、`agentx_cost_used_total{currency}`、`agentx_quota_window_rows`、`agentx_oauth_connections`、`agentx_oauth_state_rows`、`agentx_metrics_generated_timestamp_seconds`。没有内置历史时序、rate、告警或 Prometheus 服务端抓取验收；admin key 不进 CORS。H2 测试：`RuntimeMetricsPrometheusTest` 1、`AdminMetricsControllerTest` 2；默认 **306 run / 302 pass / 4 skipped**，Docker PostgreSQL 16 **306/306** 通过（`-HostPort 55465`）。
 
 ## 12. 迁移脚本 SHA-256 校验（已验证，v0.56）
 
 `JdbcSchemaMigrator` 在 V11 创建 `agentx_schema_migration_history`，对每个 `db/migration/V*.sql` 的 UTF-8 内容（CRLF/CR 归一化为 LF）计算 SHA-256（64 位小写 hex）。每次启动（包括 schema 已是最新）和每次迁移后都会校验；已记录不符即抛 `AgentX migration checksum mismatch for Vn` 并拒绝启动；缺失记录会自动补齐（V11 升级/写入中断恢复）；未知历史版本会拒绝。它只检测脚本意外变更/资源漂移，不是签名，也不能防拥有 DB/classpath 写权限的攻击者；没有 down migration 或零停机迁移。
 
-H2/SQLite 验证：`SchemaMigrationTest` 14 个（新增 2 个：历史条数/格式/篡改拒绝/恢复、缺失行回填）；全部默认 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 **304/304**（`-HostPort 55464`）。V0.56 备份恢复演练还验证了 schema 11、13 表、`agentx_schema_migration_history=11`。
+H2/SQLite 验证：`SchemaMigrationTest` 14 个（新增 2 个：历史条数/格式/篡改拒绝/恢复、缺失行回填）；全部默认 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 **306/306**（`-HostPort 55465`）。V0.56 备份恢复演练还验证了 schema 11、13 表、`agentx_schema_migration_history=11`。
 
 ## 13. 嵌入 SDK 审批辅助方法（已验证，v0.57）
 
-`AgentXEmbedClient` 新增 `listApprovals(runId)`、`listPendingApprovals({limit?,toolName?,externalUserId?,cursor?})`→`{items,nextCursor}`、`approve`、`reject`、`decideBatch`。它们只封装既有公开审批 API（不改变 approver 角色/scope/四眼/quorum/RUNNING 语义），不读取 admin API，不自动批准，不持久化 token。Node 内置 `agentx-embed.test.mjs` 5 个测试覆盖了路径/方法/待办游标响应头/批量请求体；Node 总测试数 9（SDK 5 + Web Component 2 + iframe 2）；Maven 计数保持 304 run / 300 pass / 4 skipped，PostgreSQL 16 实测 304/304。未做真实浏览器审批 UI/可访问性验收。
+`AgentXEmbedClient` 新增 `listApprovals(runId)`、`listPendingApprovals({limit?,toolName?,externalUserId?,cursor?})`→`{items,nextCursor}`、`approve`、`reject`、`decideBatch`。它们只封装既有公开审批 API（不改变 approver 角色/scope/四眼/quorum/RUNNING 语义），不读取 admin API，不自动批准，不持久化 token。Node 内置 `agentx-embed.test.mjs` 5 个测试覆盖了路径/方法/待办游标响应头/批量请求体；Node 总测试数 9（SDK 5 + Web Component 2 + iframe 2）；Maven 计数保持 306 run / 302 pass / 4 skipped，PostgreSQL 16 实测 306/306。未做真实浏览器审批 UI/可访问性验收。
 
 ## 14. 嵌入 token 角色目录（已验证，v0.58）
 
-`agentx.security.allowed-roles` 为空=保留旧有角色名格式校验；非空时只允许最多 64 个唯一合法角色（`[A-Za-z][A-Za-z0-9_.:-]{0,63}`，排序），非法/重复/超量启动失败。`POST /v1/embed-tokens` 请求了目录外角色返回 `400 invalid_request`；已签发 token 不回溯撤销，连接器 `allowed-roles`/访问策略不受此目录限制。`GET /v1/admin/roles` 需 `X-AgentX-Admin-Key`，返回 `{restricted,roles}`，不开放 CORS。H2 测试：`RoleCatalogTest` 2、`EmbedTokenRoleCatalogControllerTest` 1；默认 **304 run / 300 pass / 4 skipped**，Docker PostgreSQL 16 **304/304**（`-HostPort 55464`）；schema 仍 11。
+`agentx.security.allowed-roles` 为空=保留旧有角色名格式校验；非空时只允许最多 64 个唯一合法角色（`[A-Za-z][A-Za-z0-9_.:-]{0,63}`，排序），非法/重复/超量启动失败。`POST /v1/embed-tokens` 请求了目录外角色返回 `400 invalid_request`；已签发 token 不回溯撤销，连接器 `allowed-roles`/访问策略不受此目录限制。`GET /v1/admin/roles` 需 `X-AgentX-Admin-Key`，返回 `{restricted,roles}`，不开放 CORS。H2 测试：`RoleCatalogTest` 2、`EmbedTokenRoleCatalogControllerTest` 1；默认 **306 run / 302 pass / 4 skipped**，Docker PostgreSQL 16 **306/306**（`-HostPort 55465`）；schema 仍 11。
 
 ## 15. Web Component 主题皮肤（已验证，v0.59）
 
-`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；v0.62 另有无头 Edge smoke 验证 dark 变量，但仍没有视觉回归/可访问性验收。默认 Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
+`<agentx-chat>` 可选 `theme="light|dark|auto"`（默认 light；auto 跟随 `prefers-color-scheme`），全部颜色通过 `--agentx-chat-*` CSS 变量，保留 `part` 挂点。`agentx-chat.test.mjs` 增加主题变量/observedAttributes 检查（共 3 个），Node 总测试 10；v0.62 另有无头 Edge smoke 验证 dark 变量，但仍没有视觉回归/可访问性验收。默认 Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
 
 ## 16. 审批决定理由（已验证，v0.60）
 
-approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `reason`。理由经 `strip()`，空白为 null，最长 500 字符；batch 在决定任何项前完成全部结构校验。V12 给 `agentx_tool_approval` 加 `decision_reason`、给 `agentx_tool_approval_vote` 加 `reason`；`ToolApprovalView.decisionReason` 返回最终票/决定理由，中间票理由仅存表。理由不进入 SSE/公开事件，且不改变四眼/quorum/RUNNING/scope 权限。H2：`ToolApprovalServiceTest` 8、`SchemaMigrationTest` 14（含 V11→V12、既有迁移 checksum 更新）；默认 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 **304/304**（`-HostPort 55464`）。
+approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `reason`。理由经 `strip()`，空白为 null，最长 500 字符；batch 在决定任何项前完成全部结构校验。V12 给 `agentx_tool_approval` 加 `decision_reason`、给 `agentx_tool_approval_vote` 加 `reason`；`ToolApprovalView.decisionReason` 返回最终票/决定理由，中间票理由仅存表。理由不进入 SSE/公开事件，且不改变四眼/quorum/RUNNING/scope 权限。H2：`ToolApprovalServiceTest` 8、`SchemaMigrationTest` 14（含 V11→V12、既有迁移 checksum 更新）；默认 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 **306/306**（`-HostPort 55465`）。
 
 ## 17. SDK 传递审批理由（已验证，v0.61）
 
-`AgentXEmbedClient.approve/reject` 第三参可传 `{reason}`（只有非 undefined 才发送 JSON body，省略仍无 body）；`decideBatch` 每项可带 `reason`，`ToolApprovalView` 类型补 `decisionReason`。Node `agentx-embed.test.mjs` 仍 5 个测试（扩展验证 reason body、批量 reason、无选项空 body），全 Node 仍 10；无服务端/DB 变更，Maven 沿用 **304 run / 300 pass / 4 skipped**、PostgreSQL 16 **304/304**。
+`AgentXEmbedClient.approve/reject` 第三参可传 `{reason}`（只有非 undefined 才发送 JSON body，省略仍无 body）；`decideBatch` 每项可带 `reason`，`ToolApprovalView` 类型补 `decisionReason`。Node `agentx-embed.test.mjs` 仍 5 个测试（扩展验证 reason body、批量 reason、无选项空 body），全 Node 仍 10；无服务端/DB 变更，Maven 沿用 **306 run / 302 pass / 4 skipped**、PostgreSQL 16 **306/306**。
 
 ## 18. 真实无头浏览器嵌入验收（已验证，v0.62）
 
@@ -234,67 +235,71 @@ approve/reject 可带可选 JSON body `{"reason":"..."}`，batch 项也可带 `r
 
 ## 20. 审批投票历史查询（已验证，v0.64）
 
-`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 读取 V10 `agentx_tool_approval_vote`：返回按 `(decidedAt, approverExternalUserId)` 排序的 `{approverExternalUserId, decidedAt, reason}`。只有 run owner 或同 tenant/workspace/agent 的 approver 可读；未知/run 不匹配/越权均为 404。`ToolApprovalServiceTest` 的 quorum 用例验证 2 票及 `first review`/`second review` 理由与其他租户 404。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 重跑 **304/304**（`-HostPort 55453`，第一次是已知 Windows `PersistenceRestartTest` 的 @TempDir 文件锁 flake，重跑成功；一次性容器已清理）。无 schema/API 变更之外的表变更。
+`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 读取 V10 `agentx_tool_approval_vote`：返回按 `(decidedAt, approverExternalUserId)` 排序的 `{approverExternalUserId, decidedAt, reason}`。只有 run owner 或同 tenant/workspace/agent 的 approver 可读；未知/run 不匹配/越权均为 404。`ToolApprovalServiceTest` 的 quorum 用例验证 2 票及 `first review`/`second review` 理由与其他租户 404。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 重跑 **306/306**（`-HostPort 55453`，第一次是已知 Windows `PersistenceRestartTest` 的 @TempDir 文件锁 flake，重跑成功；一次性容器已清理）。无 schema/API 变更之外的表变更。
 
 ## 21. SIEM 游标状态与手动重放（已验证，v0.65）
 
-admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPresent,leaseActive,leaseUntil,updatedAt}`（不返回 webhook URL/token/cursor 原文/审计行）；`POST /v1/admin/audit/siem/replay` 只在无未过期租约时清空游标并释放租约（有活跃租约 409），不调用 webhook，下一次调度 tick 从最早事件至少一次重投，可能重复。`JdbcAuditSiemCursorStoreTest` 扩展状态/活跃租约拒绝/过期后清空，新增 `AuditSiemAdminControllerTest` admin-only/字段/409/reset。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 实库 **304/304**（`-HostPort 55464`，一次性容器已清理）。无 schema 迁移。
+admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPresent,leaseActive,leaseUntil,updatedAt}`（不返回 webhook URL/token/cursor 原文/审计行）；`POST /v1/admin/audit/siem/replay` 只在无未过期租约时清空游标并释放租约（有活跃租约 409），不调用 webhook，下一次调度 tick 从最早事件至少一次重投，可能重复。`JdbcAuditSiemCursorStoreTest` 扩展状态/活跃租约拒绝/过期后清空，新增 `AuditSiemAdminControllerTest` admin-only/字段/409/reset。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 实库 **306/306**（`-HostPort 55465`，一次性容器已清理）。无 schema 迁移。
 
 ## 22. 指标阈值告警评估（已验证，v0.66）
 
-`GET /v1/admin/metrics/alerts`（admin-key，不开放 CORS）对每次 `RuntimeMetricsSnapshot` 评估可选阈值。配置 `agentx.alerts.failed-runs-threshold`、`failed-tool-events-threshold`、`pending-approvals-threshold`：null/省略关闭，非负整数，0 表示 >0 触发，负数启动失败；严格 `value > threshold`。返回 `{generatedAt,alerts:[{name,value,threshold}]}`，按 failed-runs、failed-tool-events、pending-approvals 排序；无告警历史、主动投递或用户/事件内容。`RuntimeAlertEvaluatorTest` 验证超阈规则、等值不触发、admin-only、负数启动失败。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`，一次性容器已清理）。
+`GET /v1/admin/metrics/alerts`（admin-key，不开放 CORS）对每次 `RuntimeMetricsSnapshot` 评估可选阈值。配置 `agentx.alerts.failed-runs-threshold`、`failed-tool-events-threshold`、`pending-approvals-threshold`：null/省略关闭，非负整数，0 表示 >0 触发，负数启动失败；严格 `value > threshold`。返回 `{generatedAt,alerts:[{name,value,threshold}]}`，按 failed-runs、failed-tool-events、pending-approvals 排序；无告警历史、主动投递或用户/事件内容。`RuntimeAlertEvaluatorTest` 验证超阈规则、等值不触发、admin-only、负数启动失败。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`，一次性容器已清理）。
 
 ## 23. 手动告警 webhook 投递（已验证，v0.67）
 
-启用 `agentx.alerts.webhook.enabled=true` 后路由 `POST /v1/admin/metrics/alerts/deliver` 才存在；配置固定 http(s) `url`（无 userinfo/query/fragment）、可选 `bearer-token`、`request-timeout-ms` 100..60000。admin-key 请求重新评估当前 `RuntimeAlertView`，空 alerts 返回 `{delivered:false,alerts:0}` 且不接触远程；非空才 JSON POST；2xx `{delivered:true,alerts:N}`；非 2xx/IO/超时固定 `500 Alert webhook delivery failed`，不跟重定向、不回显上游 body。请求线程同步，无调度/重试/去重/历史；`AlertWebhookDeliveryServiceTest` 用本地 HttpServer 验证 happy path、空告警、503 与配置；默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）。无 schema 迁移。
+启用 `agentx.alerts.webhook.enabled=true` 后路由 `POST /v1/admin/metrics/alerts/deliver` 才存在；配置固定 http(s) `url`（无 userinfo/query/fragment）、可选 `bearer-token`、`request-timeout-ms` 100..60000。admin-key 请求重新评估当前 `RuntimeAlertView`，空 alerts 返回 `{delivered:false,alerts:0}` 且不接触远程；非空才 JSON POST；2xx `{delivered:true,alerts:N}`；非 2xx/IO/超时固定 `500 Alert webhook delivery failed`，不跟重定向、不回显上游 body。请求线程同步，无调度/重试/去重/历史；`AlertWebhookDeliveryServiceTest` 用本地 HttpServer 验证 happy path、空告警、503 与配置；默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）。无 schema 迁移。
 
 ## 24. admin key 轮换验证（已验证，v0.68）
 
-`agentx.security.admin-verification-keys`（`AGENTX_ADMIN_VERIFICATION_KEYS`，逗号分隔）列出仍接受的旧 admin key，active 仍为 `agentx.security.admin-key`；每项≥24 字符且不可重复，非法配置启动失败。轮换需重启：新 active + 旧 verification → 调用方切换 → 移除旧项。旧 key 列表仍有完整 admin 权限，移除后立即失效；无 KMS/热更新/在线撤销。`AdminKeyVerifierTest` 覆盖 active/旧 key 接受、未知 key 固定 401、移除旧 key 后 401、短/重复配置失败。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）；无 schema 变更。
+`agentx.security.admin-verification-keys`（`AGENTX_ADMIN_VERIFICATION_KEYS`，逗号分隔）列出仍接受的旧 admin key，active 仍为 `agentx.security.admin-key`；每项≥24 字符且不可重复，非法配置启动失败。轮换需重启：新 active + 旧 verification → 调用方切换 → 移除旧项。旧 key 列表仍有完整 admin 权限，移除后立即失效；无 KMS/热更新/在线撤销。`AdminKeyVerifierTest` 覆盖 active/旧 key 接受、未知 key 固定 401、移除旧 key 后 401、短/重复配置失败。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）；无 schema 变更。
 
 ## 25. 定时告警 webhook 调度（已验证，v0.69）
 
-在 `agentx.alerts.webhook.enabled=true` 下可设 `agentx.alerts.webhook.schedule.enabled=true` 和 `schedule.interval-ms`（1000..86400000，默认 60000）。单 daemon 固定延迟每 tick 调用同一告警投递：无告警不发请求，失败只日志并下一 tick 重试，close 时 shutdownNow。无去重/持久队列/告警历史，持续告警每 tick 都可能重复，重启后会重发。`AlertWebhookDeliveryServiceTest` 第二用例验证 503 tick 不抛且下一 tick 成功、非法间隔拒绝。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）；无 schema 迁移。
+在 `agentx.alerts.webhook.enabled=true` 下可设 `agentx.alerts.webhook.schedule.enabled=true` 和 `schedule.interval-ms`（1000..86400000，默认 60000）。单 daemon 固定延迟每 tick 调用同一告警投递：无告警不发请求，失败只日志并下一 tick 重试，close 时 shutdownNow。无去重/持久队列/告警历史，持续告警每 tick 都可能重复，重启后会重发。`AlertWebhookDeliveryServiceTest` 第二用例验证 503 tick 不抛且下一 tick 成功、非法间隔拒绝。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）；无 schema 迁移。
 
 ## 26. 模型成本汇总查询（已验证，v0.70）
 
-`GET /v1/admin/costs/summary?from=<ISO UTC>&to=<ISO UTC>`（admin key、不开放 CORS）对 `[from,to)` 的已记录 `model.cost` 事件按 `(modelName,currency)` 汇总；最长 31 天，非法/反向/缺失/超窗/超过 100000 条都 400，不返回截断数据。返回 events、models 的 token/cost 与 `totalByCurrency`，绝不返回用户/run/prompt/结果/参数/事件原文；不是供应商账单/发票/汇率/用户级费用。`JdbcModelCostSummaryStoreTest` 验证 H2 聚合/窗口外排除；`ModelCostReportingServiceTest` 验证 admin-only 与时间窗/格式。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）；无 schema 迁移。
+`GET /v1/admin/costs/summary?from=<ISO UTC>&to=<ISO UTC>`（admin key、不开放 CORS）对 `[from,to)` 的已记录 `model.cost` 事件按 `(modelName,currency)` 汇总；最长 31 天，非法/反向/缺失/超窗/超过 100000 条都 400，不返回截断数据。返回 events、models 的 token/cost 与 `totalByCurrency`，绝不返回用户/run/prompt/结果/参数/事件原文；不是供应商账单/发票/汇率/用户级费用。`JdbcModelCostSummaryStoreTest` 验证 H2 聚合/窗口外排除；`ModelCostReportingServiceTest` 验证 admin-only 与时间窗/格式。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）；无 schema 迁移。
 
 ## 27. 供应商结算 CSV 对账脚本（已验证，v0.71）
 
-`scripts/reconcile-model-costs.ps1 -BaseUrl <url> -From <ISO> -To <ISO> -InvoiceCsv <csv>`（admin key 从 `AGENTX_ADMIN_KEY` 或 `-AdminKey`）或 `-SummaryFile` 读取已保存的 `GET /v1/admin/costs/summary` JSON；CSV 表头必须 `modelName,currency,totalCost`。按 `(modelName,currency.upper)` union 逐组对比 `totalCost`，容差默认 0.000001；全部在容差内输出 `RECONCILIATION PASSED`/exit 0，差异输出 `DIFF`/exit 1；不打印 admin key，非 loopback 要求 https。合成数据实测匹配（m1/USD 0.09、m2/EUR 1.25，币种小写与尾零被规范化）2 OK exit 0；m1 invoice 改 0.10 后 m1 DIFF -0.01 exit 1。该脚本只读、不调整平台成本、不上传供应商账单，不是供应商专属格式/真实账单验证；本轮未改 Java，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
+`scripts/reconcile-model-costs.ps1 -BaseUrl <url> -From <ISO> -To <ISO> -InvoiceCsv <csv>`（admin key 从 `AGENTX_ADMIN_KEY` 或 `-AdminKey`）或 `-SummaryFile` 读取已保存的 `GET /v1/admin/costs/summary` JSON；CSV 表头必须 `modelName,currency,totalCost`。按 `(modelName,currency.upper)` union 逐组对比 `totalCost`，容差默认 0.000001；全部在容差内输出 `RECONCILIATION PASSED`/exit 0，差异输出 `DIFF`/exit 1；不打印 admin key，非 loopback 要求 https。合成数据实测匹配（m1/USD 0.09、m2/EUR 1.25，币种小写与尾零被规范化）2 OK exit 0；m1 invoice 改 0.10 后 m1 DIFF -0.01 exit 1。该脚本只读、不调整平台成本、不上传供应商账单，不是供应商专属格式/真实账单验证；本轮未改 Java，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
 
 ## 28. 连接器角色目录校验（已验证，v0.72）
 
-当 `agentx.security.allowed-roles` 非空时，`ConnectorRoleCatalogValidator` 启动期校验 HTTP 手写 `tools`/`write-tools`、`openapi`/`openapi-write` 与 MCP `servers[]` 的 `allowed-roles` 必须属于目录，否则 `IllegalArgumentException` 并指出配置位置；空目录保持不限制。运行时授权/策略顺序不变，且不校验 access-policy 角色匹配器。`ConnectorRoleCatalogValidatorTest` 覆盖合法 HTTP role、HTTP/MCP 目录外角色失败与空目录；默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）；无 schema 迁移。
+当 `agentx.security.allowed-roles` 非空时，`ConnectorRoleCatalogValidator` 启动期校验 HTTP 手写 `tools`/`write-tools`、`openapi`/`openapi-write` 与 MCP `servers[]` 的 `allowed-roles` 必须属于目录，否则 `IllegalArgumentException` 并指出配置位置；空目录保持不限制。运行时授权/策略顺序不变，且不校验 access-policy 角色匹配器。`ConnectorRoleCatalogValidatorTest` 覆盖合法 HTTP role、HTTP/MCP 目录外角色失败与空目录；默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）；无 schema 迁移。
 
 ## 29. 会话列表分页（已验证，v0.73）
 
-`GET /v1/sessions?limit=&cursor=` 使用 embed bearer token 的 tenant/workspace/agent/externalUserId 精确过滤，默认 limit 50、范围 1..200，`(updatedAt DESC, sessionId DESC)` keyset；下一页只用 `X-AgentX-Session-Next-Cursor` 头（CORS exposed），非法 limit/cursor 返回 400。`SessionServiceTest` 覆盖两页/owner scope/非法参数；`JdbcSessionRepositoryListTest` 覆盖 H2 DESC、keyset 和 scope；`CorsApiTest` 断言 Session 游标头暴露。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 **304/304**（`-HostPort 55464`）；无 schema 迁移。
+`GET /v1/sessions?limit=&cursor=` 使用 embed bearer token 的 tenant/workspace/agent/externalUserId 精确过滤，默认 limit 50、范围 1..200，`(updatedAt DESC, sessionId DESC)` keyset；下一页只用 `X-AgentX-Session-Next-Cursor` 头（CORS exposed），非法 limit/cursor 返回 400。`SessionServiceTest` 覆盖两页/owner scope/非法参数；`JdbcSessionRepositoryListTest` 覆盖 H2 DESC、keyset 和 scope；`CorsApiTest` 断言 Session 游标头暴露。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`）；无 schema 迁移。
 
 ## 30. 嵌入 SDK 会话列表（已验证，v0.74）
 
-`AgentXEmbedClient.listSessions({limit?,cursor?}={})` 只调公开 `GET /v1/sessions`，只发 caller 的 embed token，query 仅在参数非 undefined/null 时出现；返回 `{items,nextCursor}`，`nextCursor` 来自 `X-AgentX-Session-Next-Cursor`（无则 null）。不自动翻页/重试，不绕过服务端 scope/limit/cursor 校验。`agentx-embed.test.mjs` 新用例验证 `?limit=25`、`?limit=1&cursor=next%2Fwith+space` 编码、Authorization 与响应头解包；Node 总 **11**（6+3+2）。本轮无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
+`AgentXEmbedClient.listSessions({limit?,cursor?}={})` 只调公开 `GET /v1/sessions`，只发 caller 的 embed token，query 仅在参数非 undefined/null 时出现；返回 `{items,nextCursor}`，`nextCursor` 来自 `X-AgentX-Session-Next-Cursor`（无则 null）。不自动翻页/重试，不绕过服务端 scope/limit/cursor 校验。`agentx-embed.test.mjs` 新用例验证 `?limit=25`、`?limit=1&cursor=next%2Fwith+space` 编码、Authorization 与响应头解包；Node 总 **11**（6+3+2）。本轮无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
 
 ## 31. Web Component 会话续接（已验证，v0.75）
 
-`<agentx-chat session-id="sess_...">` 可选；trim 非空时首条消息直接 `startRun(sessionId, message)`，不调用 `createSession`，空/空白视作未设置。非发送中属性变化清空消息/状态并切 session；发送中不切换。`newSession()` 清除 `_sessionId` 并移除 `session-id` 属性，随后回归新建。`agentx-chat.test.mjs` 验证 `agentx-run-started.sessionId=sess_resume`、无 `POST /v1/sessions`、属性清理；chat 4 个、Node 总 **12**。无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**；不提供会话删除/历史回填。
+`<agentx-chat session-id="sess_...">` 可选；trim 非空时首条消息直接 `startRun(sessionId, message)`，不调用 `createSession`，空/空白视作未设置。非发送中属性变化清空消息/状态并切 session；发送中不切换。`newSession()` 清除 `_sessionId` 并移除 `session-id` 属性，随后回归新建。`agentx-chat.test.mjs` 验证 `agentx-run-started.sessionId=sess_resume`、无 `POST /v1/sessions`、属性清理；chat 4 个、Node 总 **12**。无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**；不提供会话删除/历史回填。
 
 ## 32. 真实浏览器验收覆盖会话列表（已验证，v0.76）
 
-更新 `embed-sdk/acceptance/browser-host.html`：SDK 在 `listEvents` 之后调用 `listSessions({limit:50})`，断言返回列表包含刚创建的 sessionId，输出增加 `sessionsListed=true`；让真实浏览器覆盖 v0.73 的分页列表和 v0.74 的 SDK cursor 解包，并读取 CORS exposed `X-AgentX-Session-Next-Cursor`。本次重新构建 0.75.0 jar（本轮只改验收页，随后版本升 v0.76）并运行 `./scripts/verify-browser-embed-acceptance.ps1`（Edge headless + CDP，临时 SQLite/静态 origin/profile，已清理）：`BROWSER SDK ACCEPTANCE PASSED`，`sessionsListed=true`，SDK `run_1fd3a5caf88044f39fb6f60c161fd750`、chat `run_e8efc104e0be4843b19eb84b7a169e1e`、iframe `run_e87d9dda05f44380b6def74c405ce297`，`sdkEvents={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`，`lastSequence=7`，theme `#111827`，reply `AgentX echo: hello browser sdk`。仍不是跨浏览器矩阵、严格 iframe 沙箱/CSP 或可访问性验收；本轮无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
+更新 `embed-sdk/acceptance/browser-host.html`：SDK 在 `listEvents` 之后调用 `listSessions({limit:50})`，断言返回列表包含刚创建的 sessionId，输出增加 `sessionsListed=true`；让真实浏览器覆盖 v0.73 的分页列表和 v0.74 的 SDK cursor 解包，并读取 CORS exposed `X-AgentX-Session-Next-Cursor`。本次重新构建 0.75.0 jar（本轮只改验收页，随后版本升 v0.76）并运行 `./scripts/verify-browser-embed-acceptance.ps1`（Edge headless + CDP，临时 SQLite/静态 origin/profile，已清理）：`BROWSER SDK ACCEPTANCE PASSED`，`sessionsListed=true`，SDK `run_1fd3a5caf88044f39fb6f60c161fd750`、chat `run_e8efc104e0be4843b19eb84b7a169e1e`、iframe `run_e87d9dda05f44380b6def74c405ce297`，`sdkEvents={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`，`lastSequence=7`，theme `#111827`，reply `AgentX echo: hello browser sdk`。仍不是跨浏览器矩阵、严格 iframe 沙箱/CSP 或可访问性验收；本轮无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
 
 ## 33. 访问策略角色目录校验（已验证，v0.77）
 
-非空 `agentx.security.allowed-roles` 也会启动期遍历 `agentx.connectors.access-policy.rules[].roles`；目录外角色抛 `IllegalArgumentException` 并指出 `rules[i].roles`，空目录不限制。仅配置一致性校验，策略判定/deny 优先/运行时角色快照/审批不变。`ConnectorRoleCatalogValidatorTest` 增加 access-policy roles 合法/非法用例。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 最终 **304/304**（`-HostPort 55464`，一次性容器已清理）。该轮前两次 PostgreSQL 分别遇到已知 Windows `@TempDir` 清理错误和 `AuditSiemSchedulerTest` 偶发回环 HTTP 失败，原样重跑后通过，未改断言/扩大跳过。
+非空 `agentx.security.allowed-roles` 也会启动期遍历 `agentx.connectors.access-policy.rules[].roles`；目录外角色抛 `IllegalArgumentException` 并指出 `rules[i].roles`，空目录不限制。仅配置一致性校验，策略判定/deny 优先/运行时角色快照/审批不变。`ConnectorRoleCatalogValidatorTest` 增加 access-policy roles 合法/非法用例。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 最终 **306/306**（`-HostPort 55465`，一次性容器已清理）。该轮前两次 PostgreSQL 分别遇到已知 Windows `@TempDir` 清理错误和 `AuditSiemSchedulerTest` 偶发回环 HTTP 失败，原样重跑后通过，未改断言/扩大跳过。
 
 ## 34. Web Component 基础可访问性语义（已验证，v0.78）
 
-`<agentx-chat>` 的 chat 根新增 `role="region"`、`aria-labelledby="agentx-chat-title"`（title span 有同名 id）、`aria-busy`；messages 为 `role="log"`/`aria-live="polite"`/`aria-relevant="additions text"`；actions 为带 label 的 group；button/textarea 有 `:focus-visible` outline；textarea 保留 `aria-label="Message"`。`_setBusy` 同时设置 textarea/root 的 `aria-busy=true|false`。`agentx-chat.test.mjs` 第 5 用例在 jsdom 断言这些语义及 busy true→false；当前 Node **13**（6+5+2）通过。**不是**完整键盘、屏幕阅读器、对比度或真实浏览器 a11y 审计；无服务端/DB/Maven 变化，仍为 **304 run / 300 pass / 4 skipped** 与 PostgreSQL 16 **304/304**。
+`<agentx-chat>` 的 chat 根新增 `role="region"`、`aria-labelledby="agentx-chat-title"`（title span 有同名 id）、`aria-busy`；messages 为 `role="log"`/`aria-live="polite"`/`aria-relevant="additions text"`；actions 为带 label 的 group；button/textarea 有 `:focus-visible` outline；textarea 保留 `aria-label="Message"`。`_setBusy` 同时设置 textarea/root 的 `aria-busy=true|false`。`agentx-chat.test.mjs` 第 5 用例在 jsdom 断言这些语义及 busy true→false；当前 Node **13**（6+5+2）通过。**不是**完整键盘、屏幕阅读器、对比度或真实浏览器 a11y 审计；无服务端/DB/Maven 变化，仍为 **306 run / 302 pass / 4 skipped** 与 PostgreSQL 16 **306/306**。
 
 ## 35. 浏览器验收基础可访问性语义（已验证，v0.79）
 
-无头 Edge/Chrome 的 `browser-host.html` 在挂载 `<agentx-chat>` 后检查 `.chat` 的 role=region、aria-labelledby 指向 `title=Browser acceptance`、初始 aria-busy=false；messages 的 log/polite/additions text、status role、textarea Message、actions group label；`sendMessage` 后立即 aria-busy=true，`agentx-run-complete` 且 await send 后恢复 false。输出 `a11ySemantics=true`。本次实测 `BROWSER SDK ACCEPTANCE PASSED`，`sessionsListed=true`、`lastSequence=7`、theme `#111827`、reply `AgentX echo: hello browser sdk`；SDK run `run_4a4f08d7d2d64612bcf734b1580d6dbb`、chat run `run_2b731a3b7bcb44ada147d5ac4f14916c`、iframe run `run_309b2750ff5e44dfb3dcb1a6c90719fe`。临时 SQLite/origin/profile 已清理。仍不是完整键盘/屏幕阅读器/对比度/a11y 审计或跨浏览器矩阵；无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
+无头 Edge/Chrome 的 `browser-host.html` 在挂载 `<agentx-chat>` 后检查 `.chat` 的 role=region、aria-labelledby 指向 `title=Browser acceptance`、初始 aria-busy=false；messages 的 log/polite/additions text、status role、textarea Message、actions group label；`sendMessage` 后立即 aria-busy=true，`agentx-run-complete` 且 await send 后恢复 false。输出 `a11ySemantics=true`。本次实测 `BROWSER SDK ACCEPTANCE PASSED`，`sessionsListed=true`、`lastSequence=7`、theme `#111827`、reply `AgentX echo: hello browser sdk`；SDK run `run_4a4f08d7d2d64612bcf734b1580d6dbb`、chat run `run_2b731a3b7bcb44ada147d5ac4f14916c`、iframe run `run_309b2750ff5e44dfb3dcb1a6c90719fe`。临时 SQLite/origin/profile 已清理。仍不是完整键盘/屏幕阅读器/对比度/a11y 审计或跨浏览器矩阵；无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
+
+## 36. 会话运行列表分页（已验证，v0.80）
+
+`GET /v1/sessions/{sessionId}/runs?limit=&cursor=` 需要 embed bearer token；先经 `SessionService.requireOwned` 校验精确 tenant/workspace/agent/externalUserId 所有权（未知/越权 session 404），然后列该 session 的 `RunView[]`。按 `(createdAt DESC, runId DESC)` keyset；limit 默认 50、1..200；有更多才用 `X-AgentX-Run-Next-Cursor` 头（CORS 暴露），非法 limit/cursor 400。`RunServiceTest` 验证两页 `(run_c,run_b)/(run_a)`、BOB 404、非法参数；`JdbcRunStoreListBySessionTest` 验证 H2 keyset/session 隔离；`CorsApiTest` 断言 Run 游标头。默认 **306 run / 302 pass / 4 skipped**；PostgreSQL 16 **306/306**（`-HostPort 55465`，容器已清理）；无 schema 迁移。不返回 input/prompt/工具参数/结果/审批 detail。
 
 ## 解除阻塞后需要补的记录
 

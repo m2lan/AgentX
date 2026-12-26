@@ -42,6 +42,8 @@ public final class RunService {
 
     private static final Duration DEFAULT_RUNTIME_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration DEFAULT_CANCEL_CHECK_INTERVAL = Duration.ofMillis(250);
+    private static final int DEFAULT_RUN_PAGE_LIMIT = 50;
+    private static final int MAX_RUN_PAGE_LIMIT = 200;
     private static final String TOOL_CALL_FAILED_ERROR = "Tool call failed";
     private static final String TOKEN_BUDGET_EXCEEDED_ERROR = "Run token budget exceeded";
     private static final String TOKEN_QUOTA_EXCEEDED_ERROR = "Run token quota exceeded";
@@ -377,6 +379,35 @@ public final class RunService {
             throw PlatformException.notFound("Run not found");
         }
         return run;
+    }
+
+    /**
+     * Lists one owned session's runs newest first with an opaque keyset cursor.
+     * Ownership comes only from the authenticated principal and session check.
+     */
+    public RunPage listRuns(
+        Principal principal,
+        String sessionId,
+        Integer requestedLimit,
+        String cursor
+    ) {
+        sessions.requireOwned(principal, sessionId);
+        int limit = requestedLimit == null ? DEFAULT_RUN_PAGE_LIMIT : requestedLimit;
+        if (limit < 1 || limit > MAX_RUN_PAGE_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_RUN_PAGE_LIMIT);
+        }
+        RunCursor after = cursor == null ? null : RunCursor.decode(cursor);
+        List<AgentRun> found = runs.listBySession(
+            sessionId,
+            after == null ? null : after.createdAt(),
+            after == null ? null : after.runId(),
+            limit + 1
+        );
+        boolean hasMore = found.size() > limit;
+        List<AgentRun> page = hasMore ? found.subList(0, limit) : found;
+        String nextCursor = hasMore ? RunCursor.encode(page.get(page.size() - 1)) : null;
+        return new RunPage(page, nextCursor);
     }
 
     public List<RunEvent> events(Principal principal, String runId) {

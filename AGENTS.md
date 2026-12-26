@@ -108,6 +108,8 @@
 
 - 浏览器验收基础可访问性语义（v0.79）：真实浏览器 `browser-host.html` 在挂载 chat 后断言 region/aria-labelledby 标题、初始 aria-busy=false、messages log/polite/additions text、status role、textarea/actions label；`chat.sendMessage` 返回后立即断言 aria-busy=true，run.complete+await 后 false；结果只输出 `a11ySemantics=true`。不得把此项说成完整键盘/屏幕阅读器/对比度/a11y 审计、跨浏览器矩阵或严格 sandbox/CSP；不改服务端/权限/CORS，仍是 smoke；Node 13、Maven 304 不变。
 
+- 会话运行列表分页（v0.80）：`GET /v1/sessions/{sessionId}/runs?limit=&cursor=` 必须先以 `sessions.requireOwned` 校验 token 精确四字段 session；limit 默认 50、范围 1..200，`(createdAt DESC, runId DESC)` keyset（无 offset），只有更多时用 `X-AgentX-Run-Next-Cursor` 响应头（CORS exposed，不能 `*`）。`RunCursor` 是 URL-safe base64 `epochMillis\nrunId`，校验唯一换行/id≤160；非法 limit/cursor 400。`RunStore.listBySession` InMemory/JDBC 都按 session 过滤；`RunService.listRuns` 取 limit+1。只返回既有 `RunView[]`，绝不返回 input/prompt/工具参数/结果/审批 detail；不新增表/迁移/事件。测试覆盖 service keyset/owner、H2 JDBC keyset/isolation 与 CORS 头，更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

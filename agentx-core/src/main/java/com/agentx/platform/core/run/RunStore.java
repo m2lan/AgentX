@@ -124,4 +124,15 @@ public interface RunStore {
         Instant completedBefore,
         int limit
     );
+
+    /**
+     * Lists runs of one session in (createdAt DESC, runId DESC) keyset order.
+     * The caller must have authorized the session before invoking this read.
+     */
+    List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit
+    );
 }
