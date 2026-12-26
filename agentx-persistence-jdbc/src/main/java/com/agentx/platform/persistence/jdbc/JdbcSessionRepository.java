@@ -9,6 +9,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -60,6 +63,41 @@ public final class JdbcSessionRepository implements SessionRepository {
             rowMapper,
             sessionId
         ).stream().findFirst();
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit
+    ) {
+        StringBuilder sql = new StringBuilder(
+            """
+                SELECT session_id, tenant_id, workspace_id, external_user_id, agent_id,
+                       title, context_json, created_at, updated_at
+                FROM agentx_session
+                WHERE tenant_id = ? AND workspace_id = ?
+                  AND external_user_id = ? AND agent_id = ?
+                """);
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(tenantId);
+        arguments.add(workspaceId);
+        arguments.add(externalUserId);
+        arguments.add(agentId);
+        if (beforeUpdatedAt != null) {
+            long before = JdbcValues.timestamp(beforeUpdatedAt);
+            sql.append(" AND (updated_at < ? OR (updated_at = ? AND session_id < ?))");
+            arguments.add(before);
+            arguments.add(before);
+            arguments.add(beforeSessionId);
+        }
+        sql.append(" ORDER BY updated_at DESC, session_id DESC LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), rowMapper, arguments.toArray());
     }
 
     private AgentSession map(ResultSet resultSet, int rowNumber) throws SQLException {

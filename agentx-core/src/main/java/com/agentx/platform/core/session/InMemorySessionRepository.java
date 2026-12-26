@@ -1,6 +1,9 @@
 package com.agentx.platform.core.session;
 
 import java.util.Optional;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -19,5 +22,30 @@ public final class InMemorySessionRepository implements SessionRepository {
     @Override
     public Optional<AgentSession> findById(String sessionId) {
         return Optional.ofNullable(sessions.get(sessionId));
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit
+    ) {
+        return sessions.values().stream()
+            .filter(session -> session.tenantId().equals(tenantId)
+                && session.workspaceId().equals(workspaceId)
+                && session.externalUserId().equals(externalUserId)
+                && session.agentId().equals(agentId))
+            .filter(session -> beforeUpdatedAt == null
+                || session.updatedAt().isBefore(beforeUpdatedAt)
+                || (session.updatedAt().equals(beforeUpdatedAt)
+                    && session.sessionId().compareTo(beforeSessionId) < 0))
+            .sorted(Comparator.comparing(AgentSession::updatedAt)
+                .thenComparing(AgentSession::sessionId).reversed())
+            .limit(limit)
+            .toList();
     }
 }

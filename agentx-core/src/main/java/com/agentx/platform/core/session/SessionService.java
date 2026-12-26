@@ -5,11 +5,16 @@ import com.agentx.platform.core.error.PlatformException;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class SessionService {
+
+    private static final int DEFAULT_PAGE_LIMIT = 50;
+    private static final int MAX_PAGE_LIMIT = 200;
 
     private final SessionRepository sessions;
     private final Clock clock;
@@ -75,5 +80,33 @@ public final class SessionService {
         }
         return sessions.findById(sessionId)
             .orElseThrow(() -> PlatformException.notFound("Session not found"));
+    }
+
+    /**
+     * Lists sessions only within the authenticated principal's exact
+     * tenant/workspace/agent/externalUserId scope, newest first. The opaque
+     * keyset cursor is validated here and never widens the scope.
+     */
+    public SessionPage list(Principal principal, Integer requestedLimit, String cursor) {
+        Objects.requireNonNull(principal, "principal");
+        int limit = requestedLimit == null ? DEFAULT_PAGE_LIMIT : requestedLimit;
+        if (limit < 1 || limit > MAX_PAGE_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_PAGE_LIMIT);
+        }
+        SessionCursor after = cursor == null ? null : SessionCursor.decode(cursor);
+        List<AgentSession> found = sessions.listOwned(
+            principal.tenantId(),
+            principal.workspaceId(),
+            principal.externalUserId(),
+            principal.agentId(),
+            after == null ? null : after.updatedAt(),
+            after == null ? null : after.sessionId(),
+            limit + 1
+        );
+        boolean hasMore = found.size() > limit;
+        List<AgentSession> page = hasMore ? found.subList(0, limit) : found;
+        String nextCursor = hasMore ? SessionCursor.encode(page.get(page.size() - 1)) : null;
+        return new SessionPage(page, nextCursor);
     }
 }

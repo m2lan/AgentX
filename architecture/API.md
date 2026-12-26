@@ -72,6 +72,10 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 只有签发 token 所代表的同一用户、工作区、租户和 Agent 能读取。否则返回 `404`。
 
+### GET /v1/sessions（v0.73）
+
+列出当前 embed bearer token 精确所属 `tenant/workspace/agent/externalUserId` 的会话，按 `(updatedAt DESC, sessionId DESC)` 排序，响应体仍是 `SessionView[]`。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Session-Next-Cursor` 的值，非法 limit/空或过长过滤/非法 cursor 返回 `400 invalid_request`。还有更多时响应头返回 `X-AgentX-Session-Next-Cursor`，末页不返回；CORS 白名单已暴露该头且不使用 `*`。游标是上一页最后一条的 keyset 位置，不是授权凭证；不会返回其他用户/agent/租户会话，所有权仍以服务端 token 解析值过滤。
+
 ### POST /v1/sessions/{sessionId}/runs
 
 ```json

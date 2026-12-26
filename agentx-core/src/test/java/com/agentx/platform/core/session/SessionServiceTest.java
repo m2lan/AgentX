@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SessionServiceTest {
@@ -57,6 +59,40 @@ class SessionServiceTest {
         PlatformException error = assertThrows(PlatformException.class,
             () -> service.requireOwned(principal("tenant-a", "workspace-1", "alice"), "sess_missing"));
         assertEquals(PlatformException.Code.NOT_FOUND, error.code());
+    }
+
+    @Test
+    void listUsesOwnerScopeAndKeysetPagination() {
+        SessionRepository repository = new InMemorySessionRepository();
+        SessionService service = new SessionService(repository, clock);
+        Instant base = Instant.parse("2026-12-23T04:00:00Z");
+        addSession(repository, "sess_a", "alice", "agent-1", base);
+        addSession(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1));
+        addSession(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2));
+        addSession(repository, "sess_d", "bob", "agent-1", base.plusSeconds(3));
+        addSession(repository, "sess_e", "alice", "agent-2", base.plusSeconds(4));
+
+        Principal alice = principal("tenant-a", "workspace-1", "alice");
+        SessionPage first = service.list(alice, 2, null);
+        assertEquals(List.of("sess_c", "sess_b"),
+            first.items().stream().map(AgentSession::sessionId).toList());
+        assertNotNull(first.nextCursor());
+        SessionPage second = service.list(alice, 2, first.nextCursor());
+        assertEquals(List.of("sess_a"),
+            second.items().stream().map(AgentSession::sessionId).toList());
+        assertNull(second.nextCursor());
+
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class, () -> service.list(alice, 0, null)).code());
+        assertThrows(PlatformException.class, () -> service.list(alice, 2, "not-a-cursor"));
+    }
+
+    private static void addSession(
+        SessionRepository repository, String id, String user, String agent, Instant updatedAt
+    ) {
+        repository.create(new AgentSession(
+            id, "tenant-a", "workspace-1", user, agent,
+            "title", Map.of(), updatedAt, updatedAt));
     }
 
     private static Principal principal(String tenant, String workspace, String user) {
