@@ -498,7 +498,7 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 `runStartsUsedTotal`/`tokensUsedTotal` 是所有保留的 `agentx_quota_window` 行的求和，`costUsedByCurrency` 是所有保留的 `agentx_cost_window` 行按币种求和（不是只当前窗口）；`quotaWindowRows` 是配额窗口行数；`oauthStateRows` 是当前 OAuth state 行数。均不含用户 ID、事件行、工具参数/结果、模型文本或 token。是查询时点快照，不是内置时间序列、告警或供应商账单对账。
 
-### GET /v1/admin/metrics/prometheus（v0.54）
+### GET /v1/admin/metrics/prometheus（v0.54；v0.123 增加 app_info）
 
 同一 `X-AgentX-Admin-Key` 鉴权、同一聚合快照；返回 `200`、`Content-Type: text/plain; version=0.0.4; charset=utf-8`、`Cache-Control: no-store`，每次 scrape 重新查询数据库。样本（HELP/TYPE 略）：
 
@@ -513,10 +513,11 @@ agentx_cost_used_total{currency="USD"} 1.250000000000
 agentx_quota_window_rows 2
 agentx_oauth_connections 1
 agentx_oauth_state_rows 1
+agentx_app_info{version="0.123.0-SNAPSHOT"} 1
 agentx_metrics_generated_timestamp_seconds 1798185600.000
 ```
 
-label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
+`agentx_app_info{version="..."} 1` 的 version 来自打包 manifest 的 `Implementation-Version`（缺失/空白为 `unknown`），不是管理凭据或运行环境信息。label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
 
 ### GET /v1/admin/metrics/alerts/config（v0.101）
 

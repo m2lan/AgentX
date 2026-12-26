@@ -25,8 +25,17 @@ public final class RuntimeMetricsPrometheus {
     }
 
     public static String render(RuntimeMetricsSnapshot snapshot, Instant generatedAt) {
+        return render(snapshot, generatedAt, "unknown");
+    }
+
+    public static String render(
+        RuntimeMetricsSnapshot snapshot,
+        Instant generatedAt,
+        String applicationVersion
+    ) {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(generatedAt, "generatedAt");
+        Objects.requireNonNull(applicationVersion, "applicationVersion");
         StringBuilder out = new StringBuilder();
         longFamily(out, "agentx_runs", "status", "AgentX runs by status.", "gauge",
             snapshot.runsByStatus());
@@ -55,6 +64,11 @@ public final class RuntimeMetricsPrometheus {
         longMetric(out, "agentx_oauth_state_rows",
             "Stored OAuth authorization-state rows.", "gauge",
             snapshot.oauthStateRows());
+        writeTypeAndHelp(out, "agentx_app_info",
+            "AgentX application build version.", "gauge");
+        out.append("agentx_app_info{version=\"")
+            .append(escapeLabelValue(applicationVersion))
+            .append("\"} 1\n");
         writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
             "Unix timestamp of this metrics snapshot.", "gauge");
         out.append("agentx_metrics_generated_timestamp_seconds ")

@@ -31,7 +31,7 @@ public class AdminApplicationInfoController {
         this(
             adminKeys,
             clock,
-            implementationVersion(),
+            ApplicationBuildInfo.version(),
             System.getProperty("java.version", "unknown"),
             clock.instant());
     }
@@ -65,11 +65,4 @@ public class AdminApplicationInfoController {
             checkedAt);
     }
 
-    private static String implementationVersion() {
-        Package applicationPackage = AdminApplicationInfoController.class.getPackage();
-        String version = applicationPackage == null
-            ? null
-            : applicationPackage.getImplementationVersion();
-        return version == null || version.isBlank() ? "unknown" : version;
-    }
 }

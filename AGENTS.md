@@ -194,6 +194,8 @@
 
 - admin 全局工具调用审计聚合（v0.122）：admin-key-only `GET /v1/admin/audit/tool-calls/summary`（无 CORS/401）跨全部 tenant/workspace/agent 聚合；ToolCallAuditService.summaryAll 复用过滤校验（from/to 必填、[from,to)≤31 天、runId/externalUserId/toolName/eventType 可选），返回 ToolCallAuditSummaryView 计数与排序，不返回事件/用户/参数/结果/错误/模型文本。AuditStore.summarizeAllToolCalls 默认抛 UnsupportedOperationException，JdbcAuditStore 覆盖为无 scope 条件的只读聚合并复用 appendFilter；旧 summary(actor) 仍必须 auditor+token scope。测试：JdbcPersistenceTest 全局断言 + AdminAuditSummaryControllerTest；Maven 325 run/321 pass/4 skipped，PG 325/325（55484），Node 23；无新表/迁移/事件。
 
+- Prometheus 应用版本信息（v0.123）：抽出包内 ApplicationBuildInfo.version()（Package Implementation-Version，null/空白→unknown），AdminApplicationInfoController 与 AdminMetricsController 共用；RuntimeMetricsPrometheus.render 三参重载输出 `agentx_app_info{version="..."} 1`（既有 escapeLabelValue；旧两参默认 unknown），admin key/无 CORS/no-store 不变；无新 DB 查询/表/迁移/事件。RuntimeMetricsPrometheusTest 校验版本样本；Maven 325 run/321 pass/4 skipped，PG 325/325（55485），Node 23。
+
 ## 验证
 
 ```powershell

@@ -27,7 +27,8 @@ class RuntimeMetricsPrometheusTest {
             runs, events, Map.of(), 7, 8, 9, costs, 10, 11, 12);
         Instant generatedAt = Instant.parse("2026-12-25T08:00:00Z");
 
-        String body = RuntimeMetricsPrometheus.render(snapshot, generatedAt);
+        String body = RuntimeMetricsPrometheus.render(
+            snapshot, generatedAt, "0.123.0-SNAPSHOT");
 
         assertTrue(body.endsWith("\n"));
         assertTrue(body.contains("# TYPE agentx_runs gauge\n"));
@@ -41,6 +42,7 @@ class RuntimeMetricsPrometheusTest {
         assertTrue(body.contains("agentx_tokens_used_total 9\n"));
         assertTrue(body.contains("agentx_oauth_connections 11\n"));
         assertTrue(body.contains("agentx_oauth_state_rows 12\n"));
+        assertTrue(body.contains("agentx_app_info{version=\"0.123.0-SNAPSHOT\"} 1\n"));
         assertTrue(body.contains("agentx_metrics_generated_timestamp_seconds "
             + BigDecimal.valueOf(generatedAt.toEpochMilli(), 3).toPlainString() + "\n"));
         assertFalse(body.contains("alice"));

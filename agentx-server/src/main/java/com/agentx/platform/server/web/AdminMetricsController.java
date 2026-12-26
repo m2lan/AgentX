@@ -64,7 +64,8 @@ public class AdminMetricsController {
     ) {
         adminKeys.requireValid(adminKey);
         RuntimeMetricsSnapshot snapshot = metrics.snapshot();
-        String body = RuntimeMetricsPrometheus.render(snapshot, Instant.now(clock));
+        String body = RuntimeMetricsPrometheus.render(
+            snapshot, Instant.now(clock), ApplicationBuildInfo.version());
         return ResponseEntity.ok()
             .contentType(MediaType.valueOf(RuntimeMetricsPrometheus.contentType()))
             .cacheControl(CacheControl.noStore())
