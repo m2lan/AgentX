@@ -63,6 +63,11 @@ try {
   if (!events.some((event) => event.sequence === lastSequence)) {
     throw new Error('SSE last sequence was not present in listEvents');
   }
+  const sessions = await client.listSessions({ limit: 50 });
+  if (!Array.isArray(sessions.items)
+      || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
+    throw new Error('listSessions did not include the created session');
+  }
 
   const chat = document.createElement('agentx-chat');
   chat.setAttribute('base-url', baseUrl);
@@ -158,6 +163,7 @@ try {
     `iframeRun=${frameRun.runId}`,
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
+    `sessionsListed=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,
   ].join('\n'));

@@ -100,6 +100,8 @@
 - 审批公开事件：只有 `approval.requested`（PENDING 创建）和 `approval.decided`（PENDING 实际迁出到 APPROVED/REJECTED/EXPIRED/CANCELLED，含 run 终结导致的 CANCELLED）可写公共事件，`data` 只允许 `approvalId`、`toolCallId`、`toolName`、`status` 四个字段，绝不写参数或 `decidedBy`。所有审批事件与状态迁移同事务写入，且 JDBC 审批存储必须先锁 `agentx_run` 行再更新审批行（保持 run → approval 加锁顺序，防死锁并串行化事件序号）。
 - 参数保留期：脱敏只能作用于非 PENDING/非 APPROVED 的终态审批（`REJECTED/CANCELLED/EXPIRED/EXECUTED/FAILED`），只把 `arguments_json` 清空为 `{}`、保留审计行；不得自动删除或修改 PENDING/APPROVED 参数。
 
+- 浏览器验收覆盖会话列表（v0.76）：`embed-sdk/acceptance/browser-host.html` 在 `listEvents` 后调用 `listSessions({limit:50})` 并断言包含本次 created sessionId；结果只输出 `sessionsListed=true`，不输出 token/admin key/会话内容。仍只公开 API；临时 SQLite/静态 origin/浏览器 profile 必须 finally 清理。不要声称跨浏览器矩阵/严格 sandbox/CSP/可访问性验收；不再引入旧 `--dump-dom`/virtual-time 等待。Node 仍 12，Maven 无变化。
+
 ## 验证
 
 ```powershell

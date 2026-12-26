@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.75（Web Component 会话续接）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 304/304 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.76（浏览器验收覆盖会话列表）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 304/304 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -87,6 +87,7 @@
 - 会话列表分页（v0.73）：`GET /v1/sessions?limit=&cursor=` 按当前 embed token 的 tenant/workspace/agent/externalUserId 精确作用域列出会话（updatedAt DESC、sessionId DESC），limit 默认 50、1..200，`X-AgentX-Session-Next-Cursor` 响应头提供 keyset 续页；越权会话不返回，非法 cursor/limit 400。仅新增只读列表/CORS exposed 头，不新增表/迁移。
 - 嵌入 SDK 会话列表（v0.74）：`AgentXEmbedClient.listSessions({limit?,cursor?}={})` 调 `GET /v1/sessions`，返回 `{items,nextCursor}`，把 `X-AgentX-Session-Next-Cursor` 映射为 `nextCursor`（末页 null）；仅发送 caller 的 embed token、可选非空 query，不绕过服务端作用域/limit/cursor 校验。同步 `.d.ts`/SDK README/Node 测试；不新增服务端字段或表。
 - Web Component 会话续接（v0.75）：`<agentx-chat session-id="...">` 可作为初始会话 ID（trim 后使用）；有值时首条消息直接 `startRun`，不调用 `createSession`；`newSession()` 清除该属性并回到新建；发送中不接受属性切换。仍由服务端 Bearer 作用域校验，不新增服务端 API/表。
+- 浏览器验收覆盖会话列表（v0.76）：真实无头 Edge/Chrome 的 SDK 流程在 `listEvents` 后调用 `listSessions({limit:50})`，确认返回创建会话并读取 CORS exposed cursor；通过输出新增 `sessionsListed=true`。实测 SDK `run_1fd3a5caf88044f39fb6f60c161fd750`、chat `run_e8efc104e0be4843b19eb84b7a169e1e`、iframe `run_e87d9dda05f44380b6def74c405ce297`，`lastSequence=7`、theme `#111827`。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -164,7 +165,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.75.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.76.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

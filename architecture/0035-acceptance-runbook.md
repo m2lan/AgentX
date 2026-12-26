@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.75）
+# 验收运行手册与当前状态（v0.76）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -31,6 +31,7 @@
 | 会话列表分页（v0.73） | 通过（2026-12-26） | `SessionServiceTest` 两页 keyset/owner scope/非法 limit+cursor；`JdbcSessionRepositoryListTest` H2 DESC/ownership；`CorsApiTest` 校验 Session 游标 exposed 头 |
 | 嵌入 SDK 会话列表（v0.74） | 通过（2026-12-26） | `agentx-embed.test.mjs` 新增 listSessions 测试：可选 query 编码、bearer、`nextCursor` 从响应头解包；Node 总 11（SDK 6/chat 3/iframe 2），Maven 不变 |
 | Web Component 会话续接（v0.75） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 session-id 用例：trim 后直接 startRun、不创建 session、started 事件 sessionId 正确、newSession 清属性；Node 总 12 |
+| 浏览器验收覆盖会话列表（v0.76） | 通过（2026-12-26） | 无头 Edge + CDP 真实浏览器 `listSessions({limit:50})` 包含创建会话，输出 `sessionsListed=true`；run `run_1fd3a5...fd750` / `run_e8efc1...9e1e` / `run_e87d9d...ce297` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55461 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **304 run / 304 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55461/agentx_test` |
@@ -60,7 +61,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.75.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.76.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -275,6 +276,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 31. Web Component 会话续接（已验证，v0.75）
 
 `<agentx-chat session-id="sess_...">` 可选；trim 非空时首条消息直接 `startRun(sessionId, message)`，不调用 `createSession`，空/空白视作未设置。非发送中属性变化清空消息/状态并切 session；发送中不切换。`newSession()` 清除 `_sessionId` 并移除 `session-id` 属性，随后回归新建。`agentx-chat.test.mjs` 验证 `agentx-run-started.sessionId=sess_resume`、无 `POST /v1/sessions`、属性清理；chat 4 个、Node 总 **12**。无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**；不提供会话删除/历史回填。
+
+## 32. 真实浏览器验收覆盖会话列表（已验证，v0.76）
+
+更新 `embed-sdk/acceptance/browser-host.html`：SDK 在 `listEvents` 之后调用 `listSessions({limit:50})`，断言返回列表包含刚创建的 sessionId，输出增加 `sessionsListed=true`；让真实浏览器覆盖 v0.73 的分页列表和 v0.74 的 SDK cursor 解包，并读取 CORS exposed `X-AgentX-Session-Next-Cursor`。本次重新构建 0.75.0 jar（本轮只改验收页，随后版本升 v0.76）并运行 `./scripts/verify-browser-embed-acceptance.ps1`（Edge headless + CDP，临时 SQLite/静态 origin/profile，已清理）：`BROWSER SDK ACCEPTANCE PASSED`，`sessionsListed=true`，SDK `run_1fd3a5caf88044f39fb6f60c161fd750`、chat `run_e8efc104e0be4843b19eb84b7a169e1e`、iframe `run_e87d9dda05f44380b6def74c405ce297`，`sdkEvents={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`，`lastSequence=7`，theme `#111827`，reply `AgentX echo: hello browser sdk`。仍不是跨浏览器矩阵、严格 iframe 沙箱/CSP 或可访问性验收；本轮无 Java/DB 改动，Maven 仍 **304 run / 300 pass / 4 skipped**，PostgreSQL 16 仍 **304/304**。
 
 ## 解除阻塞后需要补的记录
 
