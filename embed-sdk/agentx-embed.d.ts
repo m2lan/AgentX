@@ -77,6 +77,20 @@ export interface CurrentLimitsView {
   cost: QuotaCostLimit;
 }
 
+export interface OAuthUserConnectionView {
+  provider: string;
+  connected: boolean;
+  expiresAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface OAuthAuthorizationStartView {
+  provider: string;
+  authorizationUrl: string;
+  state: string;
+  expiresAt: string;
+}
+
 export interface AgentXEmbedClientOptions {
   baseUrl: string;
   token: string;
@@ -109,6 +123,13 @@ export class AgentXEmbedClient {
   listApprovals(runId: string): Promise<ToolApprovalView[]>;
   listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
+  listUserConnections(): Promise<OAuthUserConnectionView[]>;
+  startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;
+  completeUserAuthorization(
+    provider: string,
+    input: { state: string; code: string }
+  ): Promise<OAuthUserConnectionView>;
+  revokeUserConnection(provider: string): Promise<OAuthUserConnectionView>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;

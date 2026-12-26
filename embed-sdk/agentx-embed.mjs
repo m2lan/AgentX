@@ -176,6 +176,32 @@ export class AgentXEmbedClient {
     return this.request('GET', '/v1/limits/current');
   }
 
+  listUserConnections() {
+    return this.request('GET', '/v1/oauth/user-connections');
+  }
+
+  startUserAuthorization(provider) {
+    return this.request(
+      'POST',
+      `/v1/oauth/user-connections/${encodeURIComponent(provider)}/authorize`,
+    );
+  }
+
+  completeUserAuthorization(provider, { state, code } = {}) {
+    return this.request(
+      'POST',
+      `/v1/oauth/user-connections/${encodeURIComponent(provider)}/complete`,
+      { body: { state, code } },
+    );
+  }
+
+  revokeUserConnection(provider) {
+    return this.request(
+      'POST',
+      `/v1/oauth/user-connections/${encodeURIComponent(provider)}/revoke`,
+    );
+  }
+
   /**
    * Cross-run pending approvals visible to an approver embed token, including
    * the server's next cursor header. Only use a token whose host-issued roles

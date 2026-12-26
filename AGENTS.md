@@ -118,6 +118,8 @@
 
 - 嵌入 SDK 当前配额查询（v0.84）：`AgentXEmbedClient.getCurrentLimits()` 只调公开 `GET /v1/limits/current`，只发 caller embed token，无 query/body；返回当前 bearer 主体的 `{runStarts,tokens:{limit,used,windowStart,windowEnd},cost:{currency,limit,used,windowStart,windowEnd}}`。`.d.ts` 导出 QuotaWindowLimit/QuotaCostLimit/CurrentLimitsView；不得消费 counting、不得返回身份/token、不得改变配额窗口/缓存逻辑；不新增服务端/表/迁移/事件。Node 总 15（SDK8/chat5/iframe2），Maven/PG 306 不变。
 
+- 嵌入 SDK 用户 OAuth 连接辅助（v0.85）：新增 `listUserConnections()` (GET `/v1/oauth/user-connections`)、`startUserAuthorization(provider)` (POST `.../{provider}/authorize`)、`completeUserAuthorization(provider,{state,code})` (POST `.../complete`，原样 JSON body)、`revokeUserConnection(provider)` (POST `.../revoke`)；provider 必须 encodeURIComponent，仅 caller embed token，返回服务端连接/授权 View，不返回 token。server 的 host-mediated PKCE/state 消费/主体/scope 校验不得改变；不得自动完成授权/重试或新增服务端路由/表/迁移/事件。`.d.ts` 同步 OAuthUserConnectionView/OAuthAuthorizationStartView；Node 16（SDK9/chat5/iframe2），Maven/PG 306 不变。
+
 ## 验证
 
 ```powershell

@@ -226,6 +226,72 @@ test('getCurrentLimits reads the caller quota windows with bearer auth', async (
   });
 });
 
+test('user OAuth connection helpers use public embed endpoints', async () => {
+  const seen = [];
+  await withServer(async (request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    const body = await readBody(request);
+    seen.push({
+      method: request.method,
+      path: url.pathname,
+      authorization: request.headers.authorization,
+      body,
+    });
+    if (url.pathname === '/v1/oauth/user-connections') {
+      json(response, 200, [{
+        provider: 'crm', connected: true,
+        expiresAt: '2026-12-26T01:00:00Z', updatedAt: '2026-12-26T00:00:00Z',
+      }]);
+    } else if (url.pathname === '/v1/oauth/user-connections/crm/authorize') {
+      json(response, 200, {
+        provider: 'crm',
+        authorizationUrl: 'https://provider.example/authorize?state=state-1',
+        state: 'state-1',
+        expiresAt: '2026-12-26T00:10:00Z',
+      });
+    } else if (url.pathname === '/v1/oauth/user-connections/crm/complete') {
+      json(response, 200, {
+        provider: 'crm', connected: true,
+        expiresAt: '2026-12-26T01:00:00Z', updatedAt: '2026-12-26T00:00:00Z',
+      });
+    } else if (url.pathname === '/v1/oauth/user-connections/crm/revoke') {
+      json(response, 200, {
+        provider: 'crm', connected: false,
+        expiresAt: null, updatedAt: '2026-12-26T00:00:00Z',
+      });
+    } else {
+      json(response, 404, { code: 'not_found', message: 'not found' });
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const connections = await client.listUserConnections();
+    assert.equal(connections[0].provider, 'crm');
+    assert.equal(connections[0].connected, true);
+
+    const started = await client.startUserAuthorization('crm');
+    assert.equal(started.state, 'state-1');
+    assert.ok(started.authorizationUrl.startsWith('https://provider.example/authorize'));
+
+    const completed = await client.completeUserAuthorization('crm', {
+      state: 'state-1', code: 'code-1',
+    });
+    assert.equal(completed.connected, true);
+    const revoked = await client.revokeUserConnection('crm');
+    assert.equal(revoked.connected, false);
+
+    assert.equal(seen[0].method, 'GET');
+    assert.equal(seen[0].path, '/v1/oauth/user-connections');
+    assert.equal(seen[0].authorization, 'Bearer embed-token');
+    assert.equal(seen[1].method, 'POST');
+    assert.equal(seen[1].path, '/v1/oauth/user-connections/crm/authorize');
+    assert.equal(seen[2].method, 'POST');
+    assert.equal(seen[2].path, '/v1/oauth/user-connections/crm/complete');
+    assert.deepEqual(JSON.parse(seen[2].body), { state: 'state-1', code: 'code-1' });
+    assert.equal(seen[3].path, '/v1/oauth/user-connections/crm/revoke');
+    assert.equal(seen[3].body, '');
+  });
+});
+
 test('streamRun parses chunk-split SSE data and resumes with after', async () => {
   let seenPath = '';
   let seenAuth = '';
