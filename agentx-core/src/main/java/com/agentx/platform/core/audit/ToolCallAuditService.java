@@ -100,6 +100,35 @@ public final class ToolCallAuditService {
     }
 
     /**
+     * Admin-only bounded global export page, using the same filter/cursor
+     * validation and row bound as {@link #export}; the query's limit is
+     * ignored.
+     */
+    public ToolCallAuditPage exportAll(
+        ToolCallAuditQuery query,
+        Integer requestedMaxRows
+    ) {
+        Objects.requireNonNull(query, "query");
+        ToolCallAuditFilter filter = validateSummaryFilter(
+            query.runId(),
+            query.externalUserId(),
+            query.toolName(),
+            query.eventType(),
+            query.from(),
+            query.to()
+        );
+        ToolCallAuditCursor after = query.cursor() == null
+            ? null
+            : decodeCursor(query.cursor());
+        int maxRows = requestedMaxRows == null ? DEFAULT_EXPORT_MAX_ROWS : requestedMaxRows;
+        if (maxRows < 1 || maxRows > MAX_EXPORT_MAX_ROWS) {
+            throw PlatformException.invalid(
+                "maxRows must be between 1 and " + MAX_EXPORT_MAX_ROWS);
+        }
+        return readAll(filter, after, maxRows);
+    }
+
+    /**
      * Counts matching audit events by event type and tool name without
      * returning event rows or any tool content. The token scope is mandatory
      * and the time window is required and bounded so a summary cannot trigger

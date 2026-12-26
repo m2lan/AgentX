@@ -15,7 +15,9 @@ import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -85,7 +87,8 @@ class AdminAuditSummaryControllerTest {
         };
         AdminAuditSummaryController controller = new AdminAuditSummaryController(
             new AdminKeyVerifier(ADMIN_KEY),
-            new ToolCallAuditService(store));
+            new ToolCallAuditService(store),
+            new ObjectMapper());
         ToolCallAuditSummaryView view = controller.summary(
             ADMIN_KEY,
             "run_1",
@@ -123,6 +126,33 @@ class AdminAuditSummaryControllerTest {
             "run_1", "alice", "lookup_customer",
             RunEventTypes.TOOL_CALL_STARTED, from, to), listFilter.get());
         assertNull(listAfter.get());
+        assertEquals(3, listLimit.get());
+
+        ResponseEntity<byte[]> csv = controller.exportToolCalls(
+            ADMIN_KEY,
+            2,
+            "csv",
+            "run_1",
+            "alice",
+            "lookup_customer",
+            RunEventTypes.TOOL_CALL_STARTED,
+            from.toString(),
+            to.toString(),
+            null);
+        assertEquals(200, csv.getStatusCode().value());
+        assertNotNull(csv.getHeaders().getContentType());
+        assertEquals("attachment; filename=\"agentx-tool-call-audit.csv\"",
+            csv.getHeaders().getFirst("Content-Disposition"));
+        assertEquals("no-store", csv.getHeaders().getCacheControl());
+        assertEquals("nosniff", csv.getHeaders().getFirst("X-Content-Type-Options"));
+        assertNotNull(csv.getHeaders().getFirst(AuditController.NEXT_CURSOR_HEADER));
+        String[] csvLines = new String(csv.getBody(), StandardCharsets.UTF_8).split("\r\n");
+        assertEquals(3, csvLines.length);
+        assertEquals(
+            "runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt",
+            csvLines[0]);
+        assertEquals("call_1", csvLines[1].split(",")[2]);
+        assertEquals("call_2", csvLines[2].split(",")[2]);
         assertEquals(3, listLimit.get());
 
         assertEquals(PlatformException.Code.INVALID_REQUEST,

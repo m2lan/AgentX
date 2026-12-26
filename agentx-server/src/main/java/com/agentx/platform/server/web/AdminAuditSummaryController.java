@@ -9,6 +9,8 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -20,6 +22,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Admin-only global tool-call lifecycle metadata and aggregate. It returns
@@ -32,13 +35,16 @@ public class AdminAuditSummaryController {
 
     private final AdminKeyVerifier adminKeys;
     private final ToolCallAuditService audit;
+    private final ObjectMapper json;
 
     public AdminAuditSummaryController(
         AdminKeyVerifier adminKeys,
-        ToolCallAuditService audit
+        ToolCallAuditService audit,
+        ObjectMapper json
     ) {
         this.adminKeys = adminKeys;
         this.audit = audit;
+        this.json = json;
     }
 
     @GetMapping
@@ -71,6 +77,50 @@ public class AdminAuditSummaryController {
             response.header(AuditController.NEXT_CURSOR_HEADER, page.nextCursor());
         }
         return response.body(page.items().stream().map(ApiViews::toolCallAudit).toList());
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> exportToolCalls(
+        @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey,
+        @RequestParam(name = "maxRows", required = false) Integer maxRows,
+        @RequestParam(name = "format", required = false) String format,
+        @RequestParam(name = "runId", required = false) String runId,
+        @RequestParam(name = "externalUserId", required = false) String externalUserId,
+        @RequestParam(name = "toolName", required = false) String toolName,
+        @RequestParam(name = "eventType", required = false) String eventType,
+        @RequestParam(name = "from", required = false) String from,
+        @RequestParam(name = "to", required = false) String to,
+        @RequestParam(name = "cursor", required = false) String cursor
+    ) {
+        adminKeys.requireValid(adminKey);
+        ToolCallAuditPage page = audit.exportAll(
+            new ToolCallAuditQuery(
+                runId,
+                externalUserId,
+                toolName,
+                eventType,
+                instant("from", from),
+                instant("to", to),
+                cursor,
+                null
+            ),
+            maxRows
+        );
+        AuditExportFormat exportFormat = AuditExportFormat.parse(format);
+        byte[] body = switch (exportFormat) {
+            case CSV -> AuditExportWriter.csv(page.items());
+            case JSONL -> AuditExportWriter.jsonl(page.items(), json);
+        };
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType(exportFormat.contentType()))
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"" + exportFormat.filename() + "\"")
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header("X-Content-Type-Options", "nosniff");
+        if (page.nextCursor() != null) {
+            response.header(AuditController.NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(body);
     }
 
     @GetMapping("/summary")

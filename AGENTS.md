@@ -214,6 +214,8 @@
 
 - admin 全局工具调用审计列表（v0.132）：新 GET /v1/admin/audit/tool-calls（AdminAuditSummaryController.toolCalls）admin-key-only/无CORS/401，跨全部 scope；limit 默认100范围1..500，cursor 用既有 X-AgentX-Audit-Next-Cursor；返回 ToolCallAuditView 7 安全字段，无参数/结果/错误/模型文本。AuditStore.findToolCallsAll 默认抛 UnsupportedOperationException，JdbcAuditStore 覆盖为无 scope 查询并共用 readPage（排序 occurredAt DESC,sequence DESC,runId DESC，toolName 后置筛选）；ToolCallAuditService.pageAll 复用 validateSummaryFilter/limit/cursor。旧 auditor scoped 接口/ v0.122 summary 不变；无新表/迁移/事件。测试扩展 JdbcPersistenceTest 和 AdminAuditSummaryControllerTest（无新方法）；Maven 326 run/322 pass/4 skipped，PG 326/326（55488），Node 23。
 
+- admin 全局工具调用审计导出（v0.133）：GET /v1/admin/audit/tool-calls/export admin-key-only/无CORS/401；复用全局 list filters，format csv 默认或 jsonl，maxRows 默认1000范围1..5000，limit 无效；复用 AuditExportFormat/Writer，7安全字段/CSV公式中和，附件+no-store+nosniff，Next-Cursor 仅更多时；ToolCallAuditService.exportAll 复用 validateSummaryFilter/decodeCursor/readAll；AdminAuditSummaryController 构造注入 ObjectMapper。旧 auditor scoped export/list/summary 不变；无新表/迁移/事件。扩展既有 AdminAuditSummaryControllerTest 的 CSV 导出断言；Maven 326/322/4 skipped，PG 326/326（55489），Node 23。
+
 ## 验证
 
 ```powershell
