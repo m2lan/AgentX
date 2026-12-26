@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.115）
+# 验收运行手册与当前状态（v0.116）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -71,6 +71,7 @@
 | iframe host helper（v0.113） | 通过（2026-12-26） | `iframe-host.test.mjs` 2 个 jsdom 测试：fragment/resize/cleanup 与无效配置不设 src；Node 总 23 |
 | iframe host helper 浏览器验收（v0.114） | 通过（2026-12-26） | 真实 Edge/Chrome 改用 `attachAgentXFrame`；均 `resizeReported=true`、`hostHelperResize=true`、foreign-origin 消息被忽略 |
 | iframe host helper 跨源 origin（v0.115） | 通过（2026-12-26） | `iframe-host.test.mjs` 显式 `frameOrigin` 正/误 origin 校验；Node 仍 23 |
+| iframe TypeScript 类型声明（v0.116） | 通过（2026-12-26） | `.d.mts` 声明；临时 tsc 5.9.3 strict/NodeNext 校验退出 0；Node/Maven 计数不变 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **323 run / 323 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -100,7 +101,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.115.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.116.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -475,6 +476,10 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 ## 71. iframe host helper 跨源 origin（已验证，v0.115）
 
 `attachAgentXFrame` 新增可选 `frameOrigin`：必须为合法 http(s) origin 且与 `new URL(frameOrigin).origin` 完全相等（path/query/trailing slash 不接受），非法抛 `AgentXFrameConfigError` 且在设置 src 前失败；缺省仍为 `iframe.ownerDocument.defaultView.location.origin`。只接受同 `iframe.contentWindow` source 且 origin 等于期望 origin 的 `agentx-frame:resize` 正整数 height，设置 `iframe.style.height` 并返回 cleanup；无自动重试、token 行为不变。jsdom 的 `iframe-host.test.mjs` 原 2 个测试覆盖显式 `frameOrigin` 通过/错误 origin 忽略（Node 仍 **23**，日志 `target/node-iframe-host-v0115.log` 等）；无服务端/API/DB 改动，Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 仍 **323/323**；v0.114 真实 Edge/Chrome 证据仍有效。
+
+## 72. iframe TypeScript 类型声明（已验证，v0.116）
+
+新增 `embed-sdk/agentx-frame-config.d.mts`（`AgentXFrameTheme`/`AgentXFrameConfig`/`parseFrameConfig`/`AgentXFrameConfigError`）与 `embed-sdk/agentx-frame-host.d.mts`（`AttachAgentXFrameOptions`/`attachAgentXFrame(iframe,options):()=>void`/重新导出错误），匹配 `.mjs` 同目录 NodeNext 解析。临时在 `target/tscheck-v0116` 安装 TypeScript 5.9.3（不提交）并运行 `tsc --noEmit --strict --target ES2022 --lib ES2022,DOM --module NodeNext --moduleResolution NodeNext --skipLibCheck target/tscheck-v0116/check.ts`，退出 0；`@ts-expect-error` 覆盖缺必填字段、非法 theme、frameOrigin 非字符串。仅类型声明，无运行时/服务端/API/DB 改动；Node 23 测试仍通过，Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 仍 **323/323**。
 
 ## 解除阻塞后需要补的记录
 

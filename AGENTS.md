@@ -180,6 +180,8 @@
 
 - iframe host helper frameOrigin（v0.115）：`attachAgentXFrame` 新增可选 frameOrigin（必须 http(s) 且精确等于 URL.origin，不允许 path/query/trailing slash，非法抛 AgentXFrameConfigError 前不设 src；缺省 ownerDocument.defaultView.location.origin），仅接受该 origin+同 contentWindow source 的 `agentx-frame:resize` 正整数 height 并设 iframe.style.height；支持跨 origin 静态托管 iframe 的 resize 通知；无自动重试/服务端/API/DB 改动。jsdom test 仍 2、Node 23、Maven 323。
 
+- iframe TypeScript 类型声明（v0.116）：新增 `agentx-frame-config.d.mts`（AgentXFrameTheme/AgentXFrameConfig/parseFrameConfig/AgentXFrameConfigError）与 `agentx-frame-host.d.mts`（AttachAgentXFrameOptions/attachAgentXFrame→cleanup/reexport error），NodeNext 与 .mjs 同目录解析；仅类型声明无运行时/服务端/API/DB 改动。临时 TypeScript 5.9.3（target/tscheck-v0116 不提交）strict NodeNext 校验通过（含期望错误）；Node 23/Maven 323 不变。
+
 ## 验证
 
 ```powershell
