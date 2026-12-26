@@ -204,6 +204,8 @@
 
 - Prometheus 应用启动时间/uptime（v0.127）：AdminMetricsController 构造时捕获 Clock instant 为 startedAt，调用四参 RuntimeMetricsPrometheus.render(snapshot,now,version,startedAt) 并输出 `agentx_app_started_timestamp_seconds`（Unix秒3位小数）与 `agentx_app_uptime_seconds`（max(0,Duration秒)）；三参重载只输出 app_info；公共三参构造器 @Autowired，包内四参构造供测试；AdminMetricsControllerTest 断言 startedAt=NOW-90s 的 uptime=90。admin key/no CORS/no-store 不变；无新DB查询/表/迁移/事件；Maven 326 run/322 pass/4 skipped，PG 326/326（55487），Node 23。
 
+- `<agentx-chat>` 错误气泡 role=alert（v0.128）：`_append(role,text)` 在 role==='error' 时 setAttribute('role','alert')，保留 textContent/状态文案/agentx-error 事件与取消语义；429 安全错误测试新增 role 断言。Node 仍 23（SDK10/chat7/iframe-config4/iframe-host2）；无服务端/API/DB 改动；Maven 326/322/4 skipped、PG 326/326 不变。
+
 ## 验证
 
 ```powershell

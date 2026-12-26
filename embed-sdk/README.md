@@ -98,6 +98,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.118：新增 `agentx-chat.d.mts` 声明（`AGENTX_CHAT_TAG`、`AgentXChatElement`、`registerAgentXChat` 及 `HTMLElementTagNameMap['agentx-chat']` 全局类型），仅类型声明。
 - v0.119：`agentx-chat.d.mts` 新增 `AgentXRunStartedDetail`、`AgentXChatErrorDetail`、`AgentXChatEventMap` 与 `addEventListener`/`removeEventListener` 重载，事件 detail 获得类型；仅 TypeScript 声明变化。
 - v0.126：`<agentx-chat>` 消息输入框在输入法组合态（`event.isComposing || event.keyCode === 229`）忽略 Enter/Escape keydown，不发送也不 preventDefault；组合结束后 Enter 发送、Escape 取消保持原样。
+- v0.128：`<agentx-chat>` 错误气泡增加 `role="alert"`，保留文本安全渲染与 `agentx-error` 公共事件。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -119,7 +120,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.127.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.128.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

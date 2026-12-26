@@ -218,6 +218,7 @@ export class AgentXChatElement extends BaseElement {
   _append(role, text) {
     const bubble = this.shadowRoot.ownerDocument.createElement('div');
     bubble.className = `bubble ${role}`;
+    if (role === 'error') bubble.setAttribute('role', 'alert');
     bubble.textContent = text;
     this._messages.append(bubble);
     this._messages.scrollTop = this._messages.scrollHeight;

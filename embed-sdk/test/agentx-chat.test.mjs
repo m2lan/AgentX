@@ -145,6 +145,10 @@ test('Web Component shows a safe error bubble and emits agentx-error for a 429',
     'Run token quota exceeded',
   );
   assert.equal(
+    element.shadowRoot.querySelector('.bubble.error').getAttribute('role'),
+    'alert',
+  );
+  assert.equal(
     element.shadowRoot.querySelector('.status').textContent,
     'Run token quota exceeded',
   );
