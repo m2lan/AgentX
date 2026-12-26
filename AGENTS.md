@@ -140,6 +140,8 @@
 
 - 嵌入 SDK SIEM 审计投递辅助（v0.95）：`AgentXEmbedClient.deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只 POST `/v1/audit/tool-calls/deliver`，无 body，仅非 undefined/null query，只发 caller token；`requestWithMeta` 返回 `{delivered,rows,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`（无则 null）。服务端仍要求 auditor/scope、配置 webhook、现有 7 元数据字段并保留可能重复的手动投递语义；不自动翻页/重试，不新增/修改路由/表/迁移/事件。`.d.ts`/README 同步；Node 19（SDK11/chat6/iframe2），Maven/PG 311 不变。
 
+- admin key 验证环计数查询（v0.96）：`AdminKeyVerifier.acceptedKeyCount()`（active+旧 key 总数）与 `verificationKeyCount()`（额外旧 key 数）只返回计数；admin-only `GET /v1/admin/admin-keys`（不开放 CORS）返回 `AdminKeyRingView{acceptedKeyCount,verificationKeyCount}`；无/错 key 401。不得返回 key 值/摘要/id/token/验证结果，不新增/轮换/撤销/重载 key，不改常数时间校验/401 文案或旧 key 完整 admin 权限。无表/迁移/事件；测试覆盖 3/2 计数与 401，文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell

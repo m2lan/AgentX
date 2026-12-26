@@ -73,6 +73,20 @@ public class AdminKeyVerifier {
         }
     }
 
+    /**
+     * Number of configured accepted admin keys including the active key.
+     */
+    public int acceptedKeyCount() {
+        return expectedDigests.size();
+    }
+
+    /**
+     * Number of additional verification-only (old) admin keys.
+     */
+    public int verificationKeyCount() {
+        return expectedDigests.size() - 1;
+    }
+
     private static byte[] digest(String value) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
