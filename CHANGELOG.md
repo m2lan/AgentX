@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.83 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.84 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -82,3 +82,4 @@
 - **v0.81**：嵌入 SDK `listRuns(sessionId, {limit?,cursor?})`，封装运行列表与 Run cursor，同步类型定义和 Node 测试。
 - **v0.82**：真实无头浏览器验收加入 `listRuns` 检查，断言返回刚创建的 run，输出 `runsListed=true`。
 - **v0.83**：嵌入 SDK `listApprovalVotes(runId, approvalId)` 封装既有审批投票历史查询，同步类型与测试。
+- **v0.84**：嵌入 SDK `getCurrentLimits()` 封装当前主体配额窗口查询，同步类型与 Node 测试。

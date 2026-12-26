@@ -60,6 +60,23 @@ export interface ApprovalVoteView {
   reason: string | null;
 }
 
+export interface QuotaWindowLimit {
+  limit: number;
+  used: number;
+  windowStart: string;
+  windowEnd: string;
+}
+
+export interface QuotaCostLimit extends QuotaWindowLimit {
+  currency: string;
+}
+
+export interface CurrentLimitsView {
+  runStarts: QuotaWindowLimit;
+  tokens: QuotaWindowLimit;
+  cost: QuotaCostLimit;
+}
+
 export interface AgentXEmbedClientOptions {
   baseUrl: string;
   token: string;
@@ -91,6 +108,7 @@ export class AgentXEmbedClient {
   listEvents(runId: string): Promise<RunEvent[]>;
   listApprovals(runId: string): Promise<ToolApprovalView[]>;
   listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
+  getCurrentLimits(): Promise<CurrentLimitsView>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;

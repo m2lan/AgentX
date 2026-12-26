@@ -172,6 +172,10 @@ export class AgentXEmbedClient {
     );
   }
 
+  getCurrentLimits() {
+    return this.request('GET', '/v1/limits/current');
+  }
+
   /**
    * Cross-run pending approvals visible to an approver embed token, including
    * the server's next cursor header. Only use a token whose host-issued roles

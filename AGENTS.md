@@ -116,6 +116,8 @@
 
 - 嵌入 SDK 审批投票历史（v0.83）：`AgentXEmbedClient.listApprovalVotes(runId, approvalId)` 只调公开 `GET /v1/runs/{runId}/approvals/{approvalId}/votes`，ID 都 encodeURIComponent，仅传 caller embed token；返回服务端 `ApprovalVoteView[]`。`.d.ts` 导出 `ApprovalVoteView {approverExternalUserId; decidedAt; reason:string|null}`；不得绕过服务端 owner/同 scope approver 鉴权、不得客户端决定投票/改变 quorum/四眼/RUNNING；不新增服务端/表/迁移/事件。Node 14（SDK7/chat5/iframe2），Maven/PG 306 不变；无需改 API 路由。
 
+- 嵌入 SDK 当前配额查询（v0.84）：`AgentXEmbedClient.getCurrentLimits()` 只调公开 `GET /v1/limits/current`，只发 caller embed token，无 query/body；返回当前 bearer 主体的 `{runStarts,tokens:{limit,used,windowStart,windowEnd},cost:{currency,limit,used,windowStart,windowEnd}}`。`.d.ts` 导出 QuotaWindowLimit/QuotaCostLimit/CurrentLimitsView；不得消费 counting、不得返回身份/token、不得改变配额窗口/缓存逻辑；不新增服务端/表/迁移/事件。Node 总 15（SDK8/chat5/iframe2），Maven/PG 306 不变。
+
 ## 验证
 
 ```powershell

@@ -187,6 +187,45 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
   });
 });
 
+test('getCurrentLimits reads the caller quota windows with bearer auth', async () => {
+  let seen = null;
+  await withServer((request, response) => {
+    seen = {
+      method: request.method,
+      path: request.url,
+      authorization: request.headers.authorization,
+    };
+    json(response, 200, {
+      runStarts: {
+        limit: 10, used: 1,
+        windowStart: '2026-12-26T00:00:00Z',
+        windowEnd: '2026-12-26T00:05:00Z',
+      },
+      tokens: {
+        limit: 1000, used: 25,
+        windowStart: '2026-12-26T00:00:00Z',
+        windowEnd: '2026-12-26T01:00:00Z',
+      },
+      cost: {
+        currency: 'USD', limit: 5.5, used: 0.25,
+        windowStart: '2026-12-26T00:00:00Z',
+        windowEnd: '2026-12-27T00:00:00Z',
+      },
+    });
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const limits = await client.getCurrentLimits();
+    assert.equal(limits.runStarts.limit, 10);
+    assert.equal(limits.runStarts.used, 1);
+    assert.equal(limits.tokens.used, 25);
+    assert.equal(limits.cost.currency, 'USD');
+    assert.equal(limits.cost.limit, 5.5);
+    assert.equal(seen.method, 'GET');
+    assert.equal(seen.path, '/v1/limits/current');
+    assert.equal(seen.authorization, 'Bearer embed-token');
+  });
+});
+
 test('streamRun parses chunk-split SSE data and resumes with after', async () => {
   let seenPath = '';
   let seenAuth = '';

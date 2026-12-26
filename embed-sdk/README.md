@@ -28,6 +28,7 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 - `createSession({title?, context?})` / `getSession(sessionId)`
 - `listSessions({limit?, cursor?} = {})`：列出当前 embed token 精确作用域的会话，返回 `{items, nextCursor}`；`nextCursor` 取自响应头 `X-AgentX-Session-Next-Cursor`（末页为 null），只发送已提供且非 null 的 query。服务端 limit 默认 50、范围 1..200 并校验 cursor；不会绕过作用域或自动翻页重试。
 - `listRuns(sessionId, {limit?, cursor?} = {})`：列出该 owned session 的 run，返回 `{items, nextCursor}`；`nextCursor` 取自 `X-AgentX-Run-Next-Cursor`（末页为 null）。sessionId 会 URL 编码，只发送非 null 的 query；服务端仍执行 session owner/limit/cursor 校验，不自动翻页。
+- `getCurrentLimits()`：读取 `GET /v1/limits/current`，返回当前 bearer 主体的 `{runStarts, tokens, cost}` 窗口限额/已用值（成本含 `currency`）；只读，不消费计数，不返回身份或 token。
 - `startRun(sessionId, message, {idempotencyKey?})`：默认生成随机幂等键
 - `getRun(runId)` / `cancelRun(runId)`
 - `listEvents(runId)`：`GET /v1/runs/{runId}/events` 的数组
@@ -90,7 +91,7 @@ node embed-sdk/test/agentx-chat.test.mjs
 node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 7 个 SDK 测试中的审批/投票辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理，以及 region/log/status/aria-busy/focus-visible 基础语义（5 个）；`iframe-config.test.mjs` 覆盖 fragment 配置；当前 Node 共 14 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时、当前配额查询，以及 8 个 SDK 测试中的审批/投票辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理，以及 region/log/status/aria-busy/focus-visible 基础语义（5 个）；`iframe-config.test.mjs` 覆盖 fragment 配置；当前 Node 共 15 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -99,7 +100,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.83.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.84.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。
