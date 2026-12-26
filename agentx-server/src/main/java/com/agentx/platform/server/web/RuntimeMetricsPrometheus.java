@@ -3,6 +3,7 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +33,15 @@ public final class RuntimeMetricsPrometheus {
         RuntimeMetricsSnapshot snapshot,
         Instant generatedAt,
         String applicationVersion
+    ) {
+        return render(snapshot, generatedAt, applicationVersion, null);
+    }
+
+    public static String render(
+        RuntimeMetricsSnapshot snapshot,
+        Instant generatedAt,
+        String applicationVersion,
+        Instant startedAt
     ) {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(generatedAt, "generatedAt");
@@ -69,6 +79,18 @@ public final class RuntimeMetricsPrometheus {
         out.append("agentx_app_info{version=\"")
             .append(escapeLabelValue(applicationVersion))
             .append("\"} 1\n");
+        if (startedAt != null) {
+            long uptimeSeconds = Math.max(
+                0, Duration.between(startedAt, generatedAt).getSeconds());
+            writeTypeAndHelp(out, "agentx_app_started_timestamp_seconds",
+                "Unix timestamp when the application instance started.", "gauge");
+            out.append("agentx_app_started_timestamp_seconds ")
+                .append(BigDecimal.valueOf(startedAt.toEpochMilli(), 3).toPlainString())
+                .append('\n');
+            writeTypeAndHelp(out, "agentx_app_uptime_seconds",
+                "Seconds since the application instance started.", "gauge");
+            out.append("agentx_app_uptime_seconds ").append(uptimeSeconds).append('\n');
+        }
         writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
             "Unix timestamp of this metrics snapshot.", "gauge");
         out.append("agentx_metrics_generated_timestamp_seconds ")

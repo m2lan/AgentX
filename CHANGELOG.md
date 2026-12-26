@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.126 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.127 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -125,3 +125,4 @@
 - **v0.124**：admin-only `GET /v1/admin/health` 聚合数据库可达性、构建版本与探测时间。
 - **v0.125**：补充 `AdminMetricsControllerTest` 对 `agentx_app_info` manifest 版本接线的断言。
 - **v0.126**：`<agentx-chat>` 在 IME 组合态忽略 Enter/Escape keydown，避免确认候选词时误发送。
+- **v0.127**：Prometheus 新增 `agentx_app_started_timestamp_seconds` 与 `agentx_app_uptime_seconds`。

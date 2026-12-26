@@ -4,6 +4,7 @@ import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
 import com.agentx.platform.core.metrics.RuntimeMetricsStore;
 import com.agentx.platform.protocol.RuntimeMetricsView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,15 +27,27 @@ public class AdminMetricsController {
     private final AdminKeyVerifier adminKeys;
     private final RuntimeMetricsStore metrics;
     private final Clock clock;
+    private final Instant startedAt;
 
+    @Autowired
     public AdminMetricsController(
         AdminKeyVerifier adminKeys,
         RuntimeMetricsStore metrics,
         Clock clock
     ) {
+        this(adminKeys, metrics, clock, clock.instant());
+    }
+
+    AdminMetricsController(
+        AdminKeyVerifier adminKeys,
+        RuntimeMetricsStore metrics,
+        Clock clock,
+        Instant startedAt
+    ) {
         this.adminKeys = adminKeys;
         this.metrics = metrics;
         this.clock = clock;
+        this.startedAt = startedAt;
     }
 
     @GetMapping("/metrics")
@@ -65,7 +78,7 @@ public class AdminMetricsController {
         adminKeys.requireValid(adminKey);
         RuntimeMetricsSnapshot snapshot = metrics.snapshot();
         String body = RuntimeMetricsPrometheus.render(
-            snapshot, Instant.now(clock), ApplicationBuildInfo.version());
+            snapshot, Instant.now(clock), ApplicationBuildInfo.version(), startedAt);
         return ResponseEntity.ok()
             .contentType(MediaType.valueOf(RuntimeMetricsPrometheus.contentType()))
             .cacheControl(CacheControl.noStore())

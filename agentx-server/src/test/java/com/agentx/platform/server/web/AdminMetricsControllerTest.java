@@ -36,7 +36,8 @@ class AdminMetricsControllerTest {
         AdminMetricsController controller = new AdminMetricsController(
             new AdminKeyVerifier(ADMIN_KEY),
             () -> snapshot,
-            Clock.fixed(NOW, ZoneOffset.UTC)
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            NOW.minusSeconds(90)
         );
 
         assertEquals(PlatformException.Code.UNAUTHENTICATED,
@@ -71,7 +72,8 @@ class AdminMetricsControllerTest {
         AdminMetricsController controller = new AdminMetricsController(
             new AdminKeyVerifier(ADMIN_KEY),
             () -> snapshot,
-            Clock.fixed(NOW, ZoneOffset.UTC)
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            NOW.minusSeconds(90)
         );
 
         assertEquals(PlatformException.Code.UNAUTHENTICATED,
@@ -86,6 +88,11 @@ class AdminMetricsControllerTest {
             "agentx_cost_used_total{currency=\"USD\"} 1.250000000000\n"));
         assertTrue(response.getBody().contains(
             "agentx_app_info{version=\"" + ApplicationBuildInfo.version() + "\"} 1\n"));
+        assertTrue(response.getBody().contains(
+            "agentx_app_started_timestamp_seconds "
+                + BigDecimal.valueOf(NOW.minusSeconds(90).toEpochMilli(), 3).toPlainString()
+                + "\n"));
+        assertTrue(response.getBody().contains("agentx_app_uptime_seconds 90\n"));
         assertTrue(response.getBody().contains("agentx_metrics_generated_timestamp_seconds "));
     }
 }

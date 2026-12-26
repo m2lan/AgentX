@@ -202,6 +202,8 @@
 
 - `<agentx-chat>` IME 组合态 Enter 保护（v0.126）：textarea keydown 开头 `if (event.isComposing || event.keyCode === 229) return;`；组合态不发送/不取消/不 preventDefault，组合后 Enter 发送、Shift+Enter 换行、Escape 取消保持不变。agentx-chat.test.mjs 新增第 7 个测试（isComposing Enter 不发送且不 preventDefault，随后普通 Enter 发送），Node 总 23（SDK10/chat7/iframe-config4/iframe-host2）；无服务端/API/DB 变化；Maven 326/322/4 skipped、PG 326/326（v0.124 生产代码）不变。
 
+- Prometheus 应用启动时间/uptime（v0.127）：AdminMetricsController 构造时捕获 Clock instant 为 startedAt，调用四参 RuntimeMetricsPrometheus.render(snapshot,now,version,startedAt) 并输出 `agentx_app_started_timestamp_seconds`（Unix秒3位小数）与 `agentx_app_uptime_seconds`（max(0,Duration秒)）；三参重载只输出 app_info；公共三参构造器 @Autowired，包内四参构造供测试；AdminMetricsControllerTest 断言 startedAt=NOW-90s 的 uptime=90。admin key/no CORS/no-store 不变；无新DB查询/表/迁移/事件；Maven 326 run/322 pass/4 skipped，PG 326/326（55487），Node 23。
+
 ## 验证
 
 ```powershell
