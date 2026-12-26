@@ -118,7 +118,7 @@ const TEMPLATE = `
 
 export class AgentXChatElement extends BaseElement {
   static get observedAttributes() {
-    return ['base-url', 'token', 'title', 'placeholder', 'theme'];
+    return ['base-url', 'token', 'title', 'placeholder', 'theme', 'session-id'];
   }
 
   constructor() {
@@ -171,6 +171,13 @@ export class AgentXChatElement extends BaseElement {
       this._client = null;
       this._abort?.abort();
     }
+    if (name === 'session-id' && !this._sending) {
+      const configured = (newValue || '').trim();
+      this._sessionId = configured || null;
+      this._runId = null;
+      this._messages.replaceChildren();
+      this._statusText('');
+    }
   }
 
   _refreshLabels() {
@@ -222,6 +229,7 @@ export class AgentXChatElement extends BaseElement {
     this._abort?.abort();
     this._sessionId = null;
     this._runId = null;
+    if (this.hasAttribute('session-id')) this.removeAttribute('session-id');
     this._messages.replaceChildren();
     this._statusText('');
   }
@@ -254,10 +262,15 @@ export class AgentXChatElement extends BaseElement {
     this._abort = controller;
     try {
       if (!this._sessionId) {
-        const session = await client.createSession({
-          title: this.getAttribute('session-title') || 'AgentX chat',
-        });
-        this._sessionId = session.sessionId;
+        const configured = (this.getAttribute('session-id') || '').trim();
+        if (configured) {
+          this._sessionId = configured;
+        } else {
+          const session = await client.createSession({
+            title: this.getAttribute('session-title') || 'AgentX chat',
+          });
+          this._sessionId = session.sessionId;
+        }
       }
       const started = await client.startRun(this._sessionId, message);
       this._runId = started.runId;

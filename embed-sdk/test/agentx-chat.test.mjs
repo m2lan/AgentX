@@ -47,10 +47,11 @@ function fakeTransport({ failSession = false } = {}) {
         })
         : jsonResponse(200, { sessionId: 'sess_chat' });
     }
-    if (url.pathname === '/v1/sessions/sess_chat/runs') {
+    const runMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/runs$/);
+    if (runMatch) {
       return jsonResponse(202, {
         runId: 'run_chat',
-        sessionId: 'sess_chat',
+        sessionId: decodeURIComponent(runMatch[1]),
         status: 'queued',
       });
     }
@@ -164,5 +165,37 @@ test('theme attribute exposes dark/auto CSS skin variables and is observed', () 
   assert.ok(style.includes('--agentx-chat-bg'));
   assert.ok(style.includes('--agentx-chat-user-bg'));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+  element.remove();
+});
+
+test('session-id attribute resumes an owned session and newSession clears it', async () => {
+  const requests = fakeTransport();
+  const element = mount();
+  element.setAttribute('session-id', '  sess_resume  ');
+  const completed = new Promise((resolve) => {
+    element.addEventListener('agentx-run-complete', (event) => resolve(event.detail), {
+      once: true,
+    });
+  });
+  const started = new Promise((resolve) => {
+    element.addEventListener('agentx-run-started', (event) => resolve(event.detail), {
+      once: true,
+    });
+  });
+
+  submit(element, 'resume');
+  const run = await completed;
+  const startedDetail = await started;
+
+  assert.equal(run.status, 'succeeded');
+  assert.equal(startedDetail.sessionId, 'sess_resume');
+  assert.equal(requests[0].path, '/v1/sessions/sess_resume/runs');
+  assert.equal(requests.some((request) => request.method === 'POST'
+    && request.path === '/v1/sessions'), false);
+  assert.ok(element.constructor.observedAttributes.includes('session-id'));
+  assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+
+  element.newSession();
+  assert.equal(element.hasAttribute('session-id'), false);
   element.remove();
 });
