@@ -77,6 +77,25 @@ try {
   document.body.append(chat);
   await customElements.whenDefined('agentx-chat');
   const chatRoot = chat.shadowRoot;
+  const chatRegion = chatRoot.querySelector('.chat');
+  const chatHeadingId = chatRegion?.getAttribute('aria-labelledby');
+  const chatHeading = chatHeadingId ? chatRoot.getElementById(chatHeadingId) : null;
+  const chatLog = chatRoot.querySelector('.messages');
+  const chatActions = chatRoot.querySelector('.actions');
+  if (chatRegion?.getAttribute('role') !== 'region'
+      || chatHeading?.textContent !== 'Browser acceptance'
+      || chatRegion.getAttribute('aria-busy') !== 'false') {
+    throw new Error('chat region/heading/busy semantics were not exposed');
+  }
+  if (chatLog?.getAttribute('role') !== 'log'
+      || chatLog.getAttribute('aria-live') !== 'polite'
+      || chatLog.getAttribute('aria-relevant') !== 'additions text'
+      || chatRoot.querySelector('.status')?.getAttribute('role') !== 'status'
+      || chatRoot.querySelector('textarea')?.getAttribute('aria-label') !== 'Message'
+      || chatActions?.getAttribute('role') !== 'group'
+      || !chatActions.getAttribute('aria-label')) {
+    throw new Error('chat log/status/action semantics were not exposed');
+  }
   const themeBg = getComputedStyle(chat).getPropertyValue('--agentx-chat-bg').trim();
   if (themeBg.toLowerCase() !== '#111827') {
     throw new Error('dark theme variable was not applied');
@@ -93,8 +112,14 @@ try {
     }, { once: true });
   });
   const sent = chat.sendMessage(message);
+  if (chatRegion.getAttribute('aria-busy') !== 'true') {
+    throw new Error('chat aria-busy was not true while sending');
+  }
   const chatRun = await chatCompleted;
   await sent;
+  if (chatRegion.getAttribute('aria-busy') !== 'false') {
+    throw new Error('chat aria-busy was not restored after completion');
+  }
   if (chatRun.status !== 'succeeded') throw new Error('chat run did not succeed');
   if (chatRun.reply !== expectedReply) throw new Error('chat reply did not match expected');
   if (!chatRoot.querySelector('.bubble.user') || !chatRoot.querySelector('.bubble.assistant')) {
@@ -164,6 +189,7 @@ try {
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
     `sessionsListed=true`,
+    `a11ySemantics=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,
   ].join('\n'));

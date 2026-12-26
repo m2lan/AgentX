@@ -106,6 +106,8 @@
 
 - Web Component 基础可访问性语义（v0.78）：chat root 必须有 role=region、aria-labelledby 指向 title id、初始 aria-busy=false；messages 保持 role=log/aria-live=polite 并加 aria-relevant="additions text"；actions 有 role=group + aria-label；textarea 保持 aria-label=Message；新增 button/textarea :focus-visible outline。`_setBusy` 必须同步 textarea 与 root 的 aria-busy，并在完成/失败恢复 false。不得改变 textContent 渲染/事件/审批/CORS/消息流。仅 jsdom 语义断言，不得声称完整可访问性验收/跨浏览器矩阵；Node 总 13（SDK6/chat5/iframe2），无 Maven/DB 变更。
 
+- 浏览器验收基础可访问性语义（v0.79）：真实浏览器 `browser-host.html` 在挂载 chat 后断言 region/aria-labelledby 标题、初始 aria-busy=false、messages log/polite/additions text、status role、textarea/actions label；`chat.sendMessage` 返回后立即断言 aria-busy=true，run.complete+await 后 false；结果只输出 `a11ySemantics=true`。不得把此项说成完整键盘/屏幕阅读器/对比度/a11y 审计、跨浏览器矩阵或严格 sandbox/CSP；不改服务端/权限/CORS，仍是 smoke；Node 13、Maven 304 不变。
+
 ## 验证
 
 ```powershell
