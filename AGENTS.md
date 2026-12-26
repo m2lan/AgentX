@@ -208,6 +208,8 @@
 
 - admin 观测验收脚本（v0.129）：新增 `scripts/verify-admin-observability.ps1 -ServerJar <jar>`：从 jar manifest 读 Implementation-Version，随机 loopback 端口/临时 SQLite/随机 admin key+signing secret 启动真实 jar，检查 /v1/admin/health databaseReachable、/v1/admin/info version/uptime/timestamps、/v1/admin/metrics/prometheus app_info/uptime/start timestamp、无 key 401；输出安全摘要不打印密钥，finally 杀服务/清 DB。脚本不计 JUnit；用 0.128 jar 实跑通过；无 Java/测试变更；Maven 326/322/4 skipped、PG 326/326、Node 23 沿用。
 
+- iframe host helper 高度上限（v0.130）：attachAgentXFrame 新增 maxHeight?: number（正整数，默认 100000；非法抛 AgentXFrameConfigError 且不设 src），resize height 应用 Math.min(height,maxHeight)；类型声明同步；jsdom iframe-host 2 测试覆盖 999→400 与 maxHeight=0 拒绝；Node 仍 23；无服务端/API/DB 改动，Maven 326/322/4 skipped、PG 326/326 不变。
+
 ## 验证
 
 ```powershell

@@ -10,6 +10,7 @@ export interface AttachAgentXFrameOptions {
   theme?: AgentXFrameTheme;
   frameUrl?: string;
   frameOrigin?: string;
+  maxHeight?: number;
 }
 
 export function attachAgentXFrame(

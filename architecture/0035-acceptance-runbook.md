@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.129）
+# 验收运行手册与当前状态（v0.130）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -85,6 +85,7 @@
 | Prometheus 应用启动时间/uptime（v0.127） | 通过（2026-12-26） | `AdminMetricsControllerTest` 断言 startedAt=NOW-90s、uptime=90 与 start timestamp；Maven 326/322，PG 326/326（端口 55487） |
 | `<agentx-chat>` 错误气泡 role=alert（v0.128） | 通过（2026-12-26） | `agentx-chat.test.mjs` 429 安全错误测试断言 `.bubble.error` 的 role=alert；Node 仍 23 |
 | admin 观测验收脚本（v0.129） | 通过（2026-12-26） | 真实 0.128 JAR + 临时 SQLite：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`，version=0.128.0-SNAPSHOT、databaseReachable=True、prometheusAppInfo=true、prometheusUptimeSeconds=1 |
+| iframe host helper 高度上限（v0.130） | 通过（2026-12-26） | `iframe-host.test.mjs`：maxHeight=400 将 999 夹为 400，maxHeight=0 不设 src；Node 仍 23 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -114,7 +115,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.129.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.130.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -546,6 +547,10 @@ admin-key-only `GET /v1/admin/health`（无 CORS、无/错 key 401）复用数�
 ## 85. admin 观测验收脚本（已验证，v0.129）
 
 新增 `scripts/verify-admin-observability.ps1 -ServerJar <jar>`：读取 JAR manifest 的 Implementation-Version，随机 loopback 端口/临时 SQLite/随机 admin key 与 signing secret 启动真实 JAR，轮询 `/v1/admin/health` 并断言 databaseReachable=true；调用 `/v1/admin/info` 断言 version 等于 manifest、uptimeSeconds≥0、startedAt/checkedAt 存在；抓取 `/v1/admin/metrics/prometheus` 断言 app_info 版本、非负 uptime 与 start timestamp；无 admin key 的 `/v1/admin/health` 必须 401。输出安全摘要，不打印 admin key/signing secret/DB 路径，finally 停止 java 并清理临时 SQLite（含 shm/wal）；脚本不计 Maven 测试数。用 `agentx-server-0.128.0-SNAPSHOT.jar` 实跑：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`、`version=0.128.0-SNAPSHOT`、`databaseReachable=True`、`prometheusAppInfo=true`、`prometheusUptimeSeconds=1`，日志 `target/admin-observability-acceptance-v0129.log`。无 Java 测试变更：Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55487`），Node **23**。
+
+## 86. iframe host helper 高度上限（已验证，v0.130）
+
+`attachAgentXFrame` 新增可选 `maxHeight`（正整数，默认 100000；0/负数/非整数在设置 src 前抛 `AgentXFrameConfigError`）。resize 消息仍须来源/origin/type/正整数 height 校验，通过后设置 `Math.min(height, maxHeight)px`；不改变消息协议、frame 内容或 cleanup。`agentx-frame-host.d.mts` 增加 `maxHeight?: number`。jsdom `iframe-host.test.mjs` 现有 2 个测试扩展：maxHeight=400 时 999→400，非法 maxHeight=0 不设置 src；Node 仍 **23**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-iframe-host-v0130.log`。仅前端 helper/测试/类型声明，无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（`-HostPort 55487`）适用。
 
 ## 解除阻塞后需要补的记录
 

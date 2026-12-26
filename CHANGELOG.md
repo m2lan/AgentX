@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.129 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.130 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -128,3 +128,4 @@
 - **v0.127**：Prometheus 新增 `agentx_app_started_timestamp_seconds` 与 `agentx_app_uptime_seconds`。
 - **v0.128**：`<agentx-chat>` 错误气泡增加 `role="alert"`，让辅助技术主动宣布错误文案。
 - **v0.129**：新增 admin 观测真服务验收脚本，覆盖 health/info/prometheus、401 与 manifest 版本。
+- **v0.130**：`attachAgentXFrame` 新增 `maxHeight`（默认 100000）并限制 resize 高度。

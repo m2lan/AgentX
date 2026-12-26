@@ -16,7 +16,8 @@ import {
  *   sessionId?: string,
  *   theme?: 'light'|'dark'|'auto',
  *   frameUrl?: string,
- *   frameOrigin?: string
+ *   frameOrigin?: string,
+ *   maxHeight?: number
  * }} options
  * @returns {() => void}
  */
@@ -33,7 +34,11 @@ export function attachAgentXFrame(iframe, options = {}) {
     baseUrl, token, title, sessionId, theme,
     frameUrl = 'agentx-frame.html',
     frameOrigin,
+    maxHeight = 100000,
   } = options;
+  if (!Number.isInteger(maxHeight) || maxHeight <= 0) {
+    throw new AgentXFrameConfigError('maxHeight must be a positive integer');
+  }
   const params = new URLSearchParams({ 'base-url': baseUrl ?? '', token: token ?? '' });
   if (title) params.set('title', title);
   if (sessionId) params.set('session-id', sessionId);
@@ -65,7 +70,7 @@ export function attachAgentXFrame(iframe, options = {}) {
     if (event.origin !== expectedOrigin) return;
     if (event.data?.type !== 'agentx-frame:resize') return;
     if (!Number.isInteger(event.data.height) || event.data.height <= 0) return;
-    iframe.style.height = `${event.data.height}px`;
+    iframe.style.height = `${Math.min(event.data.height, maxHeight)}px`;
   };
   view.addEventListener('message', onMessage);
   iframe.setAttribute('src', `${frameUrl}#${validated.toString()}`);
