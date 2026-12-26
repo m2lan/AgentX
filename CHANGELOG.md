@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.76 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.77 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -75,3 +75,4 @@
 - **v0.74**：嵌入 SDK `listSessions` 辅助方法，封装会话列表与 `nextCursor`，同步类型定义和 Node 测试。
 - **v0.75**：`<agentx-chat session-id>` 可选属性从已有会话续接，`newSession()` 清除并回到新建。
 - **v0.76**：真实无头浏览器验收加入 `listSessions` 检查，验证返回创建会话与 CORS 暴露游标。
+- **v0.77**：非空角色目录同时校验访问策略规则的 `roles`，目录外角色启动失败。

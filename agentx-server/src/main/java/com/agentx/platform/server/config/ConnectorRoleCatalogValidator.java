@@ -18,6 +18,15 @@ public final class ConnectorRoleCatalogValidator {
         HttpConnectorProperties http,
         McpConnectorProperties mcp
     ) {
+        this(catalog, http, mcp, null);
+    }
+
+    public ConnectorRoleCatalogValidator(
+        RoleCatalog catalog,
+        HttpConnectorProperties http,
+        McpConnectorProperties mcp,
+        ConnectorAccessPolicyProperties accessPolicy
+    ) {
         Objects.requireNonNull(catalog, "catalog");
         if (!catalog.isRestricted()) {
             return;
@@ -27,6 +36,9 @@ public final class ConnectorRoleCatalogValidator {
         }
         if (mcp != null) {
             validateMcp(catalog, mcp);
+        }
+        if (accessPolicy != null) {
+            validateAccessPolicy(catalog, accessPolicy);
         }
     }
 
@@ -64,6 +76,18 @@ public final class ConnectorRoleCatalogValidator {
         for (int index = 0; index < mcp.getServers().size(); index++) {
             validate(catalog, "agentx.connectors.mcp.servers[" + index + "]",
                 mcp.getServers().get(index).getAllowedRoles());
+        }
+    }
+
+    private static void validateAccessPolicy(
+        RoleCatalog catalog, ConnectorAccessPolicyProperties properties
+    ) {
+        if (properties.getRules() == null) {
+            return;
+        }
+        for (int index = 0; index < properties.getRules().size(); index++) {
+            validate(catalog, "agentx.connectors.access-policy.rules[" + index + "].roles",
+                properties.getRules().get(index).getRoles());
         }
     }
 

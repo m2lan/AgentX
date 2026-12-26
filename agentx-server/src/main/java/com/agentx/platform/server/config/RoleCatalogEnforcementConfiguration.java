@@ -12,9 +12,11 @@ public class RoleCatalogEnforcementConfiguration {
     ConnectorRoleCatalogValidator connectorRoleCatalogValidator(
         RoleCatalog catalog,
         ObjectProvider<HttpConnectorProperties> http,
-        ObjectProvider<McpConnectorProperties> mcp
+        ObjectProvider<McpConnectorProperties> mcp,
+        ObjectProvider<ConnectorAccessPolicyProperties> accessPolicy
     ) {
         return new ConnectorRoleCatalogValidator(
-            catalog, http.getIfAvailable(), mcp.getIfAvailable());
+            catalog, http.getIfAvailable(), mcp.getIfAvailable(),
+            accessPolicy.getIfAvailable());
     }
 }

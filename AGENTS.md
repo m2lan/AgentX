@@ -102,6 +102,8 @@
 
 - 浏览器验收覆盖会话列表（v0.76）：`embed-sdk/acceptance/browser-host.html` 在 `listEvents` 后调用 `listSessions({limit:50})` 并断言包含本次 created sessionId；结果只输出 `sessionsListed=true`，不输出 token/admin key/会话内容。仍只公开 API；临时 SQLite/静态 origin/浏览器 profile 必须 finally 清理。不要声称跨浏览器矩阵/严格 sandbox/CSP/可访问性验收；不再引入旧 `--dump-dom`/virtual-time 等待。Node 仍 12，Maven 无变化。
 
+- 访问策略角色目录校验（v0.77）：`RoleCatalog` 非空时 `ConnectorRoleCatalogValidator` 还要遍历 `ConnectorAccessPolicyProperties.rules[].roles`，目录外角色必须 `IllegalArgumentException` 并指出 `agentx.connectors.access-policy.rules[i].roles`；空目录保持不限制。保留三参构造器（第四参 null），`RoleCatalogEnforcementConfiguration` 用 ObjectProvider 注入；不改变策略判定/deny 优先/运行时角色快照/审批，不校验 scope 值/effect，无 schema/HTTP 变化。测试补 access-policy 合法/非法角色，更新 README/API/ADR/PG 证据。
+
 ## 验证
 
 ```powershell

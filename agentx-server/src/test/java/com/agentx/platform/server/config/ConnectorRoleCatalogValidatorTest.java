@@ -27,6 +27,15 @@ class ConnectorRoleCatalogValidatorTest {
         assertDoesNotThrow(() -> new ConnectorRoleCatalogValidator(catalog, null, mcpWithRole("approver")));
         assertDoesNotThrow(() -> new ConnectorRoleCatalogValidator(
             new RoleCatalog(List.of()), http, mcpWithRole("anything")));
+
+        ConnectorAccessPolicyProperties policy = new ConnectorAccessPolicyProperties();
+        ConnectorAccessPolicyProperties.Rule rule = new ConnectorAccessPolicyProperties.Rule();
+        rule.setRoles(List.of("approver"));
+        policy.getRules().add(rule);
+        assertDoesNotThrow(() -> new ConnectorRoleCatalogValidator(catalog, null, null, policy));
+        rule.setRoles(List.of("ghost-role"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new ConnectorRoleCatalogValidator(catalog, null, null, policy));
     }
 
     private static McpConnectorProperties mcpWithRole(String role) {
