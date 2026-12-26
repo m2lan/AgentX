@@ -112,6 +112,8 @@
 
 - 嵌入 SDK 运行列表（v0.81）：`AgentXEmbedClient.listRuns(sessionId, {limit?,cursor?}={})` 只调公开 `GET /v1/sessions/{sessionId}/runs`，sessionId 用 encodeURIComponent；query 仅在参数非 undefined/null 时加入；只发调用方 embed token；返回 `{items,nextCursor}`，nextCursor 仅来自 `X-AgentX-Run-Next-Cursor`（无则 null）。不得自动翻页/重试、缓存 token 或绕过服务端 owner/1..200/cursor 校验；`.d.ts` 为 RunView[]、SDK README 同步。Node 测试扩至 14（SDK7/chat5/iframe2），不改变 Maven/PG 计数；无服务端/表/迁移变动。
 
+- 浏览器验收覆盖运行列表（v0.82）：`browser-host.html` 在 listSessions 后调用 `client.listRuns(session.sessionId,{limit:50})`，断言 items 包含 `started.runId`，结果只输出 `runsListed=true`。与既有 listSessions/listEvents 共用同一临时浏览器/profile/服务器并 finally 清理；敏感值扫描、公开 API、token/scope 不变。仍非跨浏览器/严格 sandbox/CSP/完整 a11y 验收；不改服务端/DB/CORS，Node 14、Maven 306 不变。
+
 ## 验证
 
 ```powershell

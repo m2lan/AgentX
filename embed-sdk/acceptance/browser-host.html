@@ -68,6 +68,11 @@ try {
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
     throw new Error('listSessions did not include the created session');
   }
+  const runs = await client.listRuns(session.sessionId, { limit: 50 });
+  if (!Array.isArray(runs.items)
+      || !runs.items.some((item) => item.runId === started.runId)) {
+    throw new Error('listRuns did not include the created run');
+  }
 
   const chat = document.createElement('agentx-chat');
   chat.setAttribute('base-url', baseUrl);
@@ -189,6 +194,7 @@ try {
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
     `sessionsListed=true`,
+    `runsListed=true`,
     `a11ySemantics=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,

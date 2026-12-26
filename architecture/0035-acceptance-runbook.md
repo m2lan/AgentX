@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.81）
+# 验收运行手册与当前状态（v0.82）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -37,6 +37,7 @@
 | 浏览器验收基础可访问性语义（v0.79） | 通过（2026-12-26） | 无头 Edge 检查 chat region/title、log/live/relevant、status、textarea/actions label、发送期 aria-busy true→false，输出 `a11ySemantics=true`；`sessionsListed=true`；run `run_4a4f08...6dbb` / `run_2b731a...916c` / `run_309b27...19fe` |
 | 会话运行列表分页（v0.80） | 通过（2026-12-26） | `RunServiceTest` keyset/owner/非法 limit+cursor；`JdbcRunStoreListBySessionTest` H2 DESC/keyset/session 隔离；`CorsApiTest` Run 游标 exposed 头 |
 | 嵌入 SDK 运行列表（v0.81） | 通过（2026-12-26） | `agentx-embed.test.mjs` 新增 listRuns：GET `/v1/sessions/sess_1/runs`、`?limit=25` / `?limit=1&cursor=next%2Fwith+space`、Bearer、Run header 解包；Node 总 14 |
+| 浏览器验收覆盖运行列表（v0.82） | 通过（2026-12-26） | 无头 Edge 在 listSessions 后调用 `listRuns(session.sessionId,{limit:50})`，断言含 created runId，输出 `runsListed=true`；SDK `run_680704...9b36`、chat `run_809e73...24f5`、iframe `run_e203c7...b57c` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55465 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **306 run / 306 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55465/agentx_test` |
@@ -66,7 +67,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.81.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.82.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -305,6 +306,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 37. 嵌入 SDK 运行列表（已验证，v0.81）
 
 `AgentXEmbedClient.listRuns(sessionId, {limit?,cursor?}={})` 只调 `GET /v1/sessions/{encoded sessionId}/runs`，返回 `{items,nextCursor}`；`nextCursor` 来自 `X-AgentX-Run-Next-Cursor`（缺失 null）。只发送非 null query 与调用方 embed token；不自动翻页/重试，不绕过服务端 owner/limit 1..200/cursor 校验。`agentx-embed.test.mjs` 新用例验证 path、`?limit=25`、`?limit=1&cursor=next%2Fwith+space`、Bearer 与 Run header 解包；Node 总 **14**（7+5+2）通过。本轮无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
+
+## 38. 真实浏览器验收覆盖运行列表（已验证，v0.82）
+
+更新 `embed-sdk/acceptance/browser-host.html`：真实 SDK flow 在 `listSessions` 后调用 `client.listRuns(session.sessionId,{limit:50})`，断言返回 items 包含 `started.runId`，输出 `runsListed=true`；顺带在真实浏览器验证 v0.80 API、v0.81 SDK 路径/解包与 CORS `X-AgentX-Run-Next-Cursor` 暴露。重新构建 0.81.0 server jar 后运行 `./scripts/verify-browser-embed-acceptance.ps1`（Edge headless + CDP，临时 SQLite/origin/profile 已清理）：`BROWSER SDK ACCEPTANCE PASSED`，`runsListed=true`、`sessionsListed=true`、`a11ySemantics=true`、`lastSequence=7`、theme `#111827`、reply `AgentX echo: hello browser sdk`；SDK `run_6807049e50664a76b859cae9f0779b36`、chat `run_809e7325435d4456af93d42e968f24f5`、iframe `run_e203c7c59dd44dfa87d6c812a3bcb57c`。仍为 smoke，不是跨浏览器矩阵/严格 sandbox/CSP/完整 a11y 验收；无 Java/DB 改动，Maven 仍 **306 run / 302 pass / 4 skipped**，PostgreSQL 16 仍 **306/306**。
 
 ## 解除阻塞后需要补的记录
 
