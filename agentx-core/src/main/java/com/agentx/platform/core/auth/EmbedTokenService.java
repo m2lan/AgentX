@@ -82,6 +82,23 @@ public final class EmbedTokenService {
         this.verificationRing = List.copyOf(ring.values());
     }
 
+    /**
+     * Public key id used to sign newly issued tokens; never a secret.
+     */
+    public String activeKeyId() {
+        return activeKey.keyId();
+    }
+
+    /**
+     * Additional verification key ids in configured order, excluding active.
+     */
+    public List<String> verificationKeyIds() {
+        return verificationRing.stream()
+            .filter(key -> !key.keyId().equals(activeKey.keyId()))
+            .map(SigningKey::keyId)
+            .toList();
+    }
+
     public IssuedToken issue(
         String tenantId,
         String workspaceId,

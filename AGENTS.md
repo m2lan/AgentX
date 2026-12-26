@@ -136,6 +136,8 @@
 
 - MCP 工具目录只读查询（v0.93）：`McpConnector.toolCatalog()` 从 volatile servers 快照按序收集 published ReadOnly/Write tools 的 `{serverName,toolName,readOnly}`；admin-only `GET /v1/admin/connectors/mcp/tools`（不开放 CORS）返回 `McpToolView[]`，无/错 key 401、无 connector 404、空 allowlist 可空数组。不得返回 schema/描述/参数/结果/审批/配置，不调用工具/刷新、无表/迁移/事件/持久状态；测试需断言 catalog 与 admin/404，更新文档/计数/PG。
 
+- 嵌入签名密钥环只读查询（v0.94）：`EmbedTokenService.activeKeyId()`/`verificationKeyIds()` 只暴露 public key id（额外验证 keys 配置顺序，不含 active）；admin-only `GET /v1/admin/embed-keys`（不开放 CORS）返回 `EmbedSigningKeysView{activeKeyId,verificationKeyIds}`；无/错 key 401。不得返回 secret/token/admin key，不签发/验证/轮换/重载/撤销、不改 key ring/签名/验证语义；无表/迁移/事件。测试覆盖 active/verification 列表与 401；更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

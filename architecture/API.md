@@ -404,6 +404,10 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回启动时管理员配置的只读快照：`base.runStarts{max,windowSeconds}`、`base.tokens{max,windowHours}`、`base.cost{max,windowHours}`、`currency` 与配置顺序的 `overrides[{tenantId,workspaceId,agentId,externalUserId,maxRunStarts,maxTokens,maxCost}]`（可空 scope 维度/限额表示未约束或继承基础值）。只读取配置，不返回当前窗口用量、调用者身份、token 或计数，不修改/重置配额；无/错 admin key 401。
 
+### GET /v1/admin/embed-keys（v0.94）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{activeKeyId, verificationKeyIds}`：新 embed token 的 active 签名 key id，以及按配置顺序的额外验证 key id（不含 active）。key id 本来就是公开 token 元数据；不返回 signing secret、token、admin key 或验证结果，不签发/轮换/撤销/热加载 key。只读内存 key ring，无/错 admin key 401；无新表/迁移/事件。
+
 ### GET /v1/admin/connectors/mcp/tools（v0.93）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回当前已发布 MCP 工具快照的 `[{serverName,toolName,readOnly}]`（只含管理员配置的 server 名称、平台工具名和只读/写分类；不含 schema/描述/参数/结果或配置细节）。只读快照，不触发刷新、不调用工具；无 connector 404、无/错 admin key 401。空 `allowed-tools` 时可返回空数组。
