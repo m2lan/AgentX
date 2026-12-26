@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.119（`<agentx-chat>` 类型化事件）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 323/323 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.120（当前边界文档校正）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 323/323 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -131,6 +131,7 @@
 - embed SDK NodeNext 类型声明兼容（v0.117）：主 SDK 声明文件由 `agentx-embed.d.ts` 改名为 `agentx-embed.d.mts`（与 `agentx-embed.mjs` 匹配），修复 NodeNext 下 `TS7016` 无法解析声明；tsc 5.9.3 strict NodeNext 导入构造校验通过。
 - `<agentx-chat>` 类型声明（v0.118）：新增 `agentx-chat.d.mts`，声明 `AGENTX_CHAT_TAG`、`AgentXChatElement`（`newSession`/`cancel`/`sendMessage`）、`registerAgentXChat(target?)`，并扩展全局 `HTMLElementTagNameMap['agentx-chat']`；tsc 5.9.3 strict NodeNext 校验通过。
 - `<agentx-chat>` 类型化事件（v0.119）：`agentx-chat.d.mts` 新增 `AgentXRunStartedDetail`、`AgentXChatErrorDetail`、`AgentXChatEventMap`（run-started/run-complete/run-terminal/agentx-event/approval-requested/error）与 `addEventListener`/`removeEventListener` 重载；只增强 TypeScript，运行时不变。
+- 当前边界文档校正（v0.120）：刷新 README “当前边界” 中的过时陈述（真实模型已在线验收、成本汇总/对账/告警、审批理由与多人票数门槛、SIEM 游标重放、MCP 手动/定时刷新、嵌入 SDK/Web Component/iframe 与类型声明、已有限流/配额），保留尚未完成边界；无代码/测试/API/DB 变更。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -144,15 +145,15 @@
 
 这个版本刻意没有实现的，不要误用为生产能力：
 
-- **真实模型运行时是可选且未在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。适配器目前用脚本化的假模型验证，未用真实 API Key 发起过付费调用。
+- **真实模型运行时是可选且已在当前环境在线验收**：`agentx.runtime=echo` 默认只回显；切到 `agentscope` 需要 `DASHSCOPE_API_KEY`。2026-12-25 已用 qwen-plus 完成真实在线 run（`run_6ffbe9b79bc2435eb934d110391a236c` succeeded，含 `model.usage=1`）和真实模型→官方 MCP SDK 本地只读工具链（`run_b2552455611f48a8810b969d45a2845b` succeeded，`sdk_echo`）；验收记录见[运行手册](architecture/0035-acceptance-runbook.md)，不代表供应商 SLA 或持续在线保证。
 - **对话历史是有界文本快照，不是长期记忆**：同一会话最多带最近 10 个成功 run 的输入和最终回复（默认 32,000 字符预算）。没有 RAG、向量记忆、摘要/压缩、历史编辑、会话分支或跨会话记忆；每轮仍创建新的 `ReActAgent`。预算按字符而非 token 计量，超限时只保留连续的最新历史。
-- **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。v0.30 增加了按主体固定窗口的 run-start 限流与 token 配额；v0.34 增加了按管理员价格表的 `model.cost` 估算（只按 input/output token，不含缓存折扣、币种换算和价格生效时间）；v0.36 增加了按主体、币种和固定窗口的估算成本配额（超出以 `Run cost quota exceeded` 失败）。仍没有账单、供应商对账、成本告警、跨租户差异化配额或价格 API；run 预算、token/成本配额与成本事件都只在该次调用的用量事件写入后才发生，不能阻止已经发生的模型费用。
+- **用量依赖 provider 报告，不是费用系统**：`model.usage` 只记录模型返回的 token 数据和其自报耗时；缺失 usage 的调用没有可比数据，不做字符到 token 的推测。已有 v0.30 按主体的 run-start/token 配额、v0.34 价格表 `model.cost` 估算、v0.36 成本配额、v0.44 配额覆盖、v0.67/v0.69 阈值告警评估与手动/定时 webhook、v0.70 admin 成本汇总、v0.71 只读供应商结算 CSV 对账脚本。仍没有供应商 API 对账、发票解析、币种换算、价格生效历史、账单/按用户归因或价格 API；run 预算、token/成本配额与成本事件都只在该次调用的用量事件写入后才发生，不能阻止已经发生的模型费用。
 - **默认没有任何工具，连接器默认关闭**：HTTP 连接器默认关闭且没有预置工具；`ReadOnlyToolProvider` / `WriteToolProvider` 缺失时工具集为空。写连接器虽内置 `HttpWriteTool`，但必须由宿主在 `write-tools` 显式声明并通过审批后才执行；没有预置业务工具或业务写实现。
 - **连接器凭据是宿主实现的身份，不是平台令牌系统**：静态请求头来自配置/环境变量，是共享连接器身份，不会自动按用户委派。v0.13 提供的 `DelegatedCredentialProvider` 让宿主按已认证 run 上下文解析并按用户发送短时凭据，宿主 provider 的凭据不被平台缓存、也不由平台刷新/撤销/轮换。v0.32 提供 OAuth 2.0 client-credentials 的连接器级共享身份（按 `allowed-tools` 缓存/刷新/管理员撤销，见上文）；v0.38 另有按用户授权码 + PKCE 的连接（token 加密存储/refresh/revoke，见上文）。仍没有完整的连接器级 RBAC（v0.17 只有 `allowed-roles` 角色门，v0.31 有只收窄的访问策略）或集中密钥管理。provider 由宿主实现，必须线程安全、不能串用用户凭据；只有 allowlist 过滤不够：远端系统必须按业务资源继续授权，否则共享 token 可能把其他用户的数据暴露给获准使用该工具的任意用户。
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
-- **写审批默认仍是同一用户确认；可选四眼不是多人复核**：默认由 run 所属用户的 embed token 确认；打开 `agentx.approval.require-independent-approver` 后，同 tenant/workspace/agent 且带 `approver` 角色的另一个用户才能决定，owner 只能查看（带角色也不能自批）。这只是“发起人 ≠ 批准人”，不是两名或多名审批人依次批准；已有 `GET /v1/approvals/pending` 跨 run 待审批队列（仅 `approver` 角色、同作用域、排除自己的 run、limit 1–200、按 `created_at`/`approval_id` 升序，v0.22 可按 `toolName`/`externalUserId` 过滤并用 `X-AgentX-Approval-Next-Cursor` keyset 游标翻页，无推送），但没有审批人目录、权限等级、条件批准或审批原因/评论；v0.26 只提供 1–50 项的逐项批量决定（非原子，不绕过四眼），不是自动/条件批准。v0.29 起等待审批的 run 会释放 worker 并发执行槽位（等待线程仍阻塞；`max-active-runs` 限制执行中与等待中的 run 总数），但没有可跨重启恢复的持久化挂起/恢复。
-- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合（按事件类型与工具名计数，不返回事件行）；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度。仍没有通用审计平台、保留期配置、时间分桶/多维度聚合或死信/重放队列。
+- **写审批已有四眼与多人票数门槛，但不是顺序多级审批/条件批准**：默认由 run 所属用户的 embed token 确认；`require-independent-approver` 时 owner 即使带 `approver` 也不能自批。v0.55 的 `required-approvals` 1..10 要求不同 externalUserId 的 approver 累积投票，达到门槛才 APPROVED，任一 reject 立即 REJECTED；v0.60 支持可选决定理由（最长 500 字符，不进入公共审批事件），v0.64 支持查询投票历史；v0.22 跨 run 待审批队列支持过滤/keyset 游标，v0.26 批量决定（1–50 项、非原子，逐项复用授权），v0.29 等待时释放 worker 槽位但仍无可跨重启恢复的持久化挂起。仍没有审批人目录、权限等级、条件/自动批准、顺序多级审批链、可撤销投票、补偿对账或跨重启自动恢复。
+- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度与游标，v0.65 增加 admin 游标状态与粗粒度重置重放（下一次 tick 从最早事件至少一次重投）。仍没有通用审计平台、保留期配置、时间分桶/多维度聚合、死信队列或逐条重放。
 - **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`，v0.22 增加 `X-AgentX-Approval-Next-Cursor`，v0.73 增加 `X-AgentX-Session-Next-Cursor`，v0.80 增加 `X-AgentX-Run-Next-Cursor`（均不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
 - **PostgreSQL 备份/恢复演练已完成（v0.47），但迁移回滚仍未做**：一次性 PostgreSQL 16 容器上已实跑 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本与全部 AgentX 表行数（`scripts/verify-postgres-backup-restore.ps1`）；v0.56 已有迁移脚本 SHA-256 校验；仍无迁移回滚（down migration）、生产级定时备份策略和长时间高并发 soak 测试。
@@ -160,9 +161,9 @@
 - **不自动重跑失联 run**：排队中的 run 会在服务重启后重新领取；租约过期的 `RUNNING` run 会被识别并置为 `FAILED`，不会自动再执行一次，因为可能已经产生业务副作用。需要显式重试策略（租约时钟目前依赖应用实例时钟同步）。
 - **取消是协作式的，不回滚外部已发出的写**：取消后约一个 `cancel-check-interval`（默认 250ms）内取消模型订阅、中断工具线程并取消 HTTP 交换；但跨实例检测依赖数据库读取可见性，已经开始的外部写调用不会被撤销，模型若忽略中断也不能保证毫秒级强杀。非 HTTP 宿主自定义 `WriteTool` 若自行吞掉 `InterruptedException` 仍需自行配合中断。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
-- **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；v0.23 可从 OpenAPI 3.0/3.1 JSON 的只读 `openapi` 列表导入显式命名的 GET 操作（仅 path/query 标量，无 requestBody），v0.24 可从独立的 `openapi-write` 列表导入显式命名的 POST/PUT/PATCH/DELETE 操作（仅 path/query 标量与 `application/json` 对象 body 的顶层标量属性）。两个列表都不导入 header/cookie 参数、外部 `$ref` 或 operation-level server，也不读取 spec 的 security schemes。v0.25 增加受控 MCP 客户端：仅支持管理员配置的 Streamable HTTP 端点、启动时 `tools/list` 快照、显式 `allowed-tools` 白名单与 `read-only-tools` 分类；只有 `type: text` 内容或 `structuredContent` 会返回，忽略服务器 `readOnlyHint`。v0.27 可用 `credential-header` + `DelegatedCredentialProvider` 为 MCP 工具调用按用户解析凭据；启动发现仍依赖静态引导 header，平台不管理 OAuth 授权/刷新/撤销。没有 stdio/SSE 服务器推送传输、动态工具刷新、MCP sampling/roots/elicitation、GraphQL、SAML/OAuth 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
-- **没有嵌入 UI/SDK**：目前只有 HTTP API。
-- **没有 OIDC/SSO、完整权限角色管理、配额、限流、计费**：`approver` 有审批语义，`auditor` 有工具调用审计读取语义（v0.18）；宿主签发的其他角色可通过 HTTP 连接器的 `allowed-roles` 收窄工具可见性（v0.17）。仍没有角色管理 API、审批人目录或完整策略引擎。
+- **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；v0.23 可从 OpenAPI 3.0/3.1 JSON 的只读 `openapi` 列表导入显式命名的 GET 操作（仅 path/query 标量，无 requestBody），v0.24 可从独立的 `openapi-write` 列表导入显式命名的 POST/PUT/PATCH/DELETE 操作（仅 path/query 标量与 `application/json` 对象 body 的顶层标量属性）。两个列表都不导入 header/cookie 参数、外部 `$ref` 或 operation-level server，也不读取 spec 的 security schemes。v0.25 增加受控 MCP 客户端：仅支持管理员配置的 Streamable HTTP 端点、启动时 `tools/list` 快照、显式 `allowed-tools` 白名单与 `read-only-tools` 分类；只有 `type: text` 内容或 `structuredContent` 会返回，忽略服务器 `readOnlyHint`。v0.27 可用 `credential-header` + `DelegatedCredentialProvider` 为 MCP 工具调用按用户解析凭据；v0.87 支持 admin 手动刷新 MCP 工具目录，v0.88 支持可选定时刷新；v0.32/v0.38 分别提供 OAuth client-credentials 与按用户授权码连接。启动发现仍依赖静态引导 header；仍没有 stdio/SSE 服务器推送传输、MCP 通知式动态工具发现（刷新仅手动/定时）、MCP sampling/roots/elicitation、GraphQL、SAML/OIDC 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
+- **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型。仍没有完整 UI 皮肤、审批面板、跨浏览器矩阵、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
+- **仍没有 OIDC/SSO、完整权限角色管理与计费**：已有 v0.30/v0.36/v0.44 配额/限流/成本配额、v0.17 `allowed-roles` 连接器角色门、v0.58 角色目录与 `GET /v1/admin/roles`、v0.55 审批票数门槛；仍没有 OIDC/SSO、审批人目录、完整 RBAC/策略编辑或真实账单/计费系统。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
 
 ## 目录
@@ -208,7 +209,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.119.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.120.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

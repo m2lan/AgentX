@@ -188,6 +188,8 @@
 
 - `<agentx-chat>` 类型化事件（v0.119）：`agentx-chat.d.mts` 新增 AgentXRunStartedDetail/AgentXChatErrorDetail/AgentXChatEventMap 与 AgentXChatElement 的泛型 add/removeEventListener 重载（保留通用重载），事件 detail 分别为 RunView/RunEvent/Record etc；仅类型声明，运行时/API/DB 不变；临时 tsc strict NodeNext check-chat.ts 覆盖 detail 字段通过；Node 23/Maven 323 不变。
 
+- README 当前边界同步（v0.120）：仅刷新 README 当前边界过时陈述（真实模型已在线验收/成本告警/审批理由与票数门槛/SIEM 重放/MCP 刷新/嵌入SDK与类型声明/配额限流），保留真实未完成边界；无代码/测试/API/DB 改动；Node 23/Maven 323 不变。
+
 ## 验证
 
 ```powershell

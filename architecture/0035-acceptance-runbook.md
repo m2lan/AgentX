@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.119）
+# 验收运行手册与当前状态（v0.120）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -75,6 +75,7 @@
 | embed SDK NodeNext 类型声明兼容（v0.117） | 通过（2026-12-26） | `agentx-embed.d.ts`→`agentx-embed.d.mts`；tsc strict NodeNext 导入构造退出 0 |
 | `<agentx-chat>` 类型声明（v0.118） | 通过（2026-12-26） | `agentx-chat.d.mts`；tsc strict NodeNext 创建组件/调用方法校验退出 0 |
 | `<agentx-chat>` 类型化事件（v0.119） | 通过（2026-12-26） | `AgentXChatEventMap` 与 add/removeEventListener 重载；tsc strict NodeNext detail 类型校验退出 0 |
+| 当前边界文档校正（v0.120） | 完成（2026-12-26） | README 过时边界同步；`git diff --check`；无代码/测试/API/DB 变更 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **323 run / 323 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -104,7 +105,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.119.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.120.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -495,6 +496,10 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 ## 75. `<agentx-chat>` 类型化事件（已验证，v0.119）
 
 `agentx-chat.d.mts` 新增 `AgentXRunStartedDetail{runId,sessionId}`、`AgentXChatErrorDetail{message,status,code}`、`AgentXChatEventMap`（`agentx-run-started`/`agentx-run-complete` 用 RunView、`agentx-run-terminal`/`agentx-event` 用 RunEvent、`agentx-approval-requested` 用 Record<string,unknown>、`agentx-error` 用 AgentXChatErrorDetail），为 `AgentXChatElement` 增加泛型 `addEventListener`/`removeEventListener` 重载并保留通用重载；仅类型声明，运行时/服务端/API/DB 不变。临时 TypeScript 5.9.3 对 `target/tscheck-v0116/check-chat.ts`（监听四类事件并读取 detail 字段）运行 strict NodeNext tsc：退出 0。Node 23 测试仍通过；Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 **323/323**。
+
+## 76. 当前边界文档校正（已验证，v0.120）
+
+只刷新 README“当前边界”旧陈述：真实 qwen-plus 在线与本地 MCP 验收已通过、成本汇总/对账/告警、审批理由与 v0.55 多人票数门槛、v0.65 SIEM 游标重置重放、v0.87/v0.88 MCP 手动/定时刷新、嵌入 SDK/Web Component/iframe 与类型声明、已有配额/限流/成本配额。保留真实未完成边界（完整 RBAC/策略编辑、审批人目录、顺序/条件审批、持久化挂起恢复、死信/逐条重放、跨浏览器/sandbox/CSP/完整可访问性、OIDC/SSO、计费、真实外部 MCP/业务验收）。无代码/API/DB/测试变更；Node 23/Maven **323 run / 319 pass / 4 skipped**/PostgreSQL 16 **323/323** 计数不变。
 
 ## 解除阻塞后需要补的记录
 
