@@ -16,7 +16,7 @@ export class AgentXFrameConfigError extends Error {
 
 /**
  * @param {string} hash location.hash (with or without leading '#')
- * @returns {{baseUrl: string, token: string}}
+ * @returns {{baseUrl: string, token: string, sessionId?: string}}
  */
 export function parseFrameConfig(hash) {
   const raw = typeof hash === 'string' ? hash : '';
@@ -41,8 +41,14 @@ export function parseFrameConfig(hash) {
   if (token.length > 8192) {
     throw new AgentXFrameConfigError('token is too long');
   }
-  return {
+  const sessionId = (params.get('session-id') || '').trim();
+  if (sessionId.length > 160) {
+    throw new AgentXFrameConfigError('session-id is too long');
+  }
+  const config = {
     baseUrl: parsed.toString().replace(/\/+$/, ''),
     token,
   };
+  if (sessionId) config.sessionId = sessionId;
+  return config;
 }

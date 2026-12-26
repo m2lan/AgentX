@@ -32,6 +32,9 @@
       chat.setAttribute('token', config.token);
       chat.setAttribute('title',
         new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash).get('title') || 'AgentX');
+      if (config.sessionId) {
+        chat.setAttribute('session-id', config.sessionId);
+      }
       mount.append(chat);
     } catch (error) {
       mount.hidden = true;

@@ -149,6 +149,7 @@ try {
     'base-url': baseUrl,
     token,
     title: 'Iframe acceptance',
+    'session-id': session.sessionId,
   }).toString()}`;
   document.body.append(frame);
   await frameLoaded;
@@ -162,6 +163,9 @@ try {
   if (!frameChat) throw new Error('iframe did not render agentx-chat');
   if (frameChat.getAttribute('title') !== 'Iframe acceptance') {
     throw new Error('iframe did not apply the fragment title');
+  }
+  if (frameChat.getAttribute('session-id') !== session.sessionId) {
+    throw new Error('iframe did not apply the fragment session-id');
   }
   const frameCompleted = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('iframe chat timed out')), 30_000);
@@ -180,6 +184,9 @@ try {
   if (frameRun.status !== 'succeeded') throw new Error('iframe chat run did not succeed');
   if (frameRun.reply !== expectedReply) {
     throw new Error('iframe chat reply did not match expected');
+  }
+  if (frameRun.sessionId !== session.sessionId) {
+    throw new Error('iframe chat did not reuse the fragment session');
   }
   if (!frameChat.shadowRoot.textContent.includes(expectedReply)) {
     throw new Error('iframe chat did not render the expected reply');

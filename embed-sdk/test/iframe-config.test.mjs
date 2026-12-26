@@ -37,3 +37,24 @@ test('parseFrameConfig rejects missing or unsafe values without echoing the toke
     (error) => error instanceof AgentXFrameConfigError && /too long/.test(error.message),
   );
 });
+
+test('parseFrameConfig reads optional session-id and rejects an oversized value', () => {
+  const hash = '#' + new URLSearchParams({
+    'base-url': 'https://agentx.example.com/',
+    token: 'embed.token-_value',
+    'session-id': 'sess_iframe_1',
+  }).toString();
+  assert.equal(parseFrameConfig(hash).sessionId, 'sess_iframe_1');
+  assert.equal('sessionId' in parseFrameConfig('#' + new URLSearchParams({
+    'base-url': 'https://agentx.example.com/',
+    token: 'embed.token-_value',
+  }).toString()), false);
+  assert.throws(
+    () => parseFrameConfig('#' + new URLSearchParams({
+      'base-url': 'https://agentx.example.com/',
+      token: 'embed.token-_value',
+      'session-id': 'x'.repeat(161),
+    }).toString()),
+    (error) => error instanceof AgentXFrameConfigError && /session-id is too long/.test(error.message),
+  );
+});

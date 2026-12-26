@@ -154,6 +154,8 @@
 
 - MCP 刷新调度配置只读查询（v0.102）：admin-only `GET /v1/admin/connectors/mcp/schedule`（不开放 CORS）从 Environment 读 mcp.enabled/refresh.enabled/refresh.interval-ms（缺省 60000），经 ObjectProvider<McpRefreshScheduler> 返回 schedulerPresent，形成 `McpScheduleView{mcpEnabled,refreshEnabled,refreshIntervalMs,schedulerPresent}`；只读，不返回 server/tool/详情、不触发刷新、不新增/修改 scheduler、无表/迁移/事件；无/错 key 401。测试覆盖显式/缺省/401；更新文档/计数/PG。
 
+- iframe fragment session-id（v0.103）：`parseFrameConfig` trim 可选 `session-id`，非空≤160（超长安全 AgentXFrameConfigError，不回显 token），缺省不返回 sessionId；`agentx-frame.html` 先清 fragment 后把非空值设到 `<agentx-chat>`，沿用组件既有首条消息直连该 owned session、不 createSession 的规则；空白视为未设置，服务端仍校验归属。`browser-host.html` iframe fragment 带 SDK 会话 sessionId 并断言组件属性与 frameRun.sessionId 一致。Node 20（SDK11/chat6/iframe3），Maven/PG 316 不变；不得新增服务端/表/迁移。
+
 ## 验证
 
 ```powershell

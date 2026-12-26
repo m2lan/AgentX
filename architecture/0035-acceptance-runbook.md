@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.102）
+# 验收运行手册与当前状态（v0.103）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -58,6 +58,7 @@
 | 告警 webhook 调度运行态只读查询（v0.100） | 通过（2026-12-26） | `AlertWebhookDeliveryServiceTest` 失败/成功 runtime 断言；`AlertWebhookRuntimeControllerTest` 401 与 disabled 空视图；Maven 316 run / 312 pass，PG 316/316（端口 55476） |
 | 告警配置只读查询（v0.101） | 通过（2026-12-26） | `AlertConfigurationControllerTest` 阈值 null/数值、webhook 布尔/超时/调度字段与 401；Maven 316 run / 312 pass，PG 316/316（端口 55476） |
 | MCP 刷新调度配置只读查询（v0.102） | 通过（2026-12-26） | `McpScheduleControllerTest` 显式 true/true/30000、缺省 false/false/60000、schedulerPresent=false 与 401；Maven 316 run / 312 pass，PG 316/316（端口 55476） |
+| iframe session-id 续接（v0.103） | 通过（2026-12-26） | `iframe-config.test.mjs` 3 个；真实 Edge/Chrome iframe smoke 均校验组件 session-id 与 `frameRun.sessionId` 复用 SDK 会话；Node 总 20 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55476 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **316 run / 316 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55476/agentx_test` |
@@ -87,7 +88,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.102.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.103.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -410,6 +411,10 @@ admin-key-only `GET /v1/admin/metrics/alerts/config`（不开放 CORS）读取 `
 ## 58. MCP 刷新调度配置只读查询（已验证，v0.102）
 
 admin-key-only `GET /v1/admin/connectors/mcp/schedule`（不开放 CORS）从 Environment 读 `agentx.connectors.mcp.enabled`/`refresh.enabled`/`refresh.interval-ms`（缺省 60000），并通过 `ObjectProvider<McpRefreshScheduler>` 返回 schedulerPresent，形成 `McpScheduleView{mcpEnabled,refreshEnabled,refreshIntervalMs,schedulerPresent}`；只读，不返回 server/tool/详情、不触发刷新、不新增/修改 scheduler、无表/迁移/事件；无/错 admin key 401。`McpScheduleControllerTest` 覆盖显式 true/true/30000、缺省 false/false/60000、schedulerPresent=false 与 401。默认 **316 run / 312 pass / 4 skipped**；PostgreSQL 16 **316/316**（`-HostPort 55476`，容器已清理）；无 schema 迁移/事件。
+
+## 59. iframe session-id 续接（已验证，v0.103）
+
+`agentx-frame-config.mjs` 的 `parseFrameConfig` 读取可选 `session-id`（trim，非空≤160；超长安全 `AgentXFrameConfigError`，不回显 token；缺省不返回字段）；`agentx-frame.html` 清除 fragment 后把非空值设到 `<agentx-chat>`，沿用 v0.75 的首条消息直接 `startRun(sessionId,message)`、不 createSession；服务端仍校验 owned session。`iframe-config.test.mjs` 增至 3 个（可选解析/缺省、超长拒绝）。`browser-host.html` iframe fragment 携带 SDK 创建的 `session.sessionId`，断言组件属性与 `frameRun.sessionId` 同该会话。用 `agentx-server-0.102.0-SNAPSHOT.jar` 跑双浏览器包装：Edge SDK `run_2791811733ca4cd3a44eafa3ac21e5ce`/chat `run_c9eb885e6cb04fcab87e7bce6f1371af`/iframe `run_9a819e649e784b6eaab884244d7b12b7`；Chrome SDK `run_f8de71d259b3435c9dfe6b45f1d542da`/chat `run_4a1af064dcb0448482d87c26cf7f1d73`/iframe `run_2a25d5738a52478388d63f6798190d68`；均 `BROWSER MATRIX OK`。日志 `target/browser-acceptance-v0103-matrix.log`。Node 总 **20**（11+6+3）；无 Java/DB 改动，Maven 仍 **316 run / 312 pass / 4 skipped**，PostgreSQL 16 仍 **316/316**。
 
 ## 解除阻塞后需要补的记录
 
