@@ -134,6 +134,8 @@
 
 - 聊天组件 Escape 键盘取消（v0.92）：`<agentx-chat>` 的 textarea 增加 `aria-keyshortcuts="Escape"`，sending 时 Escape `preventDefault()` 并调用既有 `cancel()`/`cancelRun(runId)`，非 sending 忽略；Enter/Shift+Enter 保持原样。不得绕过后端授权/取消传播/SSE/状态规则；不新服务端路由/字段/表/迁移/事件。Node 19（SDK11/chat6/iframe2），Maven/PG 310 不变，加入 chat 测试覆盖 aria-keyshortcuts 与取消。
 
+- MCP 工具目录只读查询（v0.93）：`McpConnector.toolCatalog()` 从 volatile servers 快照按序收集 published ReadOnly/Write tools 的 `{serverName,toolName,readOnly}`；admin-only `GET /v1/admin/connectors/mcp/tools`（不开放 CORS）返回 `McpToolView[]`，无/错 key 401、无 connector 404、空 allowlist 可空数组。不得返回 schema/描述/参数/结果/审批/配置，不调用工具/刷新、无表/迁移/事件/持久状态；测试需断言 catalog 与 admin/404，更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

@@ -148,6 +148,8 @@ class McpConnectorTest {
             assertEquals(1, initial.readOnlyTools());
             assertNotNull(initial.lastSuccessAt());
             assertNull(initial.lastError());
+            assertEquals(List.of(new McpToolCatalogEntry("crm", "lookup_customer", true)),
+                connector.toolCatalog());
             assertEquals("First", provider.toolsFor(requestWith(Set.of("sales")))
                 .get(0).descriptor().description());
 
@@ -172,6 +174,8 @@ class McpConnectorTest {
             assertNotNull(afterFailure.lastAttemptAt());
             assertNotNull(afterFailure.lastFailureAt());
             assertEquals("IllegalArgumentException", afterFailure.lastError());
+            assertEquals(List.of(new McpToolCatalogEntry("crm", "lookup_customer", true)),
+                connector.toolCatalog());
             assertEquals("Second", provider.toolsFor(requestWith(Set.of("sales")))
                 .get(0).descriptor().description());
         }

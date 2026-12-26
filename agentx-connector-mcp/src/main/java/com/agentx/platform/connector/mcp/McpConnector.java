@@ -136,6 +136,24 @@ public final class McpConnector {
         return refreshStatus;
     }
 
+    /**
+     * Current published tool names and access classification only.
+     */
+    public List<McpToolCatalogEntry> toolCatalog() {
+        List<McpToolCatalogEntry> entries = new ArrayList<>();
+        for (BoundServer server : servers) {
+            for (ReadOnlyTool tool : server.readOnlyTools()) {
+                entries.add(new McpToolCatalogEntry(
+                    server.config().name(), tool.descriptor().name(), true));
+            }
+            for (WriteTool tool : server.writeTools()) {
+                entries.add(new McpToolCatalogEntry(
+                    server.config().name(), tool.descriptor().name(), false));
+            }
+        }
+        return List.copyOf(entries);
+    }
+
     private static McpRefreshStatus statusFor(
         List<BoundServer> snapshot,
         Instant lastAttemptAt,
