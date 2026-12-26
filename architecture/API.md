@@ -400,6 +400,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oauth_user_connection`，state/PKCE verifier 存 `agentx_oauth_authorization_state`（10 分钟过期，在下次 authorize 时清理过期行）。`allowed-tools` 只能精确匹配配置的 provider；同一工具不要同时映射到 client-credentials。未连接/刷新失败时工具调用不会联系上游（连接器返回固定 `No delegated credential available`）。详见 [ADR 0038](0038-user-oauth-authorization-code.md)。
 
+### POST /v1/admin/connectors/mcp/refresh（v0.87）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。重新连接当前已配置的 MCP servers，并重新执行 `initialize`/`tools/list`；仍只接受管理员 `allowed-tools` 且以 `read-only-tools` 分类，任何 server 缺失允许工具或刷新失败时返回固定 `500 MCP tool refresh failed` 且保留上一份快照。全部成功后原子替换工具快照，返回 `{"refreshed":true,"servers":N,"readOnlyTools":N,"writeTools":N}`（只计数，不含 server/tool 名或上游错误）；没有配置 MCP connector 时返回 `404 MCP connector is not enabled`。仅手动刷新，不改配置/allowlist/scope/角色或审批，不调用工具，不处理 `tools/list_changed` 推送，不新增持久状态。
+
 ### GET /v1/connectors/access-policy（v0.46）
 
 需要 `X-AgentX-Admin-Key`（不是 embed bearer token；CORS 不开放该 header）。只读返回当前启动时 `agentx.connectors.access-policy`：`{"defaultEffect":"allow|deny","rules":[{"tool":string|null,"access":"any|read|write","effect":"allow|deny","tenants":[],"workspaces":[],"agents":[],"users":[],"roles":[]}]}`；空数组表示该维度不限制，`tool:null` 表示任意工具，规则保持配置顺序。不能修改/热加载；非规则型自定义 policy 不可快照时返回固定 `500 internal_error`。

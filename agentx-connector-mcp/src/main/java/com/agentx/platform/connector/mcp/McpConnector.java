@@ -24,8 +24,8 @@ import java.util.Set;
 
 /**
  * Connects to explicitly configured MCP servers, discovers their tool
- * catalogs once at startup, and exposes only allowlisted tools through the
- * existing read-only and write provider ports.
+ * catalogs at startup and on explicit refresh, and exposes only allowlisted
+ * tools through the existing read-only and write provider ports.
  *
  * <p>Read-only classification comes only from {@code readOnlyTools} in
  * administrator configuration. MCP {@code annotations.readOnlyHint} and other
@@ -37,7 +37,9 @@ public final class McpConnector {
     private static final Logger log = LoggerFactory.getLogger(McpConnector.class);
     private static final int MAX_DESCRIPTION_LENGTH = 2_000;
 
-    private final List<BoundServer> servers;
+    private final List<McpServerConfig> configs;
+    private final DelegatedCredentialProvider credentialProvider;
+    private volatile List<BoundServer> servers;
 
     public McpConnector(List<McpServerConfig> configs) {
         this(configs, Set.of(), null);
@@ -92,6 +94,29 @@ public final class McpConnector {
                 }
             }
         }
+        this.configs = List.copyOf(configs);
+        this.credentialProvider = credentialProvider;
+        this.servers = List.copyOf(discoverTools());
+    }
+
+    /**
+     * Re-discovers all configured server catalogs, then atomically publishes
+     * the new tool snapshot. A failed discovery leaves the previous snapshot
+     * active; in-flight invocations keep their old client/tool references.
+     */
+    public synchronized McpRefreshResult refreshTools() {
+        List<BoundServer> refreshed = discoverTools();
+        this.servers = List.copyOf(refreshed);
+        int readOnly = 0;
+        int write = 0;
+        for (BoundServer server : refreshed) {
+            readOnly += server.readOnlyTools().size();
+            write += server.writeTools().size();
+        }
+        return new McpRefreshResult(refreshed.size(), readOnly, write);
+    }
+
+    private List<BoundServer> discoverTools() {
         List<BoundServer> bound = new ArrayList<>();
         for (McpServerConfig config : configs) {
             try {
@@ -125,13 +150,14 @@ public final class McpConnector {
                     "Invalid MCP connector '" + config.name() + "': " + e.getMessage(), e);
             }
         }
-        this.servers = List.copyOf(bound);
+        return List.copyOf(bound);
     }
 
     public ReadOnlyToolProvider readOnlyToolProvider() {
         return request -> {
             Objects.requireNonNull(request, "request");
-            return servers.stream()
+            List<BoundServer> snapshot = servers;
+            return snapshot.stream()
                 .filter(server -> server.matches(request))
                 .flatMap(server -> server.readOnlyTools().stream())
                 .toList();
@@ -141,7 +167,8 @@ public final class McpConnector {
     public WriteToolProvider writeToolProvider() {
         return request -> {
             Objects.requireNonNull(request, "request");
-            return servers.stream()
+            List<BoundServer> snapshot = servers;
+            return snapshot.stream()
                 .filter(server -> server.matches(request))
                 .flatMap(server -> server.writeTools().stream())
                 .toList();

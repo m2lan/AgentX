@@ -122,6 +122,8 @@
 
 - 嵌入 SDK 审计查询辅助（v0.86）：`listAuditToolCalls(options)` 只调公开 `GET /v1/audit/tool-calls`，按非 undefined/null 参数追加 limit/runId/externalUserId/toolName/eventType/from/to/cursor query，返回 `{items,nextCursor}` 且 nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`；`summarizeAuditToolCalls(options)` 只调 `/v1/audit/tool-calls/summary`，返回既有聚合 view；`.d.ts` 导出 ToolCallAuditView/ToolCallAuditToolSummaryView/ToolCallAuditSummaryView。服务端仍要求 auditor 角色与 scope，只返回 7 元数据/计数，不返回参数/结果/模型文本；不客户端截断/放大窗口，不新增服务端/表/迁移/事件。Node 17（SDK10/chat5/iframe2），Maven/PG 306 不变。
 
+- MCP 工具目录显式刷新（v0.87）：`McpConnector.refreshTools()` 必须在 synchronized 下重新连接全部配置 servers、initialize/listTools、只绑 allowed-tools 并沿用 read-only-tools 分类，全部成功后才原子替换 volatile snapshot；失败不得替换旧快照，返回 `McpRefreshResult` 只计数。`servers` 读取的 providers 使用局部 snapshot。admin-only `POST /v1/admin/connectors/mcp/refresh`（不开放 CORS）无 key 401、无 connector 404、成功含 counts 的 `McpRefreshView{refreshed:true}`、失败固定 500 `MCP tool refresh failed`（只记录异常类名）；不改配置/allowlist/scope/role/审批、不调工具、不做 tools/list_changed 推送或自动调度，无迁移/事件。测试须覆盖成功替换、失败保留旧工具与 admin/404，更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

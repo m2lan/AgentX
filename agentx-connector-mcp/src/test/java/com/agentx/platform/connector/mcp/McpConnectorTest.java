@@ -130,6 +130,37 @@ class McpConnectorTest {
             reserved.getMessage());
     }
 
+    @Test
+    void explicitRefreshReplacesSnapshotAndFailureKeepsLastGoodTools() throws Exception {
+        try (McpTestServer server = new McpTestServer()) {
+            Map<String, Object> schema = Map.of("type", "object");
+            server.installSimpleMcp("2025-06-18", "sess-1",
+                List.of(tool("lookup_customer", "First", schema, Map.of())), null);
+            McpServerConfig config = config(
+                "crm", server.url(), Set.of("lookup_customer"),
+                Set.of("lookup_customer"), Set.of("sales"));
+            McpConnector connector = new McpConnector(List.of(config));
+            ReadOnlyToolProvider provider = connector.readOnlyToolProvider();
+            assertEquals("First", provider.toolsFor(requestWith(Set.of("sales")))
+                .get(0).descriptor().description());
+
+            server.installSimpleMcp("2025-06-18", "sess-2",
+                List.of(tool("lookup_customer", "Second", schema, Map.of())), null);
+            McpRefreshResult refreshed = connector.refreshTools();
+            assertEquals(1, refreshed.servers());
+            assertEquals(1, refreshed.readOnlyTools());
+            assertEquals(0, refreshed.writeTools());
+            assertEquals("Second", provider.toolsFor(requestWith(Set.of("sales")))
+                .get(0).descriptor().description());
+
+            server.installSimpleMcp("2025-06-18", "sess-3",
+                List.of(tool("other_tool", "Other", schema, Map.of())), null);
+            assertThrows(IllegalArgumentException.class, connector::refreshTools);
+            assertEquals("Second", provider.toolsFor(requestWith(Set.of("sales")))
+                .get(0).descriptor().description());
+        }
+    }
+
     private static List<String> names(ReadOnlyToolProvider provider, RuntimeRequest request) {
         return provider.toolsFor(request).stream()
             .map(tool -> tool.descriptor().name())
