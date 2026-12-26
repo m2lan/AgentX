@@ -93,6 +93,57 @@ public final class JdbcAuditSiemCursorStore implements AuditSiemCursorStore {
         );
     }
 
+    @Override
+    public Optional<CursorStatus> status() {
+        return jdbc.query(
+            """
+                SELECT cursor_token, locked_by, locked_until, updated_at
+                  FROM agentx_audit_siem_cursor
+                 WHERE id = ?
+                """,
+            resultSet -> {
+                if (!resultSet.next()) {
+                    return Optional.empty();
+                }
+                long lockedUntilValue = resultSet.getLong("locked_until");
+                Instant lockedUntil = resultSet.wasNull()
+                    ? null : Instant.ofEpochMilli(lockedUntilValue);
+                long updatedAtValue = resultSet.getLong("updated_at");
+                Instant updatedAt = resultSet.wasNull()
+                    ? null : Instant.ofEpochMilli(updatedAtValue);
+                return Optional.of(new CursorStatus(
+                    resultSet.getString("cursor_token"),
+                    resultSet.getString("locked_by"),
+                    lockedUntil,
+                    updatedAt
+                ));
+            },
+            ROW_ID
+        );
+    }
+
+    @Override
+    public boolean reset(Instant now) {
+        Objects.requireNonNull(now, "now");
+        try {
+            jdbc.update(
+                "INSERT INTO agentx_audit_siem_cursor (id, updated_at) VALUES (?, ?)",
+                ROW_ID, now.toEpochMilli());
+        } catch (DataIntegrityViolationException alreadyExists) {
+            // The singleton row is created on first claim/reset.
+        }
+        return jdbc.update(
+            """
+                UPDATE agentx_audit_siem_cursor
+                   SET cursor_token = NULL, updated_at = ?,
+                       locked_by = NULL, locked_until = NULL
+                 WHERE id = ?
+                   AND (locked_by IS NULL OR locked_until IS NULL OR locked_until <= ?)
+                """,
+            now.toEpochMilli(), ROW_ID, now.toEpochMilli()
+        ) == 1;
+    }
+
     private static void requireOwner(String owner) {
         if (owner == null || owner.isBlank() || owner.length() > MAX_OWNER_LENGTH) {
             throw new IllegalArgumentException("owner is invalid");

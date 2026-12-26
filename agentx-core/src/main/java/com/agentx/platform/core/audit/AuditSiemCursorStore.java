@@ -28,6 +28,29 @@ public interface AuditSiemCursorStore {
      */
     void release(String owner, Instant now);
 
+    /**
+     * Reports the durable cursor and current lease without claiming it.
+     */
+    default Optional<CursorStatus> status() {
+        return Optional.empty();
+    }
+
+    /**
+     * Clears the durable cursor only when no live scheduler lease exists.
+     * Returns false when an unexpired lease prevents a safe replay reset.
+     */
+    default boolean reset(Instant now) {
+        throw new UnsupportedOperationException("This cursor store does not support replay reset");
+    }
+
     record ClaimedCursor(String cursorToken) {
+    }
+
+    record CursorStatus(
+        String cursorToken,
+        String lockedBy,
+        Instant lockedUntil,
+        Instant updatedAt
+    ) {
     }
 }

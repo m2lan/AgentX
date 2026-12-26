@@ -442,6 +442,27 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
 
+### GET /v1/admin/audit/siem（v0.65）
+
+仅 `X-AgentX-Admin-Key` 可读（不开 CORS），返回 V9 调度游标的运行状态，不返回 webhook URL、bearer token、游标原文、审计行或用户身份：
+
+```json
+{
+  "enabled": true,
+  "scheduleEnabled": true,
+  "cursorPresent": true,
+  "leaseActive": false,
+  "leaseUntil": null,
+  "updatedAt": "2026-12-25T10:00:00Z"
+}
+```
+
+`enabled`/`scheduleEnabled` 来自配置；`cursorPresent` 表示表内 `cursor_token` 非 null；`leaseActive` 为 `locked_until` 晚于服务器当前时间；没有游标/租约时对应时间为 null。读接口不领取租约、不触发投递。
+
+### POST /v1/admin/audit/siem/replay（v0.65）
+
+仅 `X-AgentX-Admin-Key`。只在没有未过期调度租约时清空 `agentx_audit_siem_cursor.cursor_token` 并释放租约，返回 `{"reset":true}`；仍持有活跃租约返回 `409 conflict`（不会强行清游标）。该请求不调用 webhook、不立即投递；下一次调度 tick 从最早可用事件开始按至少一次语义重投，可能重复已投递的审计元数据。不提供死信队列、逐条重放或 exactly-once。
+
 ## 错误语义
 
 | HTTP | code | 含义 |

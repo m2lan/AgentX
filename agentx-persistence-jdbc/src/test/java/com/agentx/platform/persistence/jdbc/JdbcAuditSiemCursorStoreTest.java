@@ -80,6 +80,20 @@ class JdbcAuditSiemCursorStoreTest {
         var third = store.tryClaim("owner-c", NOW.plusSeconds(5), NOW.plusSeconds(65));
         assertTrue(third.isPresent());
         assertEquals("cursor-one", third.get().cursorToken());
+
+        var active = store.status().orElseThrow();
+        assertEquals("cursor-one", active.cursorToken());
+        assertEquals("owner-c", active.lockedBy());
+        assertEquals(NOW.plusSeconds(65), active.lockedUntil());
+        assertFalse(store.reset(NOW.plusSeconds(6)));
+        assertTrue(store.reset(NOW.plusSeconds(66)));
+        var cleared = store.status().orElseThrow();
+        assertNull(cleared.cursorToken());
+        assertNull(cleared.lockedBy());
+        assertNull(cleared.lockedUntil());
+        var fourth = store.tryClaim("owner-d", NOW.plusSeconds(67), NOW.plusSeconds(127));
+        assertTrue(fourth.isPresent());
+        assertNull(fourth.get().cursorToken());
     }
 
     private static Env env() {
