@@ -182,6 +182,8 @@
 
 - iframe TypeScript 类型声明（v0.116）：新增 `agentx-frame-config.d.mts`（AgentXFrameTheme/AgentXFrameConfig/parseFrameConfig/AgentXFrameConfigError）与 `agentx-frame-host.d.mts`（AttachAgentXFrameOptions/attachAgentXFrame→cleanup/reexport error），NodeNext 与 .mjs 同目录解析；仅类型声明无运行时/服务端/API/DB 改动。临时 TypeScript 5.9.3（target/tscheck-v0116 不提交）strict NodeNext 校验通过（含期望错误）；Node 23/Maven 323 不变。
 
+- embed SDK NodeNext 类型声明兼容（v0.117）：`embed-sdk/agentx-embed.d.ts` 改名 `agentx-embed.d.mts`（与 agentx-embed.mjs 匹配），修复 NodeNext TS7016，内容/运行时/API/DB 不变；临时 tsc 5.9.3 strict NodeNext check-embed.ts 导入构造通过；Node 23/Maven 323 不变。
+
 ## 验证
 
 ```powershell
