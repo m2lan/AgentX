@@ -184,6 +184,8 @@
 
 - embed SDK NodeNext 类型声明兼容（v0.117）：`embed-sdk/agentx-embed.d.ts` 改名 `agentx-embed.d.mts`（与 agentx-embed.mjs 匹配），修复 NodeNext TS7016，内容/运行时/API/DB 不变；临时 tsc 5.9.3 strict NodeNext check-embed.ts 导入构造通过；Node 23/Maven 323 不变。
 
+- `<agentx-chat>` TypeScript 类型声明（v0.118）：新增 `agentx-chat.d.mts` 声明 `AGENTX_CHAT_TAG:'agentx-chat'`、`AgentXChatElement extends HTMLElement`（observedAttributes/newSession/cancel/sendMessage）、`registerAgentXChat(target?):boolean` 与全局 `HTMLElementTagNameMap['agentx-chat']`；仅类型声明，无运行时/服务端/API/DB 改动；临时 tsc 5.9.3 strict NodeNext check-chat.ts 通过；Node 23/Maven 323 不变。
+
 ## 验证
 
 ```powershell

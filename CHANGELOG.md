@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.117 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.118 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -116,3 +116,4 @@
 - **v0.115**：`attachAgentXFrame` 增加可选 `frameOrigin` 精确 origin 校验，支持跨 origin 托管 iframe 的 resize 消息。
 - **v0.116**：为 iframe frame-config/host helper 新增 TypeScript `.d.mts` 声明，用临时 tsc strict 校验。
 - **v0.117**：主 embed SDK 声明改名为 `agentx-embed.d.mts`，修复 NodeNext 下 `TS7016` 声明解析。
+- **v0.118**：新增 `agentx-chat.d.mts`，为 `<agentx-chat>` 元素/注册函数和全局标签映射提供 TypeScript 类型。
