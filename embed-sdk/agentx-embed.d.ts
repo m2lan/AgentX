@@ -47,6 +47,32 @@ export interface PendingApprovalPage {
   nextCursor: string | null;
 }
 
+export interface ToolCallAuditView {
+  runId: string;
+  externalUserId: string;
+  toolCallId: string;
+  toolName: string;
+  eventType: string;
+  sequence: number;
+  occurredAt: string;
+}
+
+export interface ToolCallAuditToolSummaryView {
+  toolName: string;
+  totalEvents: number;
+  startedEvents: number;
+  completedEvents: number;
+  failedEvents: number;
+}
+
+export interface ToolCallAuditSummaryView {
+  totalEvents: number;
+  startedEvents: number;
+  completedEvents: number;
+  failedEvents: number;
+  tools: ToolCallAuditToolSummaryView[];
+}
+
 export type ApprovalDecisionInput = {
   runId: string;
   approvalId: string;
@@ -130,6 +156,24 @@ export class AgentXEmbedClient {
     input: { state: string; code: string }
   ): Promise<OAuthUserConnectionView>;
   revokeUserConnection(provider: string): Promise<OAuthUserConnectionView>;
+  listAuditToolCalls(options?: {
+    limit?: number;
+    runId?: string;
+    externalUserId?: string;
+    toolName?: string;
+    eventType?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+  }): Promise<{ items: ToolCallAuditView[]; nextCursor: string | null }>;
+  summarizeAuditToolCalls(options?: {
+    runId?: string;
+    externalUserId?: string;
+    toolName?: string;
+    eventType?: string;
+    from?: string;
+    to?: string;
+  }): Promise<ToolCallAuditSummaryView>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;

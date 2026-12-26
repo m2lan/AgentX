@@ -120,6 +120,8 @@
 
 - 嵌入 SDK 用户 OAuth 连接辅助（v0.85）：新增 `listUserConnections()` (GET `/v1/oauth/user-connections`)、`startUserAuthorization(provider)` (POST `.../{provider}/authorize`)、`completeUserAuthorization(provider,{state,code})` (POST `.../complete`，原样 JSON body)、`revokeUserConnection(provider)` (POST `.../revoke`)；provider 必须 encodeURIComponent，仅 caller embed token，返回服务端连接/授权 View，不返回 token。server 的 host-mediated PKCE/state 消费/主体/scope 校验不得改变；不得自动完成授权/重试或新增服务端路由/表/迁移/事件。`.d.ts` 同步 OAuthUserConnectionView/OAuthAuthorizationStartView；Node 16（SDK9/chat5/iframe2），Maven/PG 306 不变。
 
+- 嵌入 SDK 审计查询辅助（v0.86）：`listAuditToolCalls(options)` 只调公开 `GET /v1/audit/tool-calls`，按非 undefined/null 参数追加 limit/runId/externalUserId/toolName/eventType/from/to/cursor query，返回 `{items,nextCursor}` 且 nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`；`summarizeAuditToolCalls(options)` 只调 `/v1/audit/tool-calls/summary`，返回既有聚合 view；`.d.ts` 导出 ToolCallAuditView/ToolCallAuditToolSummaryView/ToolCallAuditSummaryView。服务端仍要求 auditor 角色与 scope，只返回 7 元数据/计数，不返回参数/结果/模型文本；不客户端截断/放大窗口，不新增服务端/表/迁移/事件。Node 17（SDK10/chat5/iframe2），Maven/PG 306 不变。
+
 ## 验证
 
 ```powershell

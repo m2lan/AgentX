@@ -292,6 +292,80 @@ test('user OAuth connection helpers use public embed endpoints', async () => {
   });
 });
 
+test('audit helpers forward filters and unwrap the audit cursor header', async () => {
+  const seen = [];
+  await withServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    seen.push({
+      path: url.pathname,
+      search: url.search,
+      authorization: request.headers.authorization,
+    });
+    if (url.pathname === '/v1/audit/tool-calls') {
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-AgentX-Audit-Next-Cursor': 'audit-next',
+      });
+      response.end(JSON.stringify([{
+        runId: 'run_1', externalUserId: 'alice', toolCallId: 'call_1',
+        toolName: 'lookup_customer', eventType: 'tool.call.started',
+        sequence: 3, occurredAt: '2026-12-26T00:00:00Z',
+      }]));
+    } else if (url.pathname === '/v1/audit/tool-calls/summary') {
+      json(response, 200, {
+        totalEvents: 3, startedEvents: 1, completedEvents: 1, failedEvents: 1,
+        tools: [{
+          toolName: 'lookup_customer', totalEvents: 3,
+          startedEvents: 1, completedEvents: 1, failedEvents: 1,
+        }],
+      });
+    } else {
+      json(response, 404, { code: 'not_found', message: 'not found' });
+    }
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const filters = {
+      limit: 10,
+      runId: 'run_1',
+      externalUserId: 'alice',
+      toolName: 'lookup_customer',
+      eventType: 'tool.call.started',
+      from: '2026-12-26T00:00:00Z',
+      to: '2026-12-27T00:00:00Z',
+      cursor: 'audit cursor/1',
+    };
+    const page = await client.listAuditToolCalls(filters);
+    assert.equal(page.items[0].toolCallId, 'call_1');
+    assert.equal(page.nextCursor, 'audit-next');
+    const expectedQuery = new URLSearchParams({
+      limit: '10',
+      runId: 'run_1',
+      externalUserId: 'alice',
+      toolName: 'lookup_customer',
+      eventType: 'tool.call.started',
+      from: '2026-12-26T00:00:00Z',
+      to: '2026-12-27T00:00:00Z',
+      cursor: 'audit cursor/1',
+    });
+    assert.equal(seen[0].path, '/v1/audit/tool-calls');
+    assert.equal(seen[0].search, `?${expectedQuery}`);
+    assert.equal(seen[0].authorization, 'Bearer embed-token');
+
+    const summary = await client.summarizeAuditToolCalls({
+      runId: 'run_1',
+      from: '2026-12-26T00:00:00Z',
+      to: '2026-12-27T00:00:00Z',
+    });
+    assert.equal(summary.totalEvents, 3);
+    assert.equal(summary.tools[0].toolName, 'lookup_customer');
+    assert.equal(seen[1].path, '/v1/audit/tool-calls/summary');
+    const summaryQuery = new URLSearchParams(seen[1].search);
+    assert.equal(summaryQuery.get('runId'), 'run_1');
+    assert.equal(summaryQuery.get('from'), '2026-12-26T00:00:00Z');
+    assert.equal(summaryQuery.get('to'), '2026-12-27T00:00:00Z');
+  });
+});
+
 test('streamRun parses chunk-split SSE data and resumes with after', async () => {
   let seenPath = '';
   let seenAuth = '';
