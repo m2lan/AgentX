@@ -295,6 +295,7 @@ export class AgentXChatElement extends BaseElement {
         this._dispatch('agentx-event', event);
         if (event.type === 'message.delta' && typeof event.text === 'string') {
           assistant.textContent += event.text;
+          this._messages.scrollTop = this._messages.scrollHeight;
         } else if (event.type === 'approval.requested') {
           this._statusText('Approval required');
           this._dispatch('agentx-approval-requested', event.data ?? {});
@@ -312,6 +313,7 @@ export class AgentXChatElement extends BaseElement {
           signal: controller.signal,
         });
         if (typeof finalRun.reply === 'string') assistant.textContent = finalRun.reply;
+        this._messages.scrollTop = this._messages.scrollHeight;
         this._statusText('Done');
         this._dispatch('agentx-run-complete', finalRun);
       } else if (terminal) {

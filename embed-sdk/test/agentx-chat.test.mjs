@@ -104,7 +104,18 @@ test('Web Component creates a session, streams text into a bubble and emits even
     });
   });
   const seenEvents = [];
-  element.addEventListener('agentx-event', (event) => seenEvents.push(event.detail.type));
+  const messages = element.shadowRoot.querySelector('.messages');
+  let scrollTop = 0;
+  Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => 500 });
+  Object.defineProperty(messages, 'scrollTop', {
+    configurable: true,
+    get: () => scrollTop,
+    set: (value) => { scrollTop = value; },
+  });
+  element.addEventListener('agentx-event', (event) => {
+    seenEvents.push(event.detail.type);
+    messages.scrollTop = 0;
+  });
 
   submit(element, 'hello');
   const run = await completed;
@@ -116,6 +127,7 @@ test('Web Component creates a session, streams text into a bubble and emits even
     'AgentX echo: hello',
   );
   assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Done');
+  assert.equal(messages.scrollTop, 500);
   assert.deepEqual(seenEvents, ['run.started', 'message.delta', 'message.delta', 'run.completed']);
   assert.equal(requests[0].authorization, 'Bearer embed-token');
   assert.equal(requests[0].method, 'POST');

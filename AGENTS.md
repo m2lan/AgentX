@@ -210,6 +210,8 @@
 
 - iframe host helper 高度上限（v0.130）：attachAgentXFrame 新增 maxHeight?: number（正整数，默认 100000；非法抛 AgentXFrameConfigError 且不设 src），resize height 应用 Math.min(height,maxHeight)；类型声明同步；jsdom iframe-host 2 测试覆盖 999→400 与 maxHeight=0 拒绝；Node 仍 23；无服务端/API/DB 改动，Maven 326/322/4 skipped、PG 326/326 不变。
 
+- `<agentx-chat>` 流式自动滚动（v0.131）：message.delta 追加 textContent 后与 run.completed 最终回复替换后均设 `this._messages.scrollTop = this._messages.scrollHeight`；不改事件/安全渲染/状态/接口。agentx-chat.test.mjs 首个测试用可定义 scrollHeight/scrollTop 并在每个 agentx-event 重置 scrollTop=0，最终断言 500；Node 仍 23、Maven 326/322/4 skipped、PG 326/326 不变。
+
 ## 验证
 
 ```powershell
