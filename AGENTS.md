@@ -198,6 +198,8 @@
 
 - admin 聚合健康（v0.124）：admin-key-only `GET /v1/admin/health`（无 CORS/401）返回 AdminHealthView{databaseReachable,version,checkedAt}；可达 200/不可达 503，失败不返回驱动/异常/连接串/凭据；version 复用 ApplicationBuildInfo，checkedAt 为 Clock。AdminDatabaseHealthController.probe(DataSource) 提为包内静态供原 /health/database 与新端点共用；无写库/表/迁移/事件；不替代进程存活或 SLA。AdminHealthControllerTest 1 个；Maven 326 run/322 pass/4 skipped，PG 326/326（55486），Node 23。
 
+- Prometheus 版本指标接线测试（v0.125）：AdminMetricsControllerTest 增加断言 `agentx_app_info{version="<ApplicationBuildInfo.version()>"} 1\n` 出现在 scrape 响应；仅测试/文档，无生产代码/API/DB 变化；Maven 326 run/322 pass/4 skipped（日志 maven-test-v0125.log），PG 326/326 沿用 v0.124 生产代码，Node 23。
+
 ## 验证
 
 ```powershell

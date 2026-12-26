@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.124（admin 聚合健康端点）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.125（Prometheus 版本指标接线测试）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -136,6 +136,7 @@
 - admin 全局工具调用审计聚合（v0.122）：admin-key-only `GET /v1/admin/audit/tool-calls/summary` 跨全部 tenant/workspace/agent 聚合同时间段内的工具生命周期事件；`from`/`to` 必填、`[from,to)` 最长 31 天；可再用 `runId`/`externalUserId`/`toolName`/`eventType` 收窄；只返回事件总数/分类型数与按 `(totalEvents DESC, toolName ASC)` 的 `tools[]` 计数，不返回事件行/用户标识/参数/结果/错误/模型文本，无新表/迁移/事件。
 - Prometheus 应用版本信息（v0.123）：`GET /v1/admin/metrics/prometheus` 新增 `agentx_app_info{version="..."} 1`，version 复用 `ApplicationBuildInfo.version()`（JAR manifest Implementation-Version，缺失 `unknown`）；沿用 admin key、无 CORS、`Cache-Control: no-store`，不新增数据库查询/表/迁移/事件。
 - admin 聚合健康（v0.124）：admin-key-only `GET /v1/admin/health` 复用数据库 `SELECT 1` 探测并返回 `{databaseReachable,version,checkedAt}`；可达 200、不可达 503（不返回驱动/异常/连接串/凭据），无/错 key 401、不开放 CORS；无写入/表/迁移/事件，不替代 `/v1/admin/health/database` 的数据库专用探针或外部 SLA。
+- Prometheus 版本指标接线测试（v0.125）：`AdminMetricsControllerTest` 断言 scrape 响应包含 `agentx_app_info{version=<ApplicationBuildInfo.version()>} 1`，确认控制器与 manifest 版本接线；仅测试与文档，不改运行时/实例行为、表或迁移。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -213,7 +214,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.124.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.125.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

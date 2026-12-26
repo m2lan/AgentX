@@ -84,6 +84,8 @@ class AdminMetricsControllerTest {
         assertTrue(response.getBody().contains("agentx_runs{status=\"succeeded\"} 2\n"));
         assertTrue(response.getBody().contains(
             "agentx_cost_used_total{currency=\"USD\"} 1.250000000000\n"));
+        assertTrue(response.getBody().contains(
+            "agentx_app_info{version=\"" + ApplicationBuildInfo.version() + "\"} 1\n"));
         assertTrue(response.getBody().contains("agentx_metrics_generated_timestamp_seconds "));
     }
 }
