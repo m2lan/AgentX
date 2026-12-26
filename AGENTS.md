@@ -190,6 +190,8 @@
 
 - README 当前边界同步（v0.120）：仅刷新 README 当前边界过时陈述（真实模型已在线验收/成本告警/审批理由与票数门槛/SIEM 重放/MCP 刷新/嵌入SDK与类型声明/配额限流），保留真实未完成边界；无代码/测试/API/DB 改动；Node 23/Maven 323 不变。
 
+- 管理员应用信息（v0.121）：admin-key-only `GET /v1/admin/info`（无 CORS、401）返回 ApplicationInfoView{version,javaVersion,startedAt,uptimeSeconds,checkedAt}。version 取 class Package Implementation-Version（空白→unknown），javaVersion 取 java.version（缺省 unknown），startedAt 为控制器构造时 Clock，uptime=max(0, checkedAt-startedAt 秒)，checkedAt=当前 Clock；不返回 key/token/env/path/host/db/connector 配置，无写库/表/迁移/事件。公共构造器加 @Autowired，包内构造器供测试；AdminApplicationInfoControllerTest 1 个。默认 Maven 324 run/320 pass/4 skipped；PG 324/324（端口 55483）；Node 23。
+
 ## 验证
 
 ```powershell

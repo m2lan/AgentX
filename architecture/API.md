@@ -456,6 +456,22 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。执行只读 `SELECT 1` 数据库连接探测，返回 `{reachable,checkedAt}`；可达 200，不可达 503（失败只返回 `reachable=false`，不暴露驱动/异常/数据库凭据），无/错 admin key 401。无写操作、新表、迁移或事件；不替代进程/服务健康检查、Prometheus 指标或 SLA 监控。
 
+### GET /v1/admin/info（v0.121）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS），无/错 key 401。返回构建与进程只读信息：
+
+```json
+{
+  "version": "0.121.0-SNAPSHOT",
+  "javaVersion": "17.0.12",
+  "startedAt": "2026-12-26T10:00:00Z",
+  "uptimeSeconds": 125,
+  "checkedAt": "2026-12-26T10:02:05Z"
+}
+```
+
+`version` 取类所在包/JAR manifest 的 `Implementation-Version`，缺失时为 `unknown`；`startedAt` 为控制器实例创建时点，`uptimeSeconds = max(0, checkedAt-startedAt 的秒数)`，`checkedAt` 为当前 `Clock` 时刻。不返回 admin key、token、环境变量、文件路径、主机名或数据库/连接器配置；不写库、不新增表/迁移/事件，也不替代 `/v1/admin/health/database` 或外部 SLA 监控。
+
 ### GET /v1/admin/metrics（v0.51）
 
 必须带 `X-AgentX-Admin-Key`（不是 embed token，CORS 不开放）。返回全库只读聚合快照：
