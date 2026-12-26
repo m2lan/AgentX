@@ -158,6 +158,8 @@
 
 - iframe fragment theme（v0.104）：`parseFrameConfig` 读取可选 theme，只允许 light/dark/auto（其他非空值安全 AgentXFrameConfigError，不回显 token；缺省不返回字段）；`agentx-frame.html` 清 fragment 后设到 `<agentx-chat>` 同名属性，组件既有 CSS 变量/prefers-color-scheme 语义不变；`browser-host.html` iframe fragment 加 theme=dark，断言组件 theme 属性与 computed `--agentx-chat-bg=#111827`。Node 21（SDK11/chat6/iframe4），Maven/PG 316 不变；不得新增服务端/表/迁移。
 
+- OAuth 配置只读目录（v0.105）：admin-only `GET /v1/admin/oauth/configuration`（不开放 CORS）读取 enabled 配置与可选 OAuthClientsProperties/OAuthAuthorizationCodeProperties，返回 `OAuthConfigurationView{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序；共享 client 仅 name/allowedTools/scopes/tokenUriConfigured/revocationUriConfigured/expirySkewSeconds/requestTimeoutMs，用户 provider 另 authorization/redirect URI 配置布尔；绝不返回 clientId/clientSecret/URI 原文/token，不触发 OAuth、不调用 toClients/toProviders、不改配置/缓存；无表/迁移/事件，无/错 key 401。测试覆盖安全字段/关闭/401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell

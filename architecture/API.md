@@ -383,6 +383,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 `from`/`to` 缺失、超出 31 天窗口、非法时间、非法 `eventType`、空或超长过滤值均返回 `400 invalid_request`；非 `auditor` 返回 `403 forbidden`。见 [ADR 0030](0030-tool-call-audit-summary.md)。
 
+### GET /v1/admin/oauth/configuration（v0.105）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序。`sharedClients[]` 仅含 `{name,allowedTools,scopes,tokenUriConfigured,revocationUriConfigured,expirySkewSeconds,requestTimeoutMs}`；`userProviders[]` 仅含 `{name,allowedTools,scopes,authorizationUriConfigured,tokenUriConfigured,revocationUriConfigured,redirectUriConfigured,expirySkewSeconds,requestTimeoutMs}`。只读配置目录，不返回 clientId/clientSecret/token/URI 原文；不触发 OAuth 请求、不修改 client/provider，不返回密钥。无/错 admin key 401；无新表/迁移/事件。
+
 ### POST /v1/oauth/clients/{clientName}/revoke（v0.32）
 
 宿主后端撤销一个已配置 OAuth client 当前缓存的 client-credentials access token。必须带 `X-AgentX-Admin-Key`（不是 embed bearer token；浏览器 CORS 不开放该请求头）。无请求体。平台会向该 client 配置的 `revocation-uri` 发送 `token`（form 编码）与 `token_type_hint=access_token`，并用该 client 的 Basic client auth；不跟随重定向，受 `request-timeout-ms` 约束。
