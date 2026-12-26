@@ -463,6 +463,26 @@ label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。�
 
 **可选定时调度（v0.69）**：同一 `AlertWebhookDeliveryService` 可设 `agentx.alerts.webhook.schedule.enabled=true` 与 `schedule.interval-ms`（1000..86400000，默认 60000）；需 webhook enabled。单线程 daemon 以固定延迟每 tick 重新 evaluate；空 alerts 不 POST；有 alerts 时同步 POST 并按同样 2xx 语义，失败只记录安全摘要、下一 tick 重试。无去重/持久队列/历史，持续告警每 tick 可能重复，进程重启后可能再发；stop/close 取消调度。没有 `schedule.enabled` 时只支持上面的手动调用。
 
+### GET /v1/admin/costs/summary（v0.70）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）；必填 `from`、`to` 为 UTC ISO-8601 instant（如 `2026-12-26T00:00:00Z`），窗口 `[from,to)` 最长 31 天，反向/超窗/非法/缺失返回 `400 invalid_request`。对该窗口内已记录的 `model.cost` 事件按 `(modelName,currency)` 汇总：
+
+```json
+{
+  "from": "2026-12-26T00:00:00Z",
+  "to": "2026-12-27T00:00:00Z",
+  "events": 3,
+  "models": [
+    {"modelName": "m1", "currency": "USD", "events": 3,
+     "inputTokens": 300, "outputTokens": 150,
+     "inputCost": 0.03, "outputCost": 0.06, "totalCost": 0.09}
+  ],
+  "totalByCurrency": {"USD": 0.09}
+}
+```
+
+只读平台已记录的估算成本事件；不返回用户身份、run、prompt、结果、参数或事件原文，不提供供应商账单导入、发票核对、汇率换算、用户级归因或历史存储；窗口超过 100000 条 `model.cost` 事件时返回 `400 invalid_request` 要求收窄，不会返回截断数据。`from` 含、`to` 不含。
+
 ### GET /v1/admin/audit/siem（v0.65）
 
 仅 `X-AgentX-Admin-Key` 可读（不开 CORS），返回 V9 调度游标的运行状态，不返回 webhook URL、bearer token、游标原文、审计行或用户身份：
