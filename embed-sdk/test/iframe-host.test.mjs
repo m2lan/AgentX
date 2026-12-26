@@ -20,6 +20,7 @@ test('attachAgentXFrame sets a validated fragment and applies resize messages', 
     sessionId: 'sess_one',
     theme: 'dark',
     frameUrl: '/embed/agentx-frame.html',
+    frameOrigin: 'https://frame.example',
   });
 
   const src = iframe.getAttribute('src');
@@ -33,19 +34,19 @@ test('attachAgentXFrame sets a validated fragment and applies resize messages', 
 
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
     source: iframe.contentWindow,
-    origin: dom.window.location.origin,
+    origin: 'https://frame.example',
     data: { type: 'agentx-frame:resize', height: 321 },
   }));
   assert.equal(iframe.style.height, '321px');
 
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
     source: iframe.contentWindow,
-    origin: dom.window.location.origin,
+    origin: 'https://frame.example',
     data: { type: 'agentx-frame:resize', height: -1 },
   }));
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
     source: dom.window,
-    origin: dom.window.location.origin,
+    origin: 'https://frame.example',
     data: { type: 'agentx-frame:resize', height: 444 },
   }));
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
@@ -58,7 +59,7 @@ test('attachAgentXFrame sets a validated fragment and applies resize messages', 
   cleanup();
   dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
     source: iframe.contentWindow,
-    origin: dom.window.location.origin,
+    origin: 'https://frame.example',
     data: { type: 'agentx-frame:resize', height: 500 },
   }));
   assert.equal(iframe.style.height, '321px');

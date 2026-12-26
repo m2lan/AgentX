@@ -92,6 +92,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.112：iframe 内 `agentx-frame.html` 用 `ResizeObserver` 监听内容高度，变化时向父页面 `postMessage({type: 'agentx-frame:resize', height}, '*')`；消息只含正整数高度，不含 token/内容。父页面应校验 `event.source`/`event.origin` 并自行设置 iframe 高度，组件不会自动调整父页面。
 - v0.113：宿主可用 `agentx-frame-host.mjs` 的 `attachAgentXFrame(iframe, {baseUrl, token, title?, sessionId?, theme?, frameUrl?})` 设置经过 `parseFrameConfig` 校验的 iframe fragment，并自动应用通过 source/origin/type/正整数高度校验的 resize 消息到 `iframe.style.height`；返回 cleanup 函数。该模块不自动重试/改变 token 或隐藏错误。
 - v0.114：真实 Edge/Chrome 浏览器验收通过 `attachAgentXFrame` 配置 iframe 并验证 resize 高度应用（含 foreign-origin 消息忽略），结果包含 `hostHelperResize=true`。
+- v0.115：`attachAgentXFrame` 新增可选 `frameOrigin`（精确 http(s) origin，缺省为宿主当前 origin），仅接受该 origin 的 resize 消息，支持跨源静态托管 iframe；非法 frameOrigin 在设置 src 前抛安全配置错误。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -113,7 +114,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.114.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.115.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

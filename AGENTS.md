@@ -178,6 +178,8 @@
 
 - iframe host helper 浏览器验收（v0.114）：`browser-host.mjs` 静态资产加 `/agentx-frame-host.mjs`；`browser-host.html` 用 `attachAgentXFrame` 设置 iframe，断言 src pathname 与 title/session-id/theme 参数，等待 iframe.style.height 正整数，foreign-origin 的 resize 不改变高度，完成后 cleanup+remove，结果追加 `hostHelperResize=true`。不改产品/服务端/API/DB；仍仅 Edge/Chrome smoke，Maven 323/Node 23 不变。
 
+- iframe host helper frameOrigin（v0.115）：`attachAgentXFrame` 新增可选 frameOrigin（必须 http(s) 且精确等于 URL.origin，不允许 path/query/trailing slash，非法抛 AgentXFrameConfigError 前不设 src；缺省 ownerDocument.defaultView.location.origin），仅接受该 origin+同 contentWindow source 的 `agentx-frame:resize` 正整数 height 并设 iframe.style.height；支持跨 origin 静态托管 iframe 的 resize 通知；无自动重试/服务端/API/DB 改动。jsdom test 仍 2、Node 23、Maven 323。
+
 ## 验证
 
 ```powershell

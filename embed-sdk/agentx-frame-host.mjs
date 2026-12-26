@@ -15,7 +15,8 @@ import {
  *   title?: string,
  *   sessionId?: string,
  *   theme?: 'light'|'dark'|'auto',
- *   frameUrl?: string
+ *   frameUrl?: string,
+ *   frameOrigin?: string
  * }} options
  * @returns {() => void}
  */
@@ -31,6 +32,7 @@ export function attachAgentXFrame(iframe, options = {}) {
   const {
     baseUrl, token, title, sessionId, theme,
     frameUrl = 'agentx-frame.html',
+    frameOrigin,
   } = options;
   const params = new URLSearchParams({ 'base-url': baseUrl ?? '', token: token ?? '' });
   if (title) params.set('title', title);
@@ -44,10 +46,23 @@ export function attachAgentXFrame(iframe, options = {}) {
   if (title) validated.set('title', title);
   if (config.sessionId) validated.set('session-id', config.sessionId);
   if (config.theme) validated.set('theme', config.theme);
+  const expectedOrigin = frameOrigin ?? view.location.origin;
+  if (frameOrigin) {
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(frameOrigin);
+    } catch {
+      throw new AgentXFrameConfigError('frameOrigin must be an http(s) origin');
+    }
+    if ((parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:')
+        || parsedOrigin.origin !== frameOrigin) {
+      throw new AgentXFrameConfigError('frameOrigin must be an http(s) origin');
+    }
+  }
 
   const onMessage = (event) => {
     if (event.source !== iframe.contentWindow) return;
-    if (event.origin !== view.location.origin) return;
+    if (event.origin !== expectedOrigin) return;
     if (event.data?.type !== 'agentx-frame:resize') return;
     if (!Number.isInteger(event.data.height) || event.data.height <= 0) return;
     iframe.style.height = `${event.data.height}px`;
