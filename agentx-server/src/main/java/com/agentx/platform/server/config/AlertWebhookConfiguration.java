@@ -1,6 +1,7 @@
 package com.agentx.platform.server.config;
 
 import com.agentx.platform.server.observability.AlertWebhookDeliveryService;
+import com.agentx.platform.server.observability.AlertWebhookScheduler;
 import com.agentx.platform.server.observability.RuntimeAlertEvaluator;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,5 +26,15 @@ public class AlertWebhookConfiguration {
     ) {
         return new AlertWebhookDeliveryService(
             evaluator, properties.toSettings(), json, clock);
+    }
+
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnProperty(
+        prefix = "agentx.alerts.webhook.schedule", name = "enabled", havingValue = "true")
+    AlertWebhookScheduler alertWebhookScheduler(
+        AlertWebhookDeliveryService delivery,
+        AlertWebhookProperties properties
+    ) {
+        return new AlertWebhookScheduler(delivery, properties.scheduleInterval());
     }
 }

@@ -17,6 +17,7 @@ public class AlertWebhookProperties {
     private String url;
     private String bearerToken;
     private long requestTimeoutMs = 5_000;
+    private Schedule schedule = new Schedule();
 
     public boolean isEnabled() {
         return enabled;
@@ -50,6 +51,14 @@ public class AlertWebhookProperties {
         this.requestTimeoutMs = requestTimeoutMs;
     }
 
+    public Schedule getSchedule() {
+        return schedule;
+    }
+
+    public void setSchedule(Schedule schedule) {
+        this.schedule = schedule == null ? new Schedule() : schedule;
+    }
+
     public AlertWebhookSettings toSettings() {
         if (url == null || url.isBlank()) {
             throw new IllegalArgumentException(
@@ -67,5 +76,43 @@ public class AlertWebhookProperties {
             bearerToken == null || bearerToken.isBlank() ? null : bearerToken,
             Duration.ofMillis(requestTimeoutMs)
         );
+    }
+
+    /**
+     * Optional background delivery interval. The webhook must also be enabled
+     * (validated by the scheduler bean's dependency).
+     */
+    public Duration scheduleInterval() {
+        if (!schedule.isEnabled()) {
+            return null;
+        }
+        long interval = schedule.getIntervalMs();
+        if (interval < 1000 || interval > 86_400_000) {
+            throw new IllegalArgumentException(
+                "agentx.alerts.webhook.schedule.interval-ms must be between 1000 and 86400000");
+        }
+        return Duration.ofMillis(interval);
+    }
+
+    public static class Schedule {
+
+        private boolean enabled;
+        private long intervalMs = 60_000;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public long getIntervalMs() {
+            return intervalMs;
+        }
+
+        public void setIntervalMs(long intervalMs) {
+            this.intervalMs = intervalMs;
+        }
     }
 }

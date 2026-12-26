@@ -459,7 +459,9 @@ label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。�
 
 ### POST /v1/admin/metrics/alerts/deliver（v0.67）
 
-仅当 `agentx.alerts.webhook.enabled=true` 且路由已注册时可用；仅 `X-AgentX-Admin-Key`。配置 `agentx.alerts.webhook.url` 必须为无 userinfo/query/fragment 的绝对 http(s) URI；可选 `bearer-token`（≤4096 非空白）和 `request-timeout-ms`（100..60000，默认 5000）。每次重新评估当前 `RuntimeAlertView`：无触发规则时返回 `200 {"delivered":false,"alerts":0}` 且不联系 webhook；有告警时以 `Content-Type: application/json` 同步 POST 同一 `RuntimeAlertView`，2xx 返回 `200 {"delivered":true,"alerts":N}`。非 2xx/IO/超时/中断返回固定 `500 Alert webhook delivery failed`，不回显上游响应且不跟随重定向。该请求线程投递无调度、无重试、无持久化、无去重/告警历史，调用方重试可能重复；未启用时路由不存在。
+仅当 `agentx.alerts.webhook.enabled=true` 且路由已注册时可用；仅 `X-AgentX-Admin-Key`。配置 `agentx.alerts.webhook.url` 必须为无 userinfo/query/fragment 的绝对 http(s) URI；可选 `bearer-token`（≤4096 非空白）和 `request-timeout-ms`（100..60000，默认 5000）。每次重新评估当前 `RuntimeAlertView`：无触发规则时返回 `200 {"delivered":false,"alerts":0}` 且不联系 webhook；有告警时以 `Content-Type: application/json` 同步 POST 同一 `RuntimeAlertView`，2xx 返回 `200 {"delivered":true,"alerts":N}`。非 2xx/IO/超时/中断返回固定 `500 Alert webhook delivery failed`，不回显上游响应且不跟随重定向。该请求线程投递无重试、无持久化、无去重/告警历史，调用方重试可能重复；未启用时路由不存在。
+
+**可选定时调度（v0.69）**：同一 `AlertWebhookDeliveryService` 可设 `agentx.alerts.webhook.schedule.enabled=true` 与 `schedule.interval-ms`（1000..86400000，默认 60000）；需 webhook enabled。单线程 daemon 以固定延迟每 tick 重新 evaluate；空 alerts 不 POST；有 alerts 时同步 POST 并按同样 2xx 语义，失败只记录安全摘要、下一 tick 重试。无去重/持久队列/历史，持续告警每 tick 可能重复，进程重启后可能再发；stop/close 取消调度。没有 `schedule.enabled` 时只支持上面的手动调用。
 
 ### GET /v1/admin/audit/siem（v0.65）
 

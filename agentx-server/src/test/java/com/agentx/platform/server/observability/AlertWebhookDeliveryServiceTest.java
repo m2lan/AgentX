@@ -93,6 +93,45 @@ class AlertWebhookDeliveryServiceTest {
         assertThrows(IllegalArgumentException.class, missingUrl::toSettings);
     }
 
+    @Test
+    void schedulerTickSwallowsDeliveryFailureAndCanRetryOnTheNextTick() throws Exception {
+        AtomicInteger status = new AtomicInteger(503);
+        List<Captured> requests = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/alerts", exchange -> handle(exchange, requests, status));
+        server.start();
+        try {
+            AlertThresholdsProperties thresholds = new AlertThresholdsProperties();
+            thresholds.setFailedRunsThreshold(1L);
+            RuntimeAlertEvaluator evaluator = new RuntimeAlertEvaluator(
+                () -> snapshot(2L), thresholds);
+            AlertWebhookSettings settings = new AlertWebhookSettings(
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/alerts"),
+                null, Duration.ofSeconds(2));
+            AlertWebhookDeliveryService delivery = new AlertWebhookDeliveryService(
+                evaluator, settings, JSON, Clock.fixed(NOW, ZoneOffset.UTC));
+            AlertWebhookScheduler scheduler =
+                new AlertWebhookScheduler(delivery, Duration.ofSeconds(1));
+
+            scheduler.tick();
+            assertEquals(1, requests.size());
+            status.set(204);
+            scheduler.tick();
+            assertEquals(2, requests.size());
+            scheduler.close();
+        } finally {
+            server.stop(0);
+        }
+
+        assertThrows(NullPointerException.class,
+            () -> new AlertWebhookScheduler(null, Duration.ofSeconds(1)));
+        AlertWebhookProperties properties = new AlertWebhookProperties();
+        properties.getSchedule().setEnabled(true);
+        properties.getSchedule().setIntervalMs(999);
+        assertThrows(IllegalArgumentException.class, properties::scheduleInterval);
+    }
+
     private static RuntimeMetricsSnapshot snapshot(long failedRuns) {
         return new RuntimeMetricsSnapshot(
             Map.of("failed", failedRuns), Map.of(), Map.of(),
