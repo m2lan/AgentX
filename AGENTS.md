@@ -152,6 +152,8 @@
 
 - 告警配置只读查询（v0.101）：admin-only `GET /v1/admin/metrics/alerts/config`（不开放 CORS）读取 AlertThresholdsProperties 与 AlertWebhookProperties，返回 `AlertConfigurationView{failedRunsThreshold,failedToolEventsThreshold,pendingApprovalsThreshold,webhookEnabled,webhookUrlConfigured,webhookRequestTimeoutMs,webhookScheduleEnabled,webhookScheduleIntervalMs}`；阈值 null 关闭；仅 webhookUrlConfigured 布尔，绝不返回 URL/bearer token/告警 payload；不调用 toSettings/scheduleInterval、不评估/投递、不改阈值/配置；无表/迁移/事件。测试覆盖字段、未启用 false、401；文档/计数/PG 同步。
 
+- MCP 刷新调度配置只读查询（v0.102）：admin-only `GET /v1/admin/connectors/mcp/schedule`（不开放 CORS）从 Environment 读 mcp.enabled/refresh.enabled/refresh.interval-ms（缺省 60000），经 ObjectProvider<McpRefreshScheduler> 返回 schedulerPresent，形成 `McpScheduleView{mcpEnabled,refreshEnabled,refreshIntervalMs,schedulerPresent}`；只读，不返回 server/tool/详情、不触发刷新、不新增/修改 scheduler、无表/迁移/事件；无/错 key 401。测试覆盖显式/缺省/401；更新文档/计数/PG。
+
 ## 验证
 
 ```powershell

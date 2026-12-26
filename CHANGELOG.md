@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.101 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.102 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -100,3 +100,4 @@
 - **v0.99**：新增双浏览器验收包装脚本，自动依次跑 Edge/Chrome、分文件记录日志并校验两次通过。
 - **v0.100**：admin-key `GET /v1/admin/metrics/alerts/runtime` 只读查询告警 webhook 调度器最近 tick 的时间/失败类型/投递结果。
 - **v0.101**：admin-key `GET /v1/admin/metrics/alerts/config` 只读查询告警阈值与 webhook 调度配置（不含 URL/token）。
+- **v0.102**：admin-key `GET /v1/admin/connectors/mcp/schedule` 只读查询 MCP 刷新开关/间隔与 scheduler 是否注册。
