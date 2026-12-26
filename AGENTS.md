@@ -150,6 +150,8 @@
 
 - 告警 webhook 调度运行态只读查询（v0.100）：`AlertWebhookScheduler.runtimeStatus()` 返回内存态 `AlertWebhookRuntimeStatus{lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastDelivered,lastAlerts}`；保留 2 参兼容构造器，3 参可注入 Clock；tick 开始记 attempt，`delivery.deliver()` 成功记 success/delivered/alerts 清 lastError，异常记 failure/类名并保留安全日志；成功含无 firing 告警的 `{delivered:false,alerts:0}`。admin-only `GET /v1/admin/metrics/alerts/runtime`（不开放 CORS）返回 `AlertWebhookRuntimeStatusView{webhookEnabled,scheduleEnabled,schedulerPresent,lastAttemptAt,lastSuccessAt,lastFailureAt,lastError,lastDelivered,lastAlerts}`；scheduler 不存在时 present=false/空0。只读，不触发 deliver/webhook、不返回 URL/token/告警 payload，不是持久历史/队列；无表/迁移/事件；不改投递/阈值语义。测试覆盖 runtime 状态与鉴权/无 scheduler，更新文档/计数/PG。
 
+- 告警配置只读查询（v0.101）：admin-only `GET /v1/admin/metrics/alerts/config`（不开放 CORS）读取 AlertThresholdsProperties 与 AlertWebhookProperties，返回 `AlertConfigurationView{failedRunsThreshold,failedToolEventsThreshold,pendingApprovalsThreshold,webhookEnabled,webhookUrlConfigured,webhookRequestTimeoutMs,webhookScheduleEnabled,webhookScheduleIntervalMs}`；阈值 null 关闭；仅 webhookUrlConfigured 布尔，绝不返回 URL/bearer token/告警 payload；不调用 toSettings/scheduleInterval、不评估/投递、不改阈值/配置；无表/迁移/事件。测试覆盖字段、未启用 false、401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell
