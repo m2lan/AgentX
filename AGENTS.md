@@ -186,6 +186,8 @@
 
 - `<agentx-chat>` TypeScript 类型声明（v0.118）：新增 `agentx-chat.d.mts` 声明 `AGENTX_CHAT_TAG:'agentx-chat'`、`AgentXChatElement extends HTMLElement`（observedAttributes/newSession/cancel/sendMessage）、`registerAgentXChat(target?):boolean` 与全局 `HTMLElementTagNameMap['agentx-chat']`；仅类型声明，无运行时/服务端/API/DB 改动；临时 tsc 5.9.3 strict NodeNext check-chat.ts 通过；Node 23/Maven 323 不变。
 
+- `<agentx-chat>` 类型化事件（v0.119）：`agentx-chat.d.mts` 新增 AgentXRunStartedDetail/AgentXChatErrorDetail/AgentXChatEventMap 与 AgentXChatElement 的泛型 add/removeEventListener 重载（保留通用重载），事件 detail 分别为 RunView/RunEvent/Record etc；仅类型声明，运行时/API/DB 不变；临时 tsc strict NodeNext check-chat.ts 覆盖 detail 字段通过；Node 23/Maven 323 不变。
+
 ## 验证
 
 ```powershell
