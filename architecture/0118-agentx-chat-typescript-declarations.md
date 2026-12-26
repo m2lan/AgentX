@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-12-26
-- 前置：[ADR 0050](0050-web-component-theme.md)、[ADR 0075](0075-chat-session-id-resume.md)、[ADR 0117](0117-embed-d-mts-node-next.md)
+- 前置：[ADR 0050](0050-web-component.md)、[ADR 0075](0075-chat-session-id-resume.md)、[ADR 0117](0117-embed-d-mts-node-next.md)
 
 ## 背景
 

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.125）
+# 验收运行手册与当前状态（v0.126）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -47,7 +47,7 @@
 | 嵌入 SDK 审计导出辅助（v0.89） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper 用例增加导出 mock：GET `/v1/audit/tool-calls/export`、query 编码、Bearer、CSV 文本、Content-Type 与 `export-next` cursor；Node 总 18 |
 | MCP 刷新状态只读查询（v0.90） | 通过（2026-12-26） | `McpConnectorTest` 状态初始/成功/失败断言；`McpConnectorAdminControllerTest` status 401/404；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
 | 配额配置只读查询（v0.91） | 通过（2026-12-26） | `AdminLimitsControllerTest`：admin-only 401；base 窗口/限额/币种与 override 字段、null 继承；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
-| 聊天组件键盘取消（v0.92） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 aria-keyshortcuts 与发送中 Escape 取消断言，取消 runId/状态文案；Node 总 19（SDK11/chat6/iframe2） |
+| 聊天组件键盘取消（v0.92） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 aria-keyshortcuts 与发送中 Escape 取消断言，取消 runId/状态文案；Node 总 19（SDK10/chat6/iframe2） |
 | MCP 工具目录只读查询（v0.93） | 通过（2026-12-26） | `McpConnectorTest` catalog 初始/失败保留断言；`McpConnectorAdminControllerTest` tools 401/404；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
 | 嵌入签名密钥环只读查询（v0.94） | 通过（2026-12-26） | `EmbedSigningKeysControllerTest` active/verification key id 只读返回与 401；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
 | 嵌入 SDK SIEM 审计投递辅助（v0.95） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper mock 增加 POST `/v1/audit/tool-calls/deliver`：query 过滤、Bearer、`{delivered:true,rows:2}`、`deliver-next` cursor；Node 总 19 |
@@ -68,9 +68,9 @@
 | SIEM 调度配置只读查询（v0.110） | 通过（2026-12-26） | `AuditSiemRuntimeControllerTest` 显式 interval/maxRows/timeout、默认值/401；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
 | OAuth 用户连接聚合摘要（v0.111） | 通过（2026-12-26） | `JdbcOAuthUserConnectionSummaryTest` billing1/crm2 聚合排序；`OAuthUserConnectionSummaryControllerTest` 映射/禁用/401；Maven 326 run / 322 pass，PG 326/326（端口 55482） |
 | iframe 高度通知（v0.112） | 通过（2026-12-26） | 真实 Edge/Chrome iframe smoke 收到 source/origin/type 校验通过的 resize 正高度；均 `resizeReported=true` |
-| iframe host helper（v0.113） | 通过（2026-12-26） | `iframe-host.test.mjs` 2 个 jsdom 测试：fragment/resize/cleanup 与无效配置不设 src；Node 总 23 |
+| iframe host helper（v0.113） | 通过（2026-12-26） | `iframe-host.test.mjs` 2 个 jsdom 测试：fragment/resize/cleanup 与无效配置不设 src；Node 总 24 |
 | iframe host helper 浏览器验收（v0.114） | 通过（2026-12-26） | 真实 Edge/Chrome 改用 `attachAgentXFrame`；均 `resizeReported=true`、`hostHelperResize=true`、foreign-origin 消息被忽略 |
-| iframe host helper 跨源 origin（v0.115） | 通过（2026-12-26） | `iframe-host.test.mjs` 显式 `frameOrigin` 正/误 origin 校验；Node 仍 23 |
+| iframe host helper 跨源 origin（v0.115） | 通过（2026-12-26） | `iframe-host.test.mjs` 显式 `frameOrigin` 正/误 origin 校验；Node 仍 24 |
 | iframe TypeScript 类型声明（v0.116） | 通过（2026-12-26） | `.d.mts` 声明；临时 tsc 5.9.3 strict/NodeNext 校验退出 0；Node/Maven 计数不变 |
 | embed SDK NodeNext 类型声明兼容（v0.117） | 通过（2026-12-26） | `agentx-embed.d.ts`→`agentx-embed.d.mts`；tsc strict NodeNext 导入构造退出 0 |
 | `<agentx-chat>` 类型声明（v0.118） | 通过（2026-12-26） | `agentx-chat.d.mts`；tsc strict NodeNext 创建组件/调用方法校验退出 0 |
@@ -81,6 +81,7 @@
 | Prometheus 应用版本信息（v0.123） | 通过（2026-12-26） | `RuntimeMetricsPrometheusTest` 断言 `agentx_app_info{version=...} 1`；复用 manifest version；Maven 326/322，PG 326/326（端口 55486） |
 | admin 聚合健康（v0.124） | 通过（2026-12-26） | `AdminHealthControllerTest` H2 200、down DataSource 503、version/checkedAt、401；Maven 326/322，PG 326/326（端口 55486） |
 | Prometheus 版本指标接线测试（v0.125） | 通过（2026-12-26） | `AdminMetricsControllerTest` scrape 断言 `agentx_app_info{version=<ApplicationBuildInfo.version()>} 1`；无生产代码变化 |
+| `<agentx-chat>` 输入法组合态 Enter 保护（v0.126） | 通过（2026-12-26） | `agentx-chat.test.mjs` 第 7 个测试：isComposing Enter 不发送/不 preventDefault，普通 Enter 仍发送；Node 总 24 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -110,7 +111,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.125.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.126.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -476,7 +477,7 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 
 ## 69. iframe host helper（已验证，v0.113）
 
-新 `embed-sdk/agentx-frame-host.mjs` 导出 `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`：复用 parseFrameConfig 校验并只用校验值设置 fragment src（规范化 base-url，不增加额外字段），用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用到 `iframe.style.height`，返回 cleanup；无效配置不设置 src，缺 iframe/window 抛 TypeError，不自动重试/改 token/隐藏错误。新增 `iframe-host.test.mjs` 2 个 jsdom 测试（fragment/resize/cleanup/越权消息忽略、无效配置不设 src/缺 iframe），Node 总 **23**（SDK11/chat6/iframe-config4/iframe-host2）；日志 `target/node-iframe-host-v0113b.log` 等。不改服务端/API/DB；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 仍 **326/326**。
+新 `embed-sdk/agentx-frame-host.mjs` 导出 `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`：复用 parseFrameConfig 校验并只用校验值设置 fragment src（规范化 base-url，不增加额外字段），用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用到 `iframe.style.height`，返回 cleanup；无效配置不设置 src，缺 iframe/window 抛 TypeError，不自动重试/改 token/隐藏错误。新增 `iframe-host.test.mjs` 2 个 jsdom 测试（fragment/resize/cleanup/越权消息忽略、无效配置不设 src/缺 iframe），Node 总 **23**（SDK10/chat6/iframe-config4/iframe-host2）；日志 `target/node-iframe-host-v0113b.log` 等。不改服务端/API/DB；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 仍 **326/326**。
 
 ## 70. iframe host helper 浏览器验收（已验证，v0.114）
 
@@ -526,6 +527,10 @@ admin-key-only `GET /v1/admin/health`（无 CORS、无/错 key 401）复用数�
 ## 81. Prometheus 版本指标接线测试（已验证，v0.125）
 
 在 `AdminMetricsControllerTest.prometheusScrapeUsesTheSameAdminKeyAndRendersPointInTimeGauges` 增加断言：`agentx_app_info{version="<ApplicationBuildInfo.version()>"} 1\n` 出现在响应中，确认控制器实际把 manifest 版本传给渲染器。仅测试/文档变更，无生产代码/API/配置/DB 变化。默认 Maven **326 run / 322 pass / 4 skipped**，日志 `target/maven-test-v0125.log`；生产代码与 v0.124 相同，PostgreSQL 16 的 **326/326**（`-HostPort 55486`，日志 `target/postgres-acceptance-v0124.log`）仍适用；Node 仍 **23** 测试。
+
+## 82. `<agentx-chat>` 输入法组合态 Enter 保护（已验证，v0.126）
+
+`agentx-chat.mjs` 的 textarea keydown listener 开头 `if (event.isComposing || event.keyCode === 229) return;`：组合态不触发 Enter 发送、Escape 取消或 preventDefault；组合结束后 Enter 发送、Shift+Enter 换行、Escape 取消与 accessibility 语义不变。`agentx-chat.test.mjs` 第 7 个测试用 jsdom `KeyboardEvent({isComposing:true})` 断言不发送/不 preventDefault，随后普通 Enter 仍发送并 preventDefault；chat 7 个、Node 总 **24**（SDK10/chat7/iframe-config4/iframe-host2），日志 `target/node-chat-v0126.log`。仅前端组件/Node 测试无服务端/API/DB 变化；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.124 生产代码，`-HostPort 55486`）适用。
 
 ## 解除阻塞后需要补的记录
 

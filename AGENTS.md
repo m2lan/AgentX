@@ -126,19 +126,19 @@
 
 - MCP 工具目录定时刷新（v0.88）：`McpConnectorProperties.refresh` (`enabled=false, intervalMs=60000`) 仅在 MCP enabled 且 refresh.enabled 时注册 `McpRefreshScheduler` Bean（initMethod start/destroyMethod close）；interval 1000..86400000 非法启动失败。单 daemon 固定延迟调用同一 `refreshTools()`；成功只记录计数，失败只记异常类名并下一 tick 重试保留旧快照；close shutdownNow、start 幂等。无持久队列/去重/历史/推送处理，配置修改仍需重启；无新 HTTP 路由/表/迁移/事件；不修改 allowlist/read-only/scope/role/审批、不调用工具。测试应覆盖 tick 刷新与间隔校验，更新文档/计数/PG。
 
-- 嵌入 SDK 审计导出辅助（v0.89）：`exportAuditToolCalls({format?,maxRows?,runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只调 `GET /v1/audit/tool-calls/export`，仅发 caller token/非 undefined-null query；成功必须按文本读取返回 `{text,contentType,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`，不得强制 JSON 解析 CSV/JSONL；非 2xx 的 JSON 安全 code/message 可用于 `AgentXEmbedError`，非 JSON body 不回显。服务端仍要求 auditor/scope 并执行 CSV 公式中和/转义/maxRows/cursor；不新增/修改服务端路由/表/迁移/事件，不自动翻页/缓存 token。`.d.ts` 同步；Node 18（SDK11/chat5/iframe2），Maven/PG 309 不变。
+- 嵌入 SDK 审计导出辅助（v0.89）：`exportAuditToolCalls({format?,maxRows?,runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只调 `GET /v1/audit/tool-calls/export`，仅发 caller token/非 undefined-null query；成功必须按文本读取返回 `{text,contentType,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`，不得强制 JSON 解析 CSV/JSONL；非 2xx 的 JSON 安全 code/message 可用于 `AgentXEmbedError`，非 JSON body 不回显。服务端仍要求 auditor/scope 并执行 CSV 公式中和/转义/maxRows/cursor；不新增/修改服务端路由/表/迁移/事件，不自动翻页/缓存 token。`.d.ts` 同步；Node 18（SDK10/chat5/iframe2），Maven/PG 309 不变。
 
 - MCP 刷新状态只读查询（v0.90）：`McpConnector.refreshStatus()` 返回 volatile McpRefreshStatus（counts=当前 published snapshot，lastAttemptAt/lastSuccessAt/lastFailureAt，lastError=最近失败异常类名）。构造成功发现初始化；refreshTools 成功清空 lastError，失败保旧 counts/lastSuccess、更新 lastFailureAt/类名再重抛。admin-only `GET /v1/admin/connectors/mcp/status`（不开放 CORS）无 key 401、无 connector 404，返回 `McpRefreshStatusView` 仅计数/时间/类名，不返回配置/server/tool 名；只读、不触发 refresh/tool。无表/迁移/事件/持久状态；不得放宽既有 refresh/scope/审批规则。
 
 - 配额配置只读查询（v0.91）：admin-key-only `GET /v1/admin/limits`（不开放 CORS）读取启动绑定的 `RunLimitPolicy`、`QuotaLimitOverridesProperties.toOverrides()` 与 `ModelCostEstimator.currency()`，返回 `AdminLimitsView`：base 的 runStarts{max,windowSeconds}/tokens{max,windowHours}/cost{max,windowHours}、currency、配置顺序 overrides（scope +  nullable maxRunStarts/maxTokens/maxCost）。只读配置，不查询/返回当前用量、身份/token/审计；不修改/重置配额，不新增表/迁移/事件/持久状态；无/错 admin key 401、无 CORS。测试覆盖 401 及视图/空继承字段；更新文档/计数/PG。
 
-- 聊天组件 Escape 键盘取消（v0.92）：`<agentx-chat>` 的 textarea 增加 `aria-keyshortcuts="Escape"`，sending 时 Escape `preventDefault()` 并调用既有 `cancel()`/`cancelRun(runId)`，非 sending 忽略；Enter/Shift+Enter 保持原样。不得绕过后端授权/取消传播/SSE/状态规则；不新服务端路由/字段/表/迁移/事件。Node 19（SDK11/chat6/iframe2），Maven/PG 310 不变，加入 chat 测试覆盖 aria-keyshortcuts 与取消。
+- 聊天组件 Escape 键盘取消（v0.92）：`<agentx-chat>` 的 textarea 增加 `aria-keyshortcuts="Escape"`，sending 时 Escape `preventDefault()` 并调用既有 `cancel()`/`cancelRun(runId)`，非 sending 忽略；Enter/Shift+Enter 保持原样。不得绕过后端授权/取消传播/SSE/状态规则；不新服务端路由/字段/表/迁移/事件。Node 19（SDK10/chat6/iframe2），Maven/PG 310 不变，加入 chat 测试覆盖 aria-keyshortcuts 与取消。
 
 - MCP 工具目录只读查询（v0.93）：`McpConnector.toolCatalog()` 从 volatile servers 快照按序收集 published ReadOnly/Write tools 的 `{serverName,toolName,readOnly}`；admin-only `GET /v1/admin/connectors/mcp/tools`（不开放 CORS）返回 `McpToolView[]`，无/错 key 401、无 connector 404、空 allowlist 可空数组。不得返回 schema/描述/参数/结果/审批/配置，不调用工具/刷新、无表/迁移/事件/持久状态；测试需断言 catalog 与 admin/404，更新文档/计数/PG。
 
 - 嵌入签名密钥环只读查询（v0.94）：`EmbedTokenService.activeKeyId()`/`verificationKeyIds()` 只暴露 public key id（额外验证 keys 配置顺序，不含 active）；admin-only `GET /v1/admin/embed-keys`（不开放 CORS）返回 `EmbedSigningKeysView{activeKeyId,verificationKeyIds}`；无/错 key 401。不得返回 secret/token/admin key，不签发/验证/轮换/重载/撤销、不改 key ring/签名/验证语义；无表/迁移/事件。测试覆盖 active/verification 列表与 401；更新文档/计数/PG。
 
-- 嵌入 SDK SIEM 审计投递辅助（v0.95）：`AgentXEmbedClient.deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只 POST `/v1/audit/tool-calls/deliver`，无 body，仅非 undefined/null query，只发 caller token；`requestWithMeta` 返回 `{delivered,rows,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`（无则 null）。服务端仍要求 auditor/scope、配置 webhook、现有 7 元数据字段并保留可能重复的手动投递语义；不自动翻页/重试，不新增/修改路由/表/迁移/事件。`.d.ts`/README 同步；Node 19（SDK11/chat6/iframe2），Maven/PG 311 不变。
+- 嵌入 SDK SIEM 审计投递辅助（v0.95）：`AgentXEmbedClient.deliverAuditToolCalls({runId?,externalUserId?,toolName?,eventType?,from?,to?,cursor?})` 只 POST `/v1/audit/tool-calls/deliver`，无 body，仅非 undefined/null query，只发 caller token；`requestWithMeta` 返回 `{delivered,rows,nextCursor}`，nextCursor 仅取 `X-AgentX-Audit-Next-Cursor`（无则 null）。服务端仍要求 auditor/scope、配置 webhook、现有 7 元数据字段并保留可能重复的手动投递语义；不自动翻页/重试，不新增/修改路由/表/迁移/事件。`.d.ts`/README 同步；Node 19（SDK10/chat6/iframe2），Maven/PG 311 不变。
 
 - admin key 验证环计数查询（v0.96）：`AdminKeyVerifier.acceptedKeyCount()`（active+旧 key 总数）与 `verificationKeyCount()`（额外旧 key 数）只返回计数；admin-only `GET /v1/admin/admin-keys`（不开放 CORS）返回 `AdminKeyRingView{acceptedKeyCount,verificationKeyCount}`；无/错 key 401。不得返回 key 值/摘要/id/token/验证结果，不新增/轮换/撤销/重载 key，不改常数时间校验/401 文案或旧 key 完整 admin 权限。无表/迁移/事件；测试覆盖 3/2 计数与 401，文档/计数/PG 同步。
 
@@ -154,9 +154,9 @@
 
 - MCP 刷新调度配置只读查询（v0.102）：admin-only `GET /v1/admin/connectors/mcp/schedule`（不开放 CORS）从 Environment 读 mcp.enabled/refresh.enabled/refresh.interval-ms（缺省 60000），经 ObjectProvider<McpRefreshScheduler> 返回 schedulerPresent，形成 `McpScheduleView{mcpEnabled,refreshEnabled,refreshIntervalMs,schedulerPresent}`；只读，不返回 server/tool/详情、不触发刷新、不新增/修改 scheduler、无表/迁移/事件；无/错 key 401。测试覆盖显式/缺省/401；更新文档/计数/PG。
 
-- iframe fragment session-id（v0.103）：`parseFrameConfig` trim 可选 `session-id`，非空≤160（超长安全 AgentXFrameConfigError，不回显 token），缺省不返回 sessionId；`agentx-frame.html` 先清 fragment 后把非空值设到 `<agentx-chat>`，沿用组件既有首条消息直连该 owned session、不 createSession 的规则；空白视为未设置，服务端仍校验归属。`browser-host.html` iframe fragment 带 SDK 会话 sessionId 并断言组件属性与 frameRun.sessionId 一致。Node 20（SDK11/chat6/iframe3），Maven/PG 316 不变；不得新增服务端/表/迁移。
+- iframe fragment session-id（v0.103）：`parseFrameConfig` trim 可选 `session-id`，非空≤160（超长安全 AgentXFrameConfigError，不回显 token），缺省不返回 sessionId；`agentx-frame.html` 先清 fragment 后把非空值设到 `<agentx-chat>`，沿用组件既有首条消息直连该 owned session、不 createSession 的规则；空白视为未设置，服务端仍校验归属。`browser-host.html` iframe fragment 带 SDK 会话 sessionId 并断言组件属性与 frameRun.sessionId 一致。Node 20（SDK10/chat6/iframe3），Maven/PG 316 不变；不得新增服务端/表/迁移。
 
-- iframe fragment theme（v0.104）：`parseFrameConfig` 读取可选 theme，只允许 light/dark/auto（其他非空值安全 AgentXFrameConfigError，不回显 token；缺省不返回字段）；`agentx-frame.html` 清 fragment 后设到 `<agentx-chat>` 同名属性，组件既有 CSS 变量/prefers-color-scheme 语义不变；`browser-host.html` iframe fragment 加 theme=dark，断言组件 theme 属性与 computed `--agentx-chat-bg=#111827`。Node 21（SDK11/chat6/iframe4），Maven/PG 316 不变；不得新增服务端/表/迁移。
+- iframe fragment theme（v0.104）：`parseFrameConfig` 读取可选 theme，只允许 light/dark/auto（其他非空值安全 AgentXFrameConfigError，不回显 token；缺省不返回字段）；`agentx-frame.html` 清 fragment 后设到 `<agentx-chat>` 同名属性，组件既有 CSS 变量/prefers-color-scheme 语义不变；`browser-host.html` iframe fragment 加 theme=dark，断言组件 theme 属性与 computed `--agentx-chat-bg=#111827`。Node 21（SDK10/chat6/iframe4），Maven/PG 316 不变；不得新增服务端/表/迁移。
 
 - OAuth 配置只读目录（v0.105）：admin-only `GET /v1/admin/oauth/configuration`（不开放 CORS）读取 enabled 配置与可选 OAuthClientsProperties/OAuthAuthorizationCodeProperties，返回 `OAuthConfigurationView{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序；共享 client 仅 name/allowedTools/scopes/tokenUriConfigured/revocationUriConfigured/expirySkewSeconds/requestTimeoutMs，用户 provider 另 authorization/redirect URI 配置布尔；绝不返回 clientId/clientSecret/URI 原文/token，不触发 OAuth、不调用 toClients/toProviders、不改配置/缓存；无表/迁移/事件，无/错 key 401。测试覆盖安全字段/关闭/401；文档/计数/PG 同步。
 
@@ -174,7 +174,7 @@
 
 - iframe 高度通知（v0.112）：`agentx-frame.html` 仅当 `window.parent !== window` 时用 ResizeObserver 观察 body + 初始/load 上报，高度 `max(documentElement.scrollHeight, body.scrollHeight)` 变化时 `postMessage({type:'agentx-frame:resize',height}, '*')`；只含正整数高度，不含 token/内容，不自动改父 iframe；宿主应校验 source/origin。`browser-host.html` 在加载前监听并校验 source/origin/type，等待正高度，结果追加 `resizeReported=true`。不改服务端/API/DB，Maven 323/Node 21 不变；仍非跨浏览器矩阵/sandbox/CSP。
 
-- iframe host helper（v0.113）：新增 `embed-sdk/agentx-frame-host.mjs` `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`，复用 parseFrameConfig 校验（规范化 base-url），只用校验值设置带 fragment 的 src；用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用于 iframe.style.height，返回 cleanup；无效配置不设 src，缺 iframe/window TypeError，不自动重试/改 token/隐藏错误。Node 23（SDK11/chat6/iframe-config4/iframe-host2，jsdom 仅 devDependency）；Maven/PG 323 不变；无服务端/API/DB 改动。
+- iframe host helper（v0.113）：新增 `embed-sdk/agentx-frame-host.mjs` `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`，复用 parseFrameConfig 校验（规范化 base-url），只用校验值设置带 fragment 的 src；用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用于 iframe.style.height，返回 cleanup；无效配置不设 src，缺 iframe/window TypeError，不自动重试/改 token/隐藏错误。Node 23（SDK10/chat6/iframe-config4/iframe-host2，jsdom 仅 devDependency）；Maven/PG 323 不变；无服务端/API/DB 改动。
 
 - iframe host helper 浏览器验收（v0.114）：`browser-host.mjs` 静态资产加 `/agentx-frame-host.mjs`；`browser-host.html` 用 `attachAgentXFrame` 设置 iframe，断言 src pathname 与 title/session-id/theme 参数，等待 iframe.style.height 正整数，foreign-origin 的 resize 不改变高度，完成后 cleanup+remove，结果追加 `hostHelperResize=true`。不改产品/服务端/API/DB；仍仅 Edge/Chrome smoke，Maven 323/Node 23 不变。
 
@@ -199,6 +199,8 @@
 - admin 聚合健康（v0.124）：admin-key-only `GET /v1/admin/health`（无 CORS/401）返回 AdminHealthView{databaseReachable,version,checkedAt}；可达 200/不可达 503，失败不返回驱动/异常/连接串/凭据；version 复用 ApplicationBuildInfo，checkedAt 为 Clock。AdminDatabaseHealthController.probe(DataSource) 提为包内静态供原 /health/database 与新端点共用；无写库/表/迁移/事件；不替代进程存活或 SLA。AdminHealthControllerTest 1 个；Maven 326 run/322 pass/4 skipped，PG 326/326（55486），Node 23。
 
 - Prometheus 版本指标接线测试（v0.125）：AdminMetricsControllerTest 增加断言 `agentx_app_info{version="<ApplicationBuildInfo.version()>"} 1\n` 出现在 scrape 响应；仅测试/文档，无生产代码/API/DB 变化；Maven 326 run/322 pass/4 skipped（日志 maven-test-v0125.log），PG 326/326 沿用 v0.124 生产代码，Node 23。
+
+- `<agentx-chat>` IME 组合态 Enter 保护（v0.126）：textarea keydown 开头 `if (event.isComposing || event.keyCode === 229) return;`；组合态不发送/不取消/不 preventDefault，组合后 Enter 发送、Shift+Enter 换行、Escape 取消保持不变。agentx-chat.test.mjs 新增第 7 个测试（isComposing Enter 不发送且不 preventDefault，随后普通 Enter 发送），Node 总 23（SDK10/chat7/iframe-config4/iframe-host2）；无服务端/API/DB 变化；Maven 326/322/4 skipped、PG 326/326（v0.124 生产代码）不变。
 
 ## 验证
 

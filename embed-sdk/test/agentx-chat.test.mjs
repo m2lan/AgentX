@@ -252,3 +252,27 @@ test('Escape cancels a sending run and is advertised on the message input', asyn
   assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Cancelling…');
   element.remove();
 });
+
+test('Enter while an IME composition is active does not submit the message', () => {
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  let sends = 0;
+  element.sendMessage = async () => {
+    sends += 1;
+  };
+
+  const composing = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  });
+  textarea.dispatchEvent(composing);
+  assert.equal(composing.defaultPrevented, false);
+  assert.equal(sends, 0);
+
+  const enter = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true,
+  });
+  textarea.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(sends, 1);
+  element.remove();
+});

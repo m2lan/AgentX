@@ -144,6 +144,7 @@ export class AgentXChatElement extends BaseElement {
       void this.sendMessage();
     });
     this._textarea.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         void this.sendMessage();
