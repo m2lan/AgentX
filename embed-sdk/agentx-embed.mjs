@@ -117,6 +117,25 @@ export class AgentXEmbedClient {
     };
   }
 
+  /**
+   * Lists one owned session's runs (newest first) with the opaque keyset
+   * next cursor. The server still owns all session/run authorization.
+   */
+  async listRuns(sessionId, { limit, cursor } = {}) {
+    const query = new URLSearchParams();
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta(
+      'GET',
+      `/v1/sessions/${encodeURIComponent(sessionId)}/runs${suffix}`,
+    );
+    return {
+      items: body,
+      nextCursor: headers.get('X-AgentX-Run-Next-Cursor'),
+    };
+  }
+
   startRun(sessionId, message, { idempotencyKey } = {}) {
     return this.request(
       'POST',

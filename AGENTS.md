@@ -110,6 +110,8 @@
 
 - 会话运行列表分页（v0.80）：`GET /v1/sessions/{sessionId}/runs?limit=&cursor=` 必须先以 `sessions.requireOwned` 校验 token 精确四字段 session；limit 默认 50、范围 1..200，`(createdAt DESC, runId DESC)` keyset（无 offset），只有更多时用 `X-AgentX-Run-Next-Cursor` 响应头（CORS exposed，不能 `*`）。`RunCursor` 是 URL-safe base64 `epochMillis\nrunId`，校验唯一换行/id≤160；非法 limit/cursor 400。`RunStore.listBySession` InMemory/JDBC 都按 session 过滤；`RunService.listRuns` 取 limit+1。只返回既有 `RunView[]`，绝不返回 input/prompt/工具参数/结果/审批 detail；不新增表/迁移/事件。测试覆盖 service keyset/owner、H2 JDBC keyset/isolation 与 CORS 头，更新文档/计数/PG。
 
+- 嵌入 SDK 运行列表（v0.81）：`AgentXEmbedClient.listRuns(sessionId, {limit?,cursor?}={})` 只调公开 `GET /v1/sessions/{sessionId}/runs`，sessionId 用 encodeURIComponent；query 仅在参数非 undefined/null 时加入；只发调用方 embed token；返回 `{items,nextCursor}`，nextCursor 仅来自 `X-AgentX-Run-Next-Cursor`（无则 null）。不得自动翻页/重试、缓存 token 或绕过服务端 owner/1..200/cursor 校验；`.d.ts` 为 RunView[]、SDK README 同步。Node 测试扩至 14（SDK7/chat5/iframe2），不改变 Maven/PG 计数；无服务端/表/迁移变动。
+
 ## 验证
 
 ```powershell
