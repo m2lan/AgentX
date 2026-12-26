@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.71（供应商结算 CSV 对账脚本）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 301/301 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.72（连接器角色目录校验）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 302/302 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -69,7 +69,7 @@
 - 多人审批门槛（v0.55）：`agentx.approval.required-approvals`（默认 1，1..10）允许要求 N 个不同 externalUserId 的批准票；票持久化到 V10 `agentx_tool_approval_vote`，达到门槛才 APPROVED 并写一次 `approval.decided`，任何合格审批人拒绝立即 REJECTED；`ToolApprovalView` 追加 `approvalsReceived`/`requiredApprovals`；没有顺序链/条件批准。
 - 迁移脚本 SHA-256 校验（v0.56）：V11 `agentx_schema_migration_history` 记录每个已应用脚本的规范化（LF）SHA-256；启动与每次迁移后核对/补齐缺失记录，已记录但校验和不匹配立即拒绝启动；不提供 down migration、签名或防恶意 DBA，也不是零停机迁移。
 - 嵌入 SDK 审批辅助方法（v0.57）：`AgentXEmbedClient` 增加 `listApprovals`、`listPendingApprovals`（解包 `X-AgentX-Approval-Next-Cursor` 到 `{items,nextCursor}`）、`approve`、`reject`、`decideBatch`；只封装既有公开审批 API，不绕过 approver 角色/scope/四眼/quorum；Node 测试从 8 增至 9。
-- 嵌入 token 角色目录（v0.58）：管理员可配置 `agentx.security.allowed-roles`（最多 64 个唯一合法角色，空=兼容旧行为）；非空时签发 embed token 若请求了目录外角色返回 400；admin-key `GET /v1/admin/roles` 返回 `{restricted,roles}`。只限制新签发，不授予角色，不改变既有 token/连接器 `allowed-roles`/权限校验。
+- 嵌入 token 角色目录（v0.58）：管理员可配置 `agentx.security.allowed-roles`（最多 64 个唯一合法角色，空=兼容旧行为）；非空时签发 embed token 若请求了目录外角色返回 400；admin-key `GET /v1/admin/roles` 返回 `{restricted,roles}`。只限制新签发，不授予角色，不改变既有 token/权限校验；v0.72 起还会在启动时校验连接器静态 `allowed-roles` 是否属于目录。
 - Web Component 主题皮肤（v0.59）：`<agentx-chat theme="light|dark|auto">`；默认 light，dark 显式双主题，auto 跟随 `prefers-color-scheme`；全部颜色走 `--agentx-chat-*` CSS 变量、保留 `part` 皮肤挂点，文本仍只走 `textContent`；jsdom 3 个组件测试（含主题变量/观察属性）。
 - 审批决定理由（v0.60）：approve/reject 可选 body `{"reason":"..."}`，批量项可带 `reason`；理由 trim、最多 500 字符、空白视为 null；V12 将最终理由存 `agentx_tool_approval.decision_reason`，多审批票理由存 `agentx_tool_approval_vote.reason`；`ToolApprovalView` 追加 `decisionReason`；不改审批授权/四眼/quorum/事件字段。
 - SDK 传递审批理由（v0.61）：`AgentXEmbedClient.approve`/`reject` 支持可选第三参 `{reason}`，省略时仍发送无 body 的兼容请求；`decideBatch` 类型允许每个 decision 带 `reason`；`ToolApprovalView` 类型补 `decisionReason: string | null`。只转发纯文本，服务端仍执行 v0.60 的 strip/500 字符与全部审批授权。
@@ -83,13 +83,14 @@
 - 定时告警 webhook（v0.69）：开启 `agentx.alerts.webhook.enabled=true` 后可再设 `schedule.enabled=true` 与 `schedule.interval-ms`（1000..86400000，默认 60000）；单线程固定延迟每次重新评估，有告警才 POST 同一 `RuntimeAlertView`，失败仅日志并在下一 tick 重试。无去重/历史/持久队列，持续告警或实例重启后可能重复，无调度时仍可手动 deliver。
 - 模型成本汇总查询（v0.70）：admin-key `GET /v1/admin/costs/summary?from=&to=` 对 `[from,to)` 内 `model.cost` 事件按 `(modelName,currency)` 汇总事件数、输入/输出 token、输入/输出/总成本及币种合计；窗口最长 31 天，非 ISO/反向/超窗/超过 100000 条返回 400；只读已记录估算成本，不是供应商账单、对账文件或用户级费用。
 - 供应商结算 CSV 对账脚本（v0.71）：`scripts/reconcile-model-costs.ps1` 读取 admin 成本汇总或 `-SummaryFile` 与含 `modelName,currency,totalCost` 的 CSV 逐 `(model,currency)` 比较，容差默认 0.000001；全部在容差内输出 `RECONCILIATION PASSED`/exit 0，不符输出 `DIFF` 行与 exit 1；只读、非环回 BaseUrl 必须 https、admin key 可用 env 且不打印，不自动调整平台成本。
+- 连接器角色目录校验（v0.72）：当 `agentx.security.allowed-roles` 非空时，HTTP 手写 tools/write-tools、OpenAPI/OpenAPI-write 导入配置与 MCP servers 的 `allowed-roles` 也必须全部在目录内；否则启动失败，并给出配置位置。目录空值时保持不限制；不改变运行时授权顺序。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
 - **已在真实 PostgreSQL 16.16 容器验收**：并发首次建库（修复了 PostgreSQL `CREATE TABLE IF NOT EXISTS` 并发 `pg_type` 冲突竞态）、v0.3 原地升级、8 worker 领取 32 run 原子竞争、租约 fencing、200 个并发 delta/工具事件 + 审批事件序号连续、40 轮创建审批与取消竞态零残留 PENDING，以及完整 Spring Boot HTTP + 后台 worker 全链路。
-- 共 **301 个测试**（297 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
+- 共 **302 个测试**（298 个默认套件 + 4 个 PostgreSQL 实库验收），覆盖令牌、签名密钥轮换与角色声明、跨用户访问、运行状态机、并发领取/终结/幂等、SSE 回放、取消传播与工具中断、异步 worker、租约心跳/过期回收、数据库持久化、迁移升级、服务重启、AgentScope 流式/失败映射、工具调用链、HTTP 只读/写连接器、OpenAPI 只读/写受控导入、受控 MCP 客户端（握手、分页、JSON/SSE、白名单分类与作用域、按用户委派凭据）、按用户委派凭据、OAuth client-credentials 连接器凭据、按用户 OAuth 授权码连接、会话历史、token 预算、运行限流与 token 配额、模型成本估算、成本配额、连接器访问策略、写工具审批事件与参数保留期、独立审批人角色、四眼审批与跨 run 待审批队列、待审批队列过滤与游标分页、批量审批逐项决策与部分失败结果、连接器角色门与 run 角色快照、连接器工具调用审计、审计查询过滤与游标分页、审计元数据导出、工具调用审计聚合、审批等待释放 worker 槽位、浏览器 CORS 白名单，以及写工具跨模块端到端闭环。
 
-- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 301 个默认测试；需 Node/npm）。
+- 另有 1 个显式运行的官方 MCP SDK 协议验收（`OfficialMcpSdkAcceptance`，不匹配默认 `*Test` 命名，因此不计入上表 302 个默认测试；需 Node/npm）。
 - 另有 10 个嵌入 SDK 的 Node 内置测试：`node embed-sdk/test/agentx-embed.test.mjs`（5：请求头/JSON/幂等键、结构化错误、分块 SSE 解析与 `after` 续传、轮询终态/超时、审批/待办/批量审批辅助方法）+ `node embed-sdk/test/agentx-chat.test.mjs`（3：jsdom Web Component 流式气泡/公共事件、429 安全错误、主题变量/观察属性）+ `node embed-sdk/test/iframe-config.test.mjs`（2：iframe fragment 解析/规范化、缺失/不安全 URL/token 长度错误且不回显 token）；运行时无第三方依赖，jsdom 仅为 devDependency，不计入默认 Maven 测试。
 
 ## 当前边界
@@ -160,7 +161,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.71.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.72.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -782,7 +783,7 @@ WriteToolProvider writeTools(MyRefundWriter writer) {
 
 embed token 请求可带宿主后端的 `roles` 数组；本轮只有 `approver` 有语义。角色写在签名 token 中（`v3` payload），不能由浏览器请求体或模型参数追加。`roles` 最多 16 个、去重排序，名字须匹配 `[A-Za-z][A-Za-z0-9_.:-]{0,63}`；非法值签发时返回 `400`。
 
-**v0.58 可选角色目录**：`agentx.security.allowed-roles` 配置允许写入新 embed token 的角色名（`AGENTX_SECURITY_ALLOWED_ROLES` 可用逗号分隔；最多 64 个唯一合法名）。为空时保持旧行为、只做角色名字格式校验；非空时 `POST /v1/embed-tokens` 请求任一目录外角色返回 `400 invalid_request`（现有 token 到期前仍有效，不会被撤回）。`GET /v1/admin/roles` 需要 `X-AgentX-Admin-Key`，返回 `{"restricted":true|false,"roles":["approver","auditor"]}`（排序）。目录只约束新 token 签发、不授予角色，也不验证或自动限制连接器 `allowed-roles` 配置；不是用户角色管理/KMS/策略模板。配置非法（空名、非法名、重复、超过 64）启动失败。详见 [ADR 0058](architecture/0058-embed-token-role-catalog.md)。
+**v0.58 可选角色目录**：`agentx.security.allowed-roles` 配置允许写入新 embed token 的角色名（`AGENTX_SECURITY_ALLOWED_ROLES` 可用逗号分隔；最多 64 个唯一合法名）。为空时保持旧行为、只做角色名字格式校验；非空时 `POST /v1/embed-tokens` 请求任一目录外角色返回 `400 invalid_request`（现有 token 到期前仍有效，不会被撤回）。`GET /v1/admin/roles` 需要 `X-AgentX-Admin-Key`，返回 `{"restricted":true|false,"roles":["approver","auditor"]}`（排序）。目录约束新 token 签发且不授予角色；v0.72 起若非空，还会在启动时校验 HTTP 手写 tools/write-tools、OpenAPI/OpenAPI-write 配置与 MCP servers 的 `allowed-roles` 必须在目录内（否则启动失败并指出配置位置），但不改变运行时授权顺序；不是用户角色管理/KMS/策略模板。配置非法（空名、非法名、重复、超过 64）启动失败。详见 [ADR 0058](architecture/0058-embed-token-role-catalog.md)。
 
 ```bash
 curl -X POST http://localhost:8080/v1/embed-tokens \
@@ -899,8 +900,8 @@ mvn -pl agentx-core -am test
 
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
-- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**297 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.70 已在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55459`，已清理）：全量 **301 个测试，301 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.70 的 JDBC/迁移/HTTP API 验收（V1–V12，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、运维指标快照/阈值告警评估/手动与定时告警投递、SIEM 调度游标/升序查询/游标管理、审批投票表、迁移校验历史、角色目录与审批决定理由、admin key 轮换、模型成本汇总）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 297 通过 / 4 skipped。
+- 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**298 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
+- v0.72 已在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55460`，已清理）：全量 **302 个测试，302 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.72 的 JDBC/迁移/HTTP API 验收（V1–V12，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、运维指标快照/阈值告警评估/手动与定时告警投递、SIEM 调度游标/升序查询/游标管理、审批投票表、迁移校验历史、角色目录/连接器角色校验与审批决定理由、admin key 轮换、模型成本汇总）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 298 通过 / 4 skipped。
 
 ### 验收脚本与真实环境状态（v0.33）
 
@@ -911,7 +912,7 @@ mvn -pl agentx-core -am test
   -AdminKey $env:AGENTX_ACCEPTANCE_ADMIN_KEY -Message "acceptance smoke"
 ```
 
-当前状态（2026-12-25）：本地全量测试、Echo HTTP smoke 与**官方 MCP TypeScript SDK 本地 Streamable HTTP 协议验收**已通过；**真实 AgentScope 在线模型 qwen-plus 验收也已通过**：run `run_6ffbe9b79bc2435eb934d110391a236c` succeeded，回复 `agentx-ok`，事件含 `model.usage=1`、`message.delta=2`、`run.completed=1`（`DASHSCOPE_API_KEY` 只从用户环境变量加载到进程，未写入仓库/日志）。另一次**真实模型 qwen-plus + 官方 MCP SDK 本地只读工具链**也已通过：run `run_b2552455611f48a8810b969d45a2845b` succeeded，回复 `agentx-tool`，`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`（工具 `sdk_echo`，loopback 官方 SDK 对端；不是外部 MCP 服务器验收）。**PostgreSQL 16 实库验收也已通过**：Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，已清理），**301 个测试全部 301 通过 / 0 skipped**，覆盖 V1–V12 迁移、JDBC 并发/配额、SIEM 调度游标与管理、Prometheus 指标快照、指标阈值告警评估与手动/定时 webhook 投递、模型成本汇总、审批投票门槛与决定理由、迁移校验历史、嵌入 token 角色目录、admin key 轮换验证、服务重启与 HTTP API。**真实外部 MCP 服务器与真实业务系统连接器验收尚未执行**——没有可用的真实 MCP/业务端点和凭据。官方 SDK 验收是独立实现的本地对端（`acceptance/mcp-sdk`，通过 `./scripts/verify-mcp-sdk-acceptance.ps1` 显式运行），不是默认 `mvn test` 套件，也不能当作真实外部 MCP 验收。启动真实服务、验收标准和解除阻塞后的记录要求见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+当前状态（2026-12-25）：本地全量测试、Echo HTTP smoke 与**官方 MCP TypeScript SDK 本地 Streamable HTTP 协议验收**已通过；**真实 AgentScope 在线模型 qwen-plus 验收也已通过**：run `run_6ffbe9b79bc2435eb934d110391a236c` succeeded，回复 `agentx-ok`，事件含 `model.usage=1`、`message.delta=2`、`run.completed=1`（`DASHSCOPE_API_KEY` 只从用户环境变量加载到进程，未写入仓库/日志）。另一次**真实模型 qwen-plus + 官方 MCP SDK 本地只读工具链**也已通过：run `run_b2552455611f48a8810b969d45a2845b` succeeded，回复 `agentx-tool`，`model.usage=2`、`tool.call.started=1`、`tool.call.completed=1`（工具 `sdk_echo`，loopback 官方 SDK 对端；不是外部 MCP 服务器验收）。**PostgreSQL 16 实库验收也已通过**：Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，已清理），**302 个测试全部 302 通过 / 0 skipped**，覆盖 V1–V12 迁移、JDBC 并发/配额、SIEM 调度游标与管理、Prometheus 指标快照、指标阈值告警评估与手动/定时 webhook 投递、模型成本汇总、审批投票门槛与决定理由、迁移校验历史、嵌入 token 角色目录及连接器角色校验、admin key 轮换验证、服务重启与 HTTP API。**真实外部 MCP 服务器与真实业务系统连接器验收尚未执行**——没有可用的真实 MCP/业务端点和凭据。官方 SDK 验收是独立实现的本地对端（`acceptance/mcp-sdk`，通过 `./scripts/verify-mcp-sdk-acceptance.ps1` 显式运行），不是默认 `mvn test` 套件，也不能当作真实外部 MCP 验收。启动真实服务、验收标准和解除阻塞后的记录要求见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 设计起点
 

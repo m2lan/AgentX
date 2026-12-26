@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.71 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.72 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -70,3 +70,4 @@
 - **v0.69**：可选定时告警 webhook 调度，按固定间隔重新评估并投递，失败后下一 tick 重试，无去重/历史。
 - **v0.70**：admin-key 的模型成本汇总查询，按 `(modelName,currency)` 聚合有界时间窗内的 `model.cost` 事件，为账单对账提供只读数据。
 - **v0.71**：供应商结算 CSV 对账脚本，比较成本汇总与 `modelName,currency,totalCost` 明细并返回对账通过/差异。
+- **v0.72**：非空 embed token 角色目录同时校验 HTTP/OpenAPI/MCP 静态连接器 `allowed-roles`，不在目录内启动失败。

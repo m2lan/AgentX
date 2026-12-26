@@ -42,7 +42,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 `roles` 可省略，是宿主后端才能签发的角色声明；最多 16 个，名字须匹配 `[A-Za-z][A-Za-z0-9_.:-]{0,63}`，重复项会去重、顺序会规范化。`approver` 用于独立审批（v0.15），`auditor` 用于只读工具调用审计（v0.18）；其他角色可由 HTTP 工具的 `allowed-roles` 用作连接器工具门（v0.17），未命中的角色不授予连接器可见性。旧 token 没有角色。角色不单独回显在响应中；它由签名保护并解析到服务端的 `Principal.roles()`，客户端不能修改。
 
-**v0.58 可选角色目录**：`agentx.security.allowed-roles` 非空时，`request.roles` 必须全部属于目录，否则返回 `400 invalid_request`（不显示目录内容）；目录为空时保持旧行为。目录最多 64 个唯一合法角色，非法/重复配置启动失败。该约束只影响新 token 签发：已签发 token 仍按签名和过期验证，连接器 `allowed-roles` 配置与连接器访问策略不自动受此目录约束。`GET /v1/admin/roles`（仅 `X-AgentX-Admin-Key`，CORS 不开放）返回 `{"restricted":true,"roles":["approver","auditor"]}`（排序）；`restricted=false` 时 roles 为空。
+**v0.58 可选角色目录**：`agentx.security.allowed-roles` 非空时，`request.roles` 必须全部属于目录，否则返回 `400 invalid_request`（不显示目录内容）；目录为空时保持旧行为。目录最多 64 个唯一合法角色，非法/重复配置启动失败。已签发 token 仍按签名和过期验证；v0.72 起非空目录还要求连接器静态 `allowed-roles`（HTTP 手写 tools/write-tools、OpenAPI/OpenAPI-write、MCP servers）全部在目录内，否则启动失败；连接器访问策略不因该目录自动改写。`GET /v1/admin/roles`（仅 `X-AgentX-Admin-Key`，CORS 不开放）返回 `{"restricted":true,"roles":["approver","auditor"]}`（排序）；`restricted=false` 时 roles 为空。
 
 创建 run 时平台把 `roles` 写入该 run 的角色快照（schema V5 的 `agentx_run.roles_json`）；之后 token 过期不会改变已创建 run 的角色，同一 session 的新 run 按新 token 重新快照。升级前旧 run 的角色快照为空，因此看不到声明了 `allowed-roles` 的工具。角色快照不进入 `RunView` 或公共事件。
 
