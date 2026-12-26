@@ -444,6 +444,10 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 相同 admin key；请求体 `{"toolName":"lookup_customer","access":"read|write","tenantId":"...","workspaceId":"...","agentId":"...","externalUserId":"...","roles":["sales"]}`。字段要求非空、≤128 字符；`roles` 可空。返回 `200 {"allowed":true|false}`，仅表示当前收窄策略对假设输入的结果；不调用工具、不改变状态，也**不代表**真实授权（未检查连接器 allowlist、token 作用域、角色门、写审批或上游资源权限）。
 
+### GET /v1/admin/health/database（v0.108）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。执行只读 `SELECT 1` 数据库连接探测，返回 `{reachable,checkedAt}`；可达 200，不可达 503（失败只返回 `reachable=false`，不暴露驱动/异常/数据库凭据），无/错 admin key 401。无写操作、新表、迁移或事件；不替代进程/服务健康检查、Prometheus 指标或 SLA 监控。
+
 ### GET /v1/admin/metrics（v0.51）
 
 必须带 `X-AgentX-Admin-Key`（不是 embed token，CORS 不开放）。返回全库只读聚合快照：

@@ -164,6 +164,8 @@
 
 - OAuth shared token 缓存状态只读查询（v0.107）：`OAuthTokenService.runtimeStatus()` 在每个 ClientState 锁内返回 `{clientName,cached,expiresAt,refreshAt}`（无 cache 时时间 null）按 name 排序，绝不返回 access token/credential/secret；admin-only `GET /v1/admin/oauth/token-cache`（不开放 CORS）返回 `OAuthTokenCacheView{enabled,clientCount,cachedClientCount,clients:[{name,cached,expiresAt,refreshAt}]}`，disabled 时空/0；只读，不触发获取/刷新/撤销、不改缓存；无表/迁移/事件，无/错 key 401。测试覆盖 cached/revoke 状态与禁用/401；文档/计数/PG 同步。
 
+- admin 数据库健康检查（v0.108）：admin-only `GET /v1/admin/health/database`（不开放 CORS）用注入 DataSource 执行只读 `SELECT 1`（ResultSet.next && getInt(1)==1），成功 200/失败 503，返回 `DatabaseHealthView{reachable,checkedAt}`（Clock）；失败不返回驱动/异常/连接串/凭据；只读，无写操作/表/迁移/事件，无/错 key 401；不替代进程健康检查/Prometheus/SLA。测试覆盖 H2 200、down 503、401；更新文档/计数/PG。
+
 ## 验证
 
 ```powershell
