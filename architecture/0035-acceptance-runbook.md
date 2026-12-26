@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.77）
+# 验收运行手册与当前状态（v0.78）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -33,6 +33,7 @@
 | Web Component 会话续接（v0.75） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 session-id 用例：trim 后直接 startRun、不创建 session、started 事件 sessionId 正确、newSession 清属性；Node 总 12 |
 | 浏览器验收覆盖会话列表（v0.76） | 通过（2026-12-26） | 无头 Edge + CDP 真实浏览器 `listSessions({limit:50})` 包含创建会话，输出 `sessionsListed=true`；run `run_1fd3a5...fd750` / `run_e8efc1...9e1e` / `run_e87d9d...ce297` |
 | 访问策略角色目录校验（v0.77） | 通过（2026-12-26） | `ConnectorRoleCatalogValidatorTest` 扩展：access-policy 规则 roles=`approver` 通过、`ghost-role` 启动失败；目录空仍不限制 |
+| Web Component 基础可访问性语义（v0.78） | 通过（2026-12-26，jsdom） | `agentx-chat.test.mjs` 第 5 用例：region/aria-labelledby/title、log/live/relevant、status、actions/input label、focus-visible、send 期间 aria-busy true→false；非完整可访问性验收 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55464 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **304 run / 304 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55464/agentx_test` |
@@ -62,7 +63,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.77.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.78.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -285,6 +286,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 33. 访问策略角色目录校验（已验证，v0.77）
 
 非空 `agentx.security.allowed-roles` 也会启动期遍历 `agentx.connectors.access-policy.rules[].roles`；目录外角色抛 `IllegalArgumentException` 并指出 `rules[i].roles`，空目录不限制。仅配置一致性校验，策略判定/deny 优先/运行时角色快照/审批不变。`ConnectorRoleCatalogValidatorTest` 增加 access-policy roles 合法/非法用例。默认 **304 run / 300 pass / 4 skipped**；PostgreSQL 16 最终 **304/304**（`-HostPort 55464`，一次性容器已清理）。该轮前两次 PostgreSQL 分别遇到已知 Windows `@TempDir` 清理错误和 `AuditSiemSchedulerTest` 偶发回环 HTTP 失败，原样重跑后通过，未改断言/扩大跳过。
+
+## 34. Web Component 基础可访问性语义（已验证，v0.78）
+
+`<agentx-chat>` 的 chat 根新增 `role="region"`、`aria-labelledby="agentx-chat-title"`（title span 有同名 id）、`aria-busy`；messages 为 `role="log"`/`aria-live="polite"`/`aria-relevant="additions text"`；actions 为带 label 的 group；button/textarea 有 `:focus-visible` outline；textarea 保留 `aria-label="Message"`。`_setBusy` 同时设置 textarea/root 的 `aria-busy=true|false`。`agentx-chat.test.mjs` 第 5 用例在 jsdom 断言这些语义及 busy true→false；当前 Node **13**（6+5+2）通过。**不是**完整键盘、屏幕阅读器、对比度或真实浏览器 a11y 审计；无服务端/DB/Maven 变化，仍为 **304 run / 300 pass / 4 skipped** 与 PostgreSQL 16 **304/304**。
 
 ## 解除阻塞后需要补的记录
 

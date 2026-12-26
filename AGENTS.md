@@ -104,6 +104,8 @@
 
 - 访问策略角色目录校验（v0.77）：`RoleCatalog` 非空时 `ConnectorRoleCatalogValidator` 还要遍历 `ConnectorAccessPolicyProperties.rules[].roles`，目录外角色必须 `IllegalArgumentException` 并指出 `agentx.connectors.access-policy.rules[i].roles`；空目录保持不限制。保留三参构造器（第四参 null），`RoleCatalogEnforcementConfiguration` 用 ObjectProvider 注入；不改变策略判定/deny 优先/运行时角色快照/审批，不校验 scope 值/effect，无 schema/HTTP 变化。测试补 access-policy 合法/非法角色，更新 README/API/ADR/PG 证据。
 
+- Web Component 基础可访问性语义（v0.78）：chat root 必须有 role=region、aria-labelledby 指向 title id、初始 aria-busy=false；messages 保持 role=log/aria-live=polite 并加 aria-relevant="additions text"；actions 有 role=group + aria-label；textarea 保持 aria-label=Message；新增 button/textarea :focus-visible outline。`_setBusy` 必须同步 textarea 与 root 的 aria-busy，并在完成/失败恢复 false。不得改变 textContent 渲染/事件/审批/CORS/消息流。仅 jsdom 语义断言，不得声称完整可访问性验收/跨浏览器矩阵；Node 总 13（SDK6/chat5/iframe2），无 Maven/DB 变更。
+
 ## 验证
 
 ```powershell

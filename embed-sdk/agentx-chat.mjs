@@ -99,16 +99,17 @@ const TEMPLATE = `
   textarea { flex: 1; min-height: 42px; max-height: 140px; resize: vertical; border: 1px solid var(--agentx-chat-button-border); border-radius: 9px; padding: 8px; font: inherit; background: var(--agentx-chat-input-bg); color: var(--agentx-chat-text); }
   .actions { display: flex; gap: 6px; }
   .status { min-height: 20px; padding: 0 12px 8px; color: var(--agentx-chat-muted); font-size: 12px; }
+  button:focus-visible, textarea:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
 </style>
-<section class="chat" part="root">
+<section class="chat" part="root" role="region" aria-labelledby="agentx-chat-title" aria-busy="false">
   <header part="header">
-    <span class="title" part="title"></span>
+    <span class="title" id="agentx-chat-title" part="title"></span>
     <button class="new" type="button" part="new-session">New</button>
   </header>
-  <div class="messages" part="messages" role="log" aria-live="polite"></div>
+  <div class="messages" part="messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form part="form">
     <textarea part="input" rows="2" aria-label="Message"></textarea>
-    <div class="actions">
+    <div class="actions" role="group" aria-label="Message actions">
       <button class="cancel" type="button" part="cancel" hidden>Stop</button>
       <button class="send" type="submit" part="send">Send</button>
     </div>
@@ -131,6 +132,7 @@ export class AgentXChatElement extends BaseElement {
     this._abort = null;
     this._sending = false;
     this._title = this.shadowRoot.querySelector('.title');
+    this._chat = this.shadowRoot.querySelector('.chat');
     this._messages = this.shadowRoot.querySelector('.messages');
     this._form = this.shadowRoot.querySelector('form');
     this._textarea = this.shadowRoot.querySelector('textarea');
@@ -202,6 +204,7 @@ export class AgentXChatElement extends BaseElement {
     this._cancel.hidden = !busy;
     this._cancel.disabled = !busy;
     this._textarea.setAttribute('aria-busy', busy ? 'true' : 'false');
+    this._chat.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
 
   _statusText(text) {

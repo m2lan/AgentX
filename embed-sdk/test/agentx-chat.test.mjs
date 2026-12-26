@@ -199,3 +199,35 @@ test('session-id attribute resumes an owned session and newSession clears it', a
   assert.equal(element.hasAttribute('session-id'), false);
   element.remove();
 });
+
+test('chat exposes accessible region/log/status semantics and aria-busy transitions', async () => {
+  fakeTransport();
+  const element = mount();
+  const root = element.shadowRoot.querySelector('.chat');
+  const messages = element.shadowRoot.querySelector('.messages');
+  const status = element.shadowRoot.querySelector('.status');
+  const titleId = root.getAttribute('aria-labelledby');
+
+  assert.equal(root.getAttribute('role'), 'region');
+  assert.equal(element.shadowRoot.getElementById(titleId).textContent, 'AgentX');
+  assert.equal(messages.getAttribute('role'), 'log');
+  assert.equal(messages.getAttribute('aria-live'), 'polite');
+  assert.equal(messages.getAttribute('aria-relevant'), 'additions text');
+  assert.equal(status.getAttribute('role'), 'status');
+  assert.equal(element.shadowRoot.querySelector('textarea').getAttribute('aria-label'), 'Message');
+  assert.equal(
+    element.shadowRoot.querySelector('.actions').getAttribute('aria-label'),
+    'Message actions',
+  );
+  assert.equal(root.getAttribute('aria-busy'), 'false');
+  assert.ok(element.shadowRoot.querySelector('style').textContent.includes(':focus-visible'));
+
+  const completed = new Promise((resolve) => {
+    element.addEventListener('agentx-run-complete', () => resolve(), { once: true });
+  });
+  submit(element, 'hello');
+  assert.equal(root.getAttribute('aria-busy'), 'true');
+  await completed;
+  assert.equal(root.getAttribute('aria-busy'), 'false');
+  element.remove();
+});
