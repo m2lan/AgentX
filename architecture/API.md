@@ -460,6 +460,10 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。执行只读 `SELECT 1` 数据库连接探测，返回 `{reachable,checkedAt}`；可达 200，不可达 503（失败只返回 `reachable=false`，不暴露驱动/异常/数据库凭据），无/错 admin key 401。无写操作、新表、迁移或事件；不替代进程/服务健康检查、Prometheus 指标或 SLA 监控。
 
+### GET /v1/admin/health（v0.124）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS，无/错 key 401）。复用数据库 `SELECT 1` 探测并返回 `{databaseReachable,version,checkedAt}`：可达 200，不可达 503（失败只返回 `databaseReachable=false`，不暴露驱动/异常/连接串或凭据）；`version` 来自打包 JAR manifest 的 `Implementation-Version`（缺失 `unknown`），`checkedAt` 为本次 Clock 时刻。无写操作、新表、迁移或事件；不替代 `/v1/admin/health/database` 的数据库专用探针、进程存活检查或外部 SLA 监控。
+
 ### GET /v1/admin/info（v0.121）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS），无/错 key 401。返回构建与进程只读信息：

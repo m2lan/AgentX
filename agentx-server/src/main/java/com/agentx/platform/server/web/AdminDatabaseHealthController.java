@@ -50,6 +50,10 @@ public class AdminDatabaseHealthController {
     }
 
     private boolean probe() {
+        return probe(dataSource);
+    }
+
+    static boolean probe(DataSource dataSource) {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("SELECT 1")) {
