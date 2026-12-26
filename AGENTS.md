@@ -174,6 +174,8 @@
 
 - iframe 高度通知（v0.112）：`agentx-frame.html` 仅当 `window.parent !== window` 时用 ResizeObserver 观察 body + 初始/load 上报，高度 `max(documentElement.scrollHeight, body.scrollHeight)` 变化时 `postMessage({type:'agentx-frame:resize',height}, '*')`；只含正整数高度，不含 token/内容，不自动改父 iframe；宿主应校验 source/origin。`browser-host.html` 在加载前监听并校验 source/origin/type，等待正高度，结果追加 `resizeReported=true`。不改服务端/API/DB，Maven 323/Node 21 不变；仍非跨浏览器矩阵/sandbox/CSP。
 
+- iframe host helper（v0.113）：新增 `embed-sdk/agentx-frame-host.mjs` `attachAgentXFrame(iframe,{baseUrl,token,title?,sessionId?,theme?,frameUrl?})`，复用 parseFrameConfig 校验（规范化 base-url），只用校验值设置带 fragment 的 src；用 iframe.ownerDocument.defaultView 监听同 source/同 origin 的 `agentx-frame:resize`，仅正整数 height 应用于 iframe.style.height，返回 cleanup；无效配置不设 src，缺 iframe/window TypeError，不自动重试/改 token/隐藏错误。Node 23（SDK11/chat6/iframe-config4/iframe-host2，jsdom 仅 devDependency）；Maven/PG 323 不变；无服务端/API/DB 改动。
+
 ## 验证
 
 ```powershell
