@@ -39,6 +39,21 @@
         chat.setAttribute('theme', config.theme);
       }
       mount.append(chat);
+      if (window.parent !== window) {
+        let lastHeight = 0;
+        const reportHeight = () => {
+          const height = Math.ceil(Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight));
+          if (height > 0 && height !== lastHeight) {
+            lastHeight = height;
+            window.parent.postMessage({ type: 'agentx-frame:resize', height }, '*');
+          }
+        };
+        new ResizeObserver(reportHeight).observe(document.body);
+        window.addEventListener('load', reportHeight, { once: true });
+        reportHeight();
+      }
     } catch (error) {
       mount.hidden = true;
       message.hidden = false;

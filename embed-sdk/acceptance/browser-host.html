@@ -149,6 +149,21 @@ try {
   frame.title = 'AgentX iframe acceptance';
   frame.style.width = '480px';
   frame.style.height = '420px';
+  const frameResize = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      window.removeEventListener('message', onMessage);
+      reject(new Error('iframe did not report its height'));
+    }, 15_000);
+    const onMessage = (event) => {
+      if (event.source !== frame.contentWindow
+          || event.origin !== window.location.origin
+          || event.data?.type !== 'agentx-frame:resize') return;
+      clearTimeout(timer);
+      window.removeEventListener('message', onMessage);
+      resolve(event.data);
+    };
+    window.addEventListener('message', onMessage);
+  });
   const frameLoaded = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('iframe did not load in time')), 15_000);
     frame.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
@@ -162,6 +177,10 @@ try {
   }).toString()}`;
   document.body.append(frame);
   await frameLoaded;
+  const resizeMessage = await frameResize;
+  if (!Number.isInteger(resizeMessage.height) || resizeMessage.height <= 0) {
+    throw new Error('iframe resize message did not contain a positive height');
+  }
   const frameWindow = frame.contentWindow;
   const frameDoc = frame.contentDocument;
   if (!frameWindow || !frameDoc) throw new Error('iframe document was not accessible');
@@ -217,6 +236,7 @@ try {
     `runsListed=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,
+    `resizeReported=true`,
     `theme=${themeBg}`,
     `reply=${finalRun.reply}`,
   ].join('\n'));

@@ -172,6 +172,8 @@
 
 - OAuth 用户连接聚合摘要（v0.111）：`OAuthUserConnectionStore.countByProvider()`（JDBC GROUP BY provider ORDER BY provider）只返回 `OAuthProviderConnectionCount{provider,connections}`；admin-only `GET /v1/admin/oauth/user-connections/summary`（不开放 CORS）读 authorization-code.enabled 与可选 store，返回 `OAuthUserConnectionSummaryView{enabled,totalConnections,providers:[{provider,connections}]}`，disabled 时 total0/空；不含 principal/externalUserId/token/ciphertext/连接明细，不触发 OAuth/修改连接；无表/迁移/事件，无/错 key 401。测试覆盖 JDBC 聚合与 controller 映射/禁用/401；文档/计数/PG 同步。
 
+- iframe 高度通知（v0.112）：`agentx-frame.html` 仅当 `window.parent !== window` 时用 ResizeObserver 观察 body + 初始/load 上报，高度 `max(documentElement.scrollHeight, body.scrollHeight)` 变化时 `postMessage({type:'agentx-frame:resize',height}, '*')`；只含正整数高度，不含 token/内容，不自动改父 iframe；宿主应校验 source/origin。`browser-host.html` 在加载前监听并校验 source/origin/type，等待正高度，结果追加 `resizeReported=true`。不改服务端/API/DB，Maven 323/Node 21 不变；仍非跨浏览器矩阵/sandbox/CSP。
+
 ## 验证
 
 ```powershell

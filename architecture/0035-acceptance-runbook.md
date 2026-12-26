@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.111）
+# 验收运行手册与当前状态（v0.112）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -67,6 +67,7 @@
 | HTTP 连接器工具目录只读查询（v0.109） | 通过（2026-12-26） | `HttpConnectorCatalogControllerTest` 四类工具/OpenAPI allowlist、禁用空与 401；Maven 323 run / 319 pass，PG 323/323（端口 55482） |
 | SIEM 调度配置只读查询（v0.110） | 通过（2026-12-26） | `AuditSiemRuntimeControllerTest` 显式 interval/maxRows/timeout、默认值/401；Maven 323 run / 319 pass，PG 323/323（端口 55482） |
 | OAuth 用户连接聚合摘要（v0.111） | 通过（2026-12-26） | `JdbcOAuthUserConnectionSummaryTest` billing1/crm2 聚合排序；`OAuthUserConnectionSummaryControllerTest` 映射/禁用/401；Maven 323 run / 319 pass，PG 323/323（端口 55482） |
+| iframe 高度通知（v0.112） | 通过（2026-12-26） | 真实 Edge/Chrome iframe smoke 收到 source/origin/type 校验通过的 resize 正高度；均 `resizeReported=true` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **323 run / 323 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -96,7 +97,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.111.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.112.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -455,6 +456,10 @@ admin-key-only `GET /v1/admin/audit/siem/schedule`（不开放 CORS）从 Enviro
 ## 67. OAuth 用户连接聚合摘要（已验证，v0.111）
 
 `OAuthUserConnectionStore.countByProvider()`（JDBC `GROUP BY provider ORDER BY provider`）只返回 `OAuthProviderConnectionCount{provider,connections}`；admin-key-only `GET /v1/admin/oauth/user-connections/summary`（不开放 CORS）读 authorization-code.enabled 与可选 store，返回 `OAuthUserConnectionSummaryView{enabled,totalConnections,providers:[{provider,connections}]}`，disabled 时 total 0/空数组并按 provider 排序。不含 principal/externalUserId/token/ciphertext/连接明细，不触发 OAuth/修改连接；无表/迁移/事件；无/错 admin key 401。`JdbcOAuthUserConnectionSummaryTest` 验证 H2 聚合（billing 1/crm 2）；`OAuthUserConnectionSummaryControllerTest` 验证 enabled 映射、禁用空、401。默认 **323 run / 319 pass / 4 skipped**；PostgreSQL 16 **323/323**（`-HostPort 55482`，容器已清理）。
+
+## 68. iframe 高度通知（已验证，v0.112）
+
+`agentx-frame.html` 在 `window.parent !== window` 时用 ResizeObserver 观察 `document.body`（初始+load 上报，高度取 `max(documentElement.scrollHeight, body.scrollHeight)`），高度变化时 `postMessage({type:'agentx-frame:resize',height}, '*')`；只含正整数高度，不含 token/内容，不自动调整父 iframe；父页面应校验 source/origin。`browser-host.html` 在 iframe 加载前监听并校验 `event.source`/`event.origin`/type，等待正高度，结果追加 `resizeReported=true`。用 `agentx-server-0.111.0-SNAPSHOT.jar`：Edge `run_63b4a450c88d43feb6ce127b4adbb1dc`/`run_c400d53f569244cfa36f2184776ce69e`/`run_6e7e8ff9034f4253b1baad47d7a119c3`；Chrome `run_e3fdcc04511d44838d6f7e0dd7ca4a2e`/`run_3d07c62a39304442b4bec2d3fa1609e7`/`run_398ea95951f54ffc9599cb154de77e18`；均 `BROWSER SDK ACCEPTANCE PASSED` + `resizeReported=true`。日志 `target/browser-acceptance-v0112-edge-resize.log`、`target/browser-acceptance-v0112-chrome-resize.log`。不改服务端/API/DB；Maven 仍 **323 run / 319 pass / 4 skipped**，PostgreSQL 16 仍 **323/323**，Node 21。
 
 ## 解除阻塞后需要补的记录
 
