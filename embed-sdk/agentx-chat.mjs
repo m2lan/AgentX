@@ -108,7 +108,7 @@ const TEMPLATE = `
   </header>
   <div class="messages" part="messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form part="form">
-    <textarea part="input" rows="2" aria-label="Message"></textarea>
+    <textarea part="input" rows="2" aria-label="Message" aria-keyshortcuts="Escape"></textarea>
     <div class="actions" role="group" aria-label="Message actions">
       <button class="cancel" type="button" part="cancel" hidden>Stop</button>
       <button class="send" type="submit" part="send">Send</button>
@@ -147,6 +147,9 @@ export class AgentXChatElement extends BaseElement {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         void this.sendMessage();
+      } else if (event.key === 'Escape' && this._sending) {
+        event.preventDefault();
+        void this.cancel();
       }
     });
     this._cancel.addEventListener('click', () => {

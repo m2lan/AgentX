@@ -132,6 +132,8 @@
 
 - 配额配置只读查询（v0.91）：admin-key-only `GET /v1/admin/limits`（不开放 CORS）读取启动绑定的 `RunLimitPolicy`、`QuotaLimitOverridesProperties.toOverrides()` 与 `ModelCostEstimator.currency()`，返回 `AdminLimitsView`：base 的 runStarts{max,windowSeconds}/tokens{max,windowHours}/cost{max,windowHours}、currency、配置顺序 overrides（scope +  nullable maxRunStarts/maxTokens/maxCost）。只读配置，不查询/返回当前用量、身份/token/审计；不修改/重置配额，不新增表/迁移/事件/持久状态；无/错 admin key 401、无 CORS。测试覆盖 401 及视图/空继承字段；更新文档/计数/PG。
 
+- 聊天组件 Escape 键盘取消（v0.92）：`<agentx-chat>` 的 textarea 增加 `aria-keyshortcuts="Escape"`，sending 时 Escape `preventDefault()` 并调用既有 `cancel()`/`cancelRun(runId)`，非 sending 忽略；Enter/Shift+Enter 保持原样。不得绕过后端授权/取消传播/SSE/状态规则；不新服务端路由/字段/表/迁移/事件。Node 19（SDK11/chat6/iframe2），Maven/PG 310 不变，加入 chat 测试覆盖 aria-keyshortcuts 与取消。
+
 ## 验证
 
 ```powershell

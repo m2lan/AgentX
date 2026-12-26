@@ -231,3 +231,24 @@ test('chat exposes accessible region/log/status semantics and aria-busy transiti
   assert.equal(root.getAttribute('aria-busy'), 'false');
   element.remove();
 });
+
+test('Escape cancels a sending run and is advertised on the message input', async () => {
+  fakeTransport();
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  assert.equal(textarea.getAttribute('aria-keyshortcuts'), 'Escape');
+  const cancelled = [];
+  element._sending = true;
+  element._runId = 'run_chat';
+  element._client = { cancelRun: async (runId) => { cancelled.push(runId); } };
+
+  const event = new dom.window.KeyboardEvent('keydown', {
+    key: 'Escape', bubbles: true, cancelable: true,
+  });
+  textarea.dispatchEvent(event);
+  await Promise.resolve();
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(cancelled, ['run_chat']);
+  assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Cancelling…');
+  element.remove();
+});

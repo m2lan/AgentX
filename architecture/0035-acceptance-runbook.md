@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.91）
+# 验收运行手册与当前状态（v0.92）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -47,6 +47,7 @@
 | 嵌入 SDK 审计导出辅助（v0.89） | 通过（2026-12-26） | `agentx-embed.test.mjs` 审计 helper 用例增加导出 mock：GET `/v1/audit/tool-calls/export`、query 编码、Bearer、CSV 文本、Content-Type 与 `export-next` cursor；Node 总 18 |
 | MCP 刷新状态只读查询（v0.90） | 通过（2026-12-26） | `McpConnectorTest` 状态初始/成功/失败断言；`McpConnectorAdminControllerTest` status 401/404；Maven 310 run / 306 pass，PG 310/310（端口 55469） |
 | 配额配置只读查询（v0.91） | 通过（2026-12-26） | `AdminLimitsControllerTest`：admin-only 401；base 窗口/限额/币种与 override 字段、null 继承；Maven 310 run / 306 pass，PG 310/310（端口 55469） |
+| 聊天组件键盘取消（v0.92） | 通过（2026-12-26） | `agentx-chat.test.mjs` 新增 aria-keyshortcuts 与发送中 Escape 取消断言，取消 runId/状态文案；Node 总 19（SDK11/chat6/iframe2） |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55469 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **310 run / 310 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55469/agentx_test` |
@@ -76,7 +77,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.91.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.92.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -355,6 +356,10 @@ admin-key `GET /v1/admin/audit/siem` 返回 `{enabled,scheduleEnabled,cursorPres
 ## 47. 配额配置只读查询（已验证，v0.91）
 
 admin-key-only `GET /v1/admin/limits`（不开放 CORS）读取启动时绑定的 `RunLimitPolicy`、`QuotaLimitOverridesProperties.toOverrides()` 与 `ModelCostEstimator.currency()`，返回 `AdminLimitsView`：`base.runStarts{max,windowSeconds}`、`base.tokens{max,windowHours}`、`base.cost{max,windowHours}`、`currency` 及配置顺序 `overrides[{tenantId,workspaceId,agentId,externalUserId,maxRunStarts,maxTokens,maxCost}]`（null 表示未约束/继承）。只读配置，不返回用量/身份/token/审计，不修改/重置配额；无/错 admin key 401。`AdminLimitsControllerTest` 验证视图/空继承/401。默认 **310 run / 306 pass / 4 skipped**；PostgreSQL 16 **310/310**（`-HostPort 55469`，容器已清理）；无 schema 迁移/事件。
+
+## 48. 聊天组件键盘取消（已验证，v0.92）
+
+`<agentx-chat>` 消息 textarea 增加 `aria-keyshortcuts="Escape"`；发送中按 Escape `preventDefault()` 后调用既有 `cancel()`（`cancelRun(runId)`），非 sending 忽略；Enter 发送与 Shift+Enter 换行不变。不改变服务端授权/取消传播/SSE/状态机。`agentx-chat.test.mjs` 新增用例断言 aria-keyshortcuts、模拟发送中 Escape 后 runId 取消、事件被 preventDefault 与状态 `Cancelling…`；Node 总 **19**（11+6+2）通过。无 Java/DB 改动，Maven 仍 **310 run / 306 pass / 4 skipped**，PostgreSQL 16 仍 **310/310**。
 
 ## 解除阻塞后需要补的记录
 
