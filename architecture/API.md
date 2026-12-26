@@ -424,6 +424,10 @@ access/refresh token 只以 AES-256-GCM 密文保存在 schema V8 的 `agentx_oa
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回当前已发布 MCP 工具快照的 `[{serverName,toolName,readOnly}]`（只含管理员配置的 server 名称、平台工具名和只读/写分类；不含 schema/描述/参数/结果或配置细节）。只读快照，不触发刷新、不调用工具；无 connector 404、无/错 admin key 401。空 `allowed-tools` 时可返回空数组。
 
+### GET /v1/admin/connectors/http/catalog（v0.109）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{enabled,readToolNames,writeToolNames,readOpenApi:[{name,allowedOperationIds}],writeOpenApi:[...]}`；`enabled=false` 时各数组为空。只返回 HTTP connector 配置中的工具名与 OpenAPI 源名/显式 operation allowlist；不返回 base URL、path、headers、credential header、schema 或 scope，不触发连接器/导入，不修改配置；无/错 admin key 401；无新表/迁移/事件。
+
 ### GET /v1/admin/connectors/mcp/schedule（v0.102）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{mcpEnabled,refreshEnabled,refreshIntervalMs,schedulerPresent}`：读取上述启动配置与 `McpRefreshScheduler` 是否注册（默认 interval 60000）。只读配置/scheduler 存在性，不返回 server/tool 名，不触发刷新，不修改 allowlist/调度或创建 scheduler；无/错 admin key 401；无新表/迁移/事件。

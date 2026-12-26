@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.108 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.109 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -107,3 +107,4 @@
 - **v0.106**：真实 Edge/Chrome 浏览器验收新增 CDP Accessibility 树断言，验证组件 region/log/status/textbox/buttons 可访问语义。
 - **v0.107**：admin-key `GET /v1/admin/oauth/token-cache` 只读返回共享 OAuth client 的内存 token 缓存元数据（无 token/secret）。
 - **v0.108**：admin-key `GET /v1/admin/health/database` 以只读 `SELECT 1` 探测数据库连通性，200/503 + `{reachable,checkedAt}`。
+- **v0.109**：admin-key `GET /v1/admin/connectors/http/catalog` 只读列出 HTTP 连接器工具名及 OpenAPI 源 allowlist。

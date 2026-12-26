@@ -166,6 +166,8 @@
 
 - admin 数据库健康检查（v0.108）：admin-only `GET /v1/admin/health/database`（不开放 CORS）用注入 DataSource 执行只读 `SELECT 1`（ResultSet.next && getInt(1)==1），成功 200/失败 503，返回 `DatabaseHealthView{reachable,checkedAt}`（Clock）；失败不返回驱动/异常/连接串/凭据；只读，无写操作/表/迁移/事件，无/错 key 401；不替代进程健康检查/Prometheus/SLA。测试覆盖 H2 200、down 503、401；更新文档/计数/PG。
 
+- HTTP 连接器工具目录只读查询（v0.109）：admin-only `GET /v1/admin/connectors/http/catalog`（不开放 CORS）读 http.enabled 与可选 HttpConnectorProperties，返回 `HttpConnectorCatalogView{enabled,readToolNames,writeToolNames,readOpenApi:[{name,allowedOperationIds}],writeOpenApi:[...]}`，disabled 全数组空；只读名称/显式 operation allowlist，不返回 base URL/path/headers/credential/schema/scope，不触发导入/连接器、不改配置；无表/迁移/事件，无/错 key 401。测试覆盖四类工具名/allowlist/禁用/401；文档/计数/PG 同步。
+
 ## 验证
 
 ```powershell
