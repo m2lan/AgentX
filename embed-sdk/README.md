@@ -34,6 +34,7 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 - `streamRun(runId, {after?, signal?})`：异步迭代器；使用 `fetch` + `ReadableStream` 解析 SSE，带 `Authorization` 头（不需要把 token 放 URL）。断线后把最后收到事件的 `sequence` 作为 `after` 再次调用续传；不自动重连。
 - `waitForRun(runId, {intervalMs?, timeoutMs?, signal?})`：轮询 `GET /v1/runs/{runId}` 直到 `succeeded`/`failed`/`cancelled`。
 - `listApprovals(runId)`：读取 run 的审批记录（owner 或同 scope approver）。
+- `listApprovalVotes(runId, approvalId)`：读取该审批的 quorum 投票历史 `{approverExternalUserId, decidedAt, reason}[]`；沿用 owner 或同 scope approver 可见性，未知/越权由服务端拒绝。
 - `listPendingApprovals({limit?, toolName?, externalUserId?, cursor?})`：读取跨 run 待审批队列，返回 `{items, nextCursor}`；`nextCursor` 取自响应头 `X-AgentX-Approval-Next-Cursor`。必须使用带 `approver` 角色的 token。
 - `approve(runId, approvalId, {reason?}?)` / `reject(runId, approvalId, {reason?}?)`：复用既有审批 API；v0.61 起可选 `reason`（省略时保持无 body 请求），v0.60 的 trim/500 字符规则由服务端执行。四眼/独立审批、RUNNING、quorum 门槛仍由服务端判定。v0.55 多审批门槛下未达门槛时返回 `status='pending'` 与 `approvalsReceived`/`requiredApprovals`，最终决定可读 `decisionReason`。
 - `decideBatch([{runId, approvalId, decision, reason?}])`：`decision` 只能是 `approve`/`reject`；每项可选 `reason`；1–50 项、逐项非原子，语义同既有批量审批接口。
@@ -89,7 +90,7 @@ node embed-sdk/test/agentx-chat.test.mjs
 node embed-sdk/test/iframe-config.test.mjs
 ```
 
-Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 7 个 SDK 测试中的审批辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理，以及 region/log/status/aria-busy/focus-visible 基础语义（5 个）；`iframe-config.test.mjs` 覆盖 fragment 配置；当前 Node 共 14 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
+Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运行列表 cursor、分块 SSE 解析、`after` 续传、轮询终态与超时，以及 7 个 SDK 测试中的审批/投票辅助方法（含待办响应头和批量体）；`agentx-chat.test.mjs` 用 jsdom 覆盖组件流式气泡/公共事件、429 安全错误、主题变量/观察属性、session-id 续接与 newSession 清理，以及 region/log/status/aria-busy/focus-visible 基础语义（5 个）；`iframe-config.test.mjs` 覆盖 fragment 配置；当前 Node 共 14 个测试。它们不进入 Maven 测试计数；`jsdom` 仅 devDependency。仍没有审批面板或完整 UI 皮肤。
 
 ## 第二宿主（Node 22）无头验收
 
@@ -98,7 +99,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.82.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.83.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

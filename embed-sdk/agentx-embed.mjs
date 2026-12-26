@@ -165,6 +165,13 @@ export class AgentXEmbedClient {
     return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}/approvals`);
   }
 
+  listApprovalVotes(runId, approvalId) {
+    return this.request(
+      'GET',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/votes`,
+    );
+  }
+
   /**
    * Cross-run pending approvals visible to an approver embed token, including
    * the server's next cursor header. Only use a token whose host-issued roles

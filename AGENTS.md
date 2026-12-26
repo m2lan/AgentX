@@ -114,6 +114,8 @@
 
 - 浏览器验收覆盖运行列表（v0.82）：`browser-host.html` 在 listSessions 后调用 `client.listRuns(session.sessionId,{limit:50})`，断言 items 包含 `started.runId`，结果只输出 `runsListed=true`。与既有 listSessions/listEvents 共用同一临时浏览器/profile/服务器并 finally 清理；敏感值扫描、公开 API、token/scope 不变。仍非跨浏览器/严格 sandbox/CSP/完整 a11y 验收；不改服务端/DB/CORS，Node 14、Maven 306 不变。
 
+- 嵌入 SDK 审批投票历史（v0.83）：`AgentXEmbedClient.listApprovalVotes(runId, approvalId)` 只调公开 `GET /v1/runs/{runId}/approvals/{approvalId}/votes`，ID 都 encodeURIComponent，仅传 caller embed token；返回服务端 `ApprovalVoteView[]`。`.d.ts` 导出 `ApprovalVoteView {approverExternalUserId; decidedAt; reason:string|null}`；不得绕过服务端 owner/同 scope approver 鉴权、不得客户端决定投票/改变 quorum/四眼/RUNNING；不新增服务端/表/迁移/事件。Node 14（SDK7/chat5/iframe2），Maven/PG 306 不变；无需改 API 路由。
+
 ## 验证
 
 ```powershell

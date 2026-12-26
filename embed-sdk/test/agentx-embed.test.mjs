@@ -268,6 +268,12 @@ test('approval helpers use the public approval endpoints and pending cursor head
       json(response, 200, [{
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
       }]);
+    } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1/votes') {
+      json(response, 200, [{
+        approverExternalUserId: 'approver-1',
+        decidedAt: '2026-12-26T00:00:00Z',
+        reason: 'looks good',
+      }]);
     } else if (url.pathname === '/v1/approvals/pending') {
       response.writeHead(200, {
         'Content-Type': 'application/json',
@@ -318,5 +324,11 @@ test('approval helpers use the public approval endpoints and pending cursor head
     });
     assert.equal((await client.approve('run_1', 'apr_1')).status, 'approved');
     assert.equal(seen[5].body, '');
+    const votes = await client.listApprovalVotes('run_1', 'apr_1');
+    assert.equal(votes[0].approverExternalUserId, 'approver-1');
+    assert.equal(votes[0].reason, 'looks good');
+    assert.equal(seen[6].method, 'GET');
+    assert.equal(seen[6].path, '/v1/runs/run_1/approvals/apr_1/votes');
+    assert.equal(seen[6].authorization, 'Bearer embed-token');
   });
 });

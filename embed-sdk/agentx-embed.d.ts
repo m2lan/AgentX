@@ -54,6 +54,12 @@ export type ApprovalDecisionInput = {
   reason?: string;
 };
 
+export interface ApprovalVoteView {
+  approverExternalUserId: string;
+  decidedAt: string;
+  reason: string | null;
+}
+
 export interface AgentXEmbedClientOptions {
   baseUrl: string;
   token: string;
@@ -84,6 +90,7 @@ export class AgentXEmbedClient {
   cancelRun(runId: string): Promise<RunView>;
   listEvents(runId: string): Promise<RunEvent[]>;
   listApprovals(runId: string): Promise<ToolApprovalView[]>;
+  listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
   listPendingApprovals(options?: {
     limit?: number;
     toolName?: string;
