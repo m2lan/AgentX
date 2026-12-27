@@ -94,6 +94,24 @@ try {
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
     throw new Error('listSessions did not include the created session');
   }
+  const titledSessions = await client.listSessions({
+    limit: 50,
+    title: 'SDK ACCEPTANCE',
+  });
+  if (!Array.isArray(titledSessions.items)
+      || !titledSessions.items.some((item) => item.sessionId === session.sessionId)
+      || titledSessions.items.some(
+        (item) => !item.title.toLowerCase().includes('sdk acceptance'))) {
+    throw new Error('listSessions title filter did not return the matching session');
+  }
+  const missingTitledSessions = await client.listSessions({
+    limit: 50,
+    title: 'no-such-browser-session-title',
+  });
+  if (!Array.isArray(missingTitledSessions.items)
+      || missingTitledSessions.items.length !== 0) {
+    throw new Error('listSessions title filter returned unexpected sessions');
+  }
   const sdkRenamed = await client.renameSession(
     session.sessionId, '  browser sdk renamed  ');
   if (sdkRenamed.title !== 'browser sdk renamed') {
@@ -315,6 +333,7 @@ try {
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
     `sessionsListed=true`,
+    `sessionsTitleFiltered=true`,
     `runsListed=true`,
     `runsStatusFiltered=true`,
     `sdkRenamed=true`,

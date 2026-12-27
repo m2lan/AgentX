@@ -264,6 +264,8 @@
 
 - 会话列表 title 子串过滤（v0.157）：GET /v1/sessions 新增可选 title，SessionService 四参 list：null 无过滤，非null strip 后1..100字符否则400，转 Locale.ROOT lowercase；先session scope/limit/cursor，再store过滤分页。SessionRepository 八参 listOwned 默认重载（null委托七参，否则UnsupportedOperationException）；InMemory标题lower contains；Jdbc参数化 AND LOWER(title) LIKE ? ESCAPE '!' 且转义 !,% ,_ 为字面。旧方法保留。Controller接title；SDK listSessions({limit,cursor,title}) 仅非undefined/null加query，d.mts title?:string。测试扩 SessionServiceTest/JdbcSessionRepositoryListTest（标题case/strip、过滤cursor、%字面）、SDK query；无schema/迁移/事件；非ASCII大小写依赖DB LOWER。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55498）。
 
+- 真实浏览器会话 title 过滤验收（v0.158）：browser-host.html 在基础 listSessions 后调用 title='SDK ACCEPTANCE' 断言含本次sessionId且所有返回标题lowercase含sdk acceptance；title='no-such-browser-session-title' 断言空数组；报告 sessionsTitleFiltered=true。0.157 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_db40d50111e8449b90ed4bdadb505aea，chatRun=run_ba39fc390c7e4865ba1390d6fa277ff2，iframeRun=run_b970f8210ffc4c899730278c9f93934e），日志 target/browser-acceptance-v0158.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.148生产代码，55498）、Node23沿用。
+
 ## 验证
 
 ```powershell
