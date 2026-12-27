@@ -4,6 +4,7 @@ import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditSummary;
+import com.agentx.platform.core.audit.ToolCallAuditTimeline;
 import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
@@ -12,6 +13,8 @@ import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
+import com.agentx.platform.protocol.ToolCallAuditBucketView;
+import com.agentx.platform.protocol.ToolCallAuditTimelineView;
 
 import java.util.Locale;
 
@@ -88,6 +91,19 @@ final class ApiViews {
             summary.completedEvents(),
             summary.failedEvents(),
             summary.tools().stream().map(ApiViews::toolCallAuditToolSummary).toList()
+        );
+    }
+
+    static ToolCallAuditTimelineView toolCallAuditTimeline(ToolCallAuditTimeline timeline) {
+        return new ToolCallAuditTimelineView(
+            timeline.from(),
+            timeline.to(),
+            timeline.bucket(),
+            timeline.buckets().stream()
+                .map(bucket -> new ToolCallAuditBucketView(
+                    bucket.bucketStart(),
+                    toolCallAuditSummary(bucket.summary())))
+                .toList()
         );
     }
 

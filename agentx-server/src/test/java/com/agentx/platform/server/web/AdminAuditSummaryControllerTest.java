@@ -12,6 +12,7 @@ import com.agentx.platform.protocol.RunEventTypes;
 import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
+import com.agentx.platform.protocol.ToolCallAuditTimelineView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -154,6 +155,30 @@ class AdminAuditSummaryControllerTest {
         assertEquals("call_1", csvLines[1].split(",")[2]);
         assertEquals("call_2", csvLines[2].split(",")[2]);
         assertEquals(3, listLimit.get());
+
+        ToolCallAuditTimelineView timeline = controller.timeline(
+            ADMIN_KEY,
+            "hour",
+            "run_1",
+            "alice",
+            "lookup_customer",
+            RunEventTypes.TOOL_CALL_STARTED,
+            from.toString(),
+            to.toString()
+        );
+        assertEquals(from, timeline.from());
+        assertEquals(to, timeline.to());
+        assertEquals("hour", timeline.bucket());
+        assertEquals(1, timeline.buckets().size());
+        assertEquals(from, timeline.buckets().get(0).bucketStart());
+        assertEquals(3, timeline.buckets().get(0).summary().totalEvents());
+        assertEquals(1, timeline.buckets().get(0).summary().startedEvents());
+        assertEquals(1, timeline.buckets().get(0).summary().completedEvents());
+        assertEquals(1, timeline.buckets().get(0).summary().failedEvents());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> controller.timeline(ADMIN_KEY, "minute",
+                    null, null, null, null, from.toString(), to.toString())).code());
 
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,

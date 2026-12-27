@@ -238,6 +238,8 @@
 
 - Prometheus JVM GC 指标（v0.144）：四参 render startedAt 非空分支遍历 ManagementFactory.getGarbageCollectorMXBeans，负 collection count/time 按0后求和，输出 agentx_jvm_gc_collections_total（整数 counter）与 agentx_jvm_gc_collection_seconds_total（gcMillis/1000，3位小数秒 counter）；三参 render 不输出。仍 admin key/no-store，无DB查询/表/迁移/事件；AdminMetricsControllerTest 增加正则断言。Maven 326/322/4 skipped，PG 326/326（55493），Node 23。
 
+- admin 全局审计时间线（v0.145）：新 GET /v1/admin/audit/tool-calls/timeline（admin key/无CORS/401）；bucket=hour|day 默认hour，其他400；复用 summary filters，from/to 必填且[from,to)<=31天。ToolCallAuditService.timelineAll 复用 validateSummaryFilter/requireSummaryWindow，经 AuditStore.findToolCallsAll 500行keyset分页扫描并按 floor(epochMillis/bucketMillis) 的UTC桶用 ToolCallAuditSummaryAccumulator 聚合，仅返回非空桶升序。新 core ToolCallAuditBucket/Timeline 与 protocol ToolCallAuditBucketView/ToolCallAuditTimelineView，ApiViews 映射；无表/迁移/事件，不返回事件行/原始内容。扩展 AdminAuditSummaryControllerTest（单小时桶 counts/非法bucket400）。Maven 326/322/4 skipped，PG 326/326（55494），Node 23。
+
 ## 验证
 
 ```powershell

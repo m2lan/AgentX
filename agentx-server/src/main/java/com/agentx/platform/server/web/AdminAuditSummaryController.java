@@ -5,9 +5,11 @@ import com.agentx.platform.core.audit.ToolCallAuditQuery;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.ToolCallAuditSummary;
 import com.agentx.platform.core.audit.ToolCallAuditSummaryQuery;
+import com.agentx.platform.core.audit.ToolCallAuditTimeline;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.ToolCallAuditView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
+import com.agentx.platform.protocol.ToolCallAuditTimelineView;
 import com.agentx.platform.server.security.AdminKeyVerifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -145,6 +147,32 @@ public class AdminAuditSummaryController {
             )
         );
         return ApiViews.toolCallAuditSummary(summary);
+    }
+
+    @GetMapping("/timeline")
+    public ToolCallAuditTimelineView timeline(
+        @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey,
+        @RequestParam(name = "bucket", required = false) String bucket,
+        @RequestParam(name = "runId", required = false) String runId,
+        @RequestParam(name = "externalUserId", required = false) String externalUserId,
+        @RequestParam(name = "toolName", required = false) String toolName,
+        @RequestParam(name = "eventType", required = false) String eventType,
+        @RequestParam(name = "from", required = false) String from,
+        @RequestParam(name = "to", required = false) String to
+    ) {
+        adminKeys.requireValid(adminKey);
+        ToolCallAuditTimeline timeline = audit.timelineAll(
+            new ToolCallAuditSummaryQuery(
+                runId,
+                externalUserId,
+                toolName,
+                eventType,
+                instant("from", from),
+                instant("to", to)
+            ),
+            bucket
+        );
+        return ApiViews.toolCallAuditTimeline(timeline);
     }
 
     private static Instant instant(String parameter, String value) {

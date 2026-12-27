@@ -6,9 +6,13 @@ import com.agentx.platform.protocol.RunEventTypes;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Scoped read access to connector tool-call audit metadata.
@@ -167,6 +171,58 @@ public final class ToolCallAuditService {
         );
         requireSummaryWindow(filter);
         return audit.summarizeAllToolCalls(filter);
+    }
+
+    /**
+     * Admin-only UTC-aligned non-empty time buckets of safe audit metadata.
+     * The bounded window, filters and scan reuse the global audit list and
+     * summary validation; only counts/tool names are returned.
+     */
+    public ToolCallAuditTimeline timelineAll(
+        ToolCallAuditSummaryQuery query,
+        String requestedBucket
+    ) {
+        Objects.requireNonNull(query, "query");
+        ToolCallAuditFilter filter = validateSummaryFilter(
+            query.runId(),
+            query.externalUserId(),
+            query.toolName(),
+            query.eventType(),
+            query.from(),
+            query.to()
+        );
+        requireSummaryWindow(filter);
+        String bucket = requestedBucket == null || requestedBucket.isBlank()
+            ? "hour"
+            : requestedBucket.strip().toLowerCase(Locale.ROOT);
+        if (!bucket.equals("hour") && !bucket.equals("day")) {
+            throw PlatformException.invalid("bucket must be hour or day");
+        }
+        long bucketMillis = bucket.equals("hour") ? 3_600_000L : 86_400_000L;
+        Map<Long, ToolCallAuditSummaryAccumulator> buckets = new TreeMap<>();
+        ToolCallAuditCursor after = null;
+        while (true) {
+            List<ToolCallAudit> rows = audit.findToolCallsAll(filter, after, 500);
+            for (ToolCallAudit row : rows) {
+                long bucketStart = Math.floorDiv(
+                    row.occurredAt().toEpochMilli(), bucketMillis) * bucketMillis;
+                buckets.computeIfAbsent(bucketStart,
+                    ignored -> new ToolCallAuditSummaryAccumulator())
+                    .add(row.eventType(), row.toolName());
+            }
+            if (rows.size() < 500) {
+                break;
+            }
+            ToolCallAudit last = rows.get(rows.size() - 1);
+            after = new ToolCallAuditCursor(last.occurredAt(), last.sequence(), last.runId());
+        }
+        List<ToolCallAuditBucket> result = new ArrayList<>(buckets.size());
+        for (Map.Entry<Long, ToolCallAuditSummaryAccumulator> entry : buckets.entrySet()) {
+            result.add(new ToolCallAuditBucket(
+                Instant.ofEpochMilli(entry.getKey()),
+                entry.getValue().finish()));
+        }
+        return new ToolCallAuditTimeline(filter.from(), filter.to(), bucket, result);
     }
 
     private static void requireSummaryWindow(ToolCallAuditFilter filter) {

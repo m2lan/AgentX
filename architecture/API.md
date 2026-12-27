@@ -399,6 +399,10 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS，无/错 key 401），跨全部 tenant/workspace/agent 的只读工具生命周期聚合；它不是 embed auditor 的替代授权，仍不返回事件行、run/call id、用户标识、参数、结果、错误文案或模型文本。查询参数与响应 `ToolCallAuditSummaryView` 同上行：`runId`、`externalUserId`、`toolName`、`eventType` 可选，`from`/`to` 必填（带 offset ISO-8601 时间，`[from,to)` 最长 31 天）；过滤在全局范围内收窄。返回 `totalEvents`/`startedEvents`/`completedEvents`/`failedEvents` 与按 `totalEvents DESC, toolName ASC` 的 `tools[]` 计数；缺失/空白工具名归 `unknown-tool`。窗口内所有匹配事件都统计，不截断/抽样，无分页/额外响应头；无新表/迁移/事件，不写库、不调用工具。见 [ADR 0122](0122-admin-audit-summary.md)。
 
+### GET /v1/admin/audit/tool-calls/timeline（v0.145）
+
+仅 `X-AgentX-Admin-Key`（不开放 CORS，无/错 key 401）。按 UTC 对齐时间桶返回全局工具生命周期聚合，过滤参数 `runId`/`externalUserId`/`toolName`/`eventType` 与上一节 summary 相同；`from`/`to` 必填且 `[from,to)` 最长 31 天。`bucket` 缺省 `hour`，只允许 `hour`/`day`，其它返回 400。响应结构为 `{from,to,bucket,buckets:[{bucketStart,summary:ToolCallAuditSummaryView}]}`：只返回有事件的桶，按 `bucketStart` 升序；`bucketStart` 是 UTC epoch 向下取整的小时/天起点（窗口非整点开始时首个桶起点可能早于 `from`）。每个 `summary` 只包含计数和工具名，不含事件行、参数、结果、错误文案或模型文本；无新表/迁移/事件或公共审计字段变化。
+
 ### GET /v1/admin/oauth/configuration（v0.105）
 
 仅 `X-AgentX-Admin-Key`（不开放 CORS）。返回 `{sharedClientsEnabled,sharedClients[],userAuthorizationEnabled,userProviders[]}`，按 name 排序。`sharedClients[]` 仅含 `{name,allowedTools,scopes,tokenUriConfigured,revocationUriConfigured,expirySkewSeconds,requestTimeoutMs}`；`userProviders[]` 仅含 `{name,allowedTools,scopes,authorizationUriConfigured,tokenUriConfigured,revocationUriConfigured,redirectUriConfigured,expirySkewSeconds,requestTimeoutMs}`。只读配置目录，不返回 clientId/clientSecret/token/URI 原文；不触发 OAuth 请求、不修改 client/provider，不返回密钥。无/错 admin key 401；无新表/迁移/事件。
