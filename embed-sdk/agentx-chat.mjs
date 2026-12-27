@@ -253,6 +253,21 @@ export class AgentXChatElement extends BaseElement {
   }
 
   /**
+   * Renames the currently owned session. The returned promise rejects when
+   * there is no active session or the server rejects the title/ownership.
+   */
+  async renameSession(title) {
+    const sessionId = this._sessionId
+      || (this.getAttribute('session-id') || '').trim();
+    if (!sessionId) {
+      throw new Error('No active session');
+    }
+    const session = await this._ensureClient().renameSession(sessionId, title);
+    this._sessionId = session?.sessionId || sessionId;
+    return session;
+  }
+
+  /**
    * Sends one message. When called from the form it uses the textarea;
    * programmatic callers may pass the text explicitly.
    */

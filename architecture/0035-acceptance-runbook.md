@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.135）
+# 验收运行手册与当前状态（v0.136）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -91,6 +91,7 @@
 | admin 全局工具调用审计导出（v0.133） | 通过（2026-12-26） | `AdminAuditSummaryControllerTest` CSV 附件/no-store/nosniff/Next-Cursor 与 maxRows=2 取前 2 行；Maven 326/322，PG 326/326（端口 55490） |
 | 拥有者会话重命名（v0.134） | 通过（2026-12-27） | `SessionServiceTest` trim/空白/超长/他人 404/updatedAt+列表重排；`JdbcSessionRepositoryListTest` 更新/回读/缺失抛错；`PlatformApiTest` HTTP 200/空白 400/Bob 404；Maven 326/322，PG 326/326（端口 55490） |
 | 嵌入 SDK `renameSession`（v0.135） | 通过（2026-12-27） | SDK 首测断言 POST `/v1/sessions/sess_1/rename`、bearer、JSON `{title}` 原样转发与 SessionView 返回；全部 Node 23（SDK10/chat7/config4/host2）；tsc strict check exit 0 |
+| `<agentx-chat>.renameSession`（v0.136） | 通过（2026-12-27） | chat 首测验证无会话 reject 与有会话 POST `/v1/sessions/sess_chat/rename`/Bearer/body 原样/返回 SessionView；Node 仍 23，tsc strict exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -120,7 +121,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.135.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.136.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -578,6 +579,10 @@ admin-key-only `GET /v1/admin/audit/tool-calls/export`（无 CORS、无/错 key 
 ## 91. 嵌入 SDK `renameSession`（已验证，v0.135）
 
 `AgentXEmbedClient.renameSession(sessionId, title)` 只 `POST /v1/sessions/{encodeURIComponent(sessionId)}/rename`，发送 caller embed bearer 与原样 `{title}`，返回 `SessionView`；不 trim/截断/绕过服务端标题校验，不发送 admin key、不缓存 token。`agentx-embed.d.mts` 增加 `renameSession(sessionId: string, title: string): Promise<SessionView>`；`agentx-embed.test.mjs` 首个 SDK 测试扩展断言 POST/路径/bearer/Content-Type/JSON body 与返回。全部 Node **23/23**（SDK10/chat7/iframe-config4/iframe-host2，日志 `target/node-v0135-*.log`），临时 TypeScript strict NodeNext check 退出 0。无服务端/API/DB 改动；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.134 生产代码，端口 55490）适用。
+
+## 92. `<agentx-chat>.renameSession`（已验证，v0.136）
+
+组件方法 `renameSession(title): Promise<SessionView>`：取 `_sessionId`，为空则回退 trim 的 `session-id` 属性；无会话 reject `Error('No active session')`。有会话则 `_ensureClient().renameSession(sessionId,title)`，返回 `SessionView` 并保留返回 `sessionId`；不 trim/不改服务端标题/所有权约束，不派发 `agentx-error`（调用方 promise 处理）。`agentx-chat.d.mts` 导入 `SessionView` 并声明方法；`agentx-chat.test.mjs` 首测在 submit 前断言无会话 reject，完成后断言用 `sess_chat` POST rename、Bearer、body `{title:'  New title  '}` 原样转发及返回 title；全部 Node **23/23**（SDK10/chat7/config4/host2，`target/node-v0136-*.log`），TypeScript strict NodeNext check 退出 0。无服务端/API/DB 改动；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.134 生产代码，端口 55490）适用。
 
 ## 解除阻塞后需要补的记录
 

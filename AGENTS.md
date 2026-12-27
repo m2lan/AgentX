@@ -220,6 +220,8 @@
 
 - 嵌入 SDK renameSession（v0.135）：AgentXEmbedClient.renameSession(sessionId,title) 只 POST /v1/sessions/{encodeURIComponent(id)}/rename，body 原样 {title}，caller embed bearer，返回 SessionView；不 trim/截断/跳过服务端约束。agentx-embed.d.mts 加声明；agentx-embed.test.mjs 首测扩展 POST/路径/bearer/content-type/body 断言；Node 仍 23（SDK10/chat7/config4/host2），tsc check exit0；无服务端/API/DB 改动，Maven 326/322/4 skipped、PG 326/326 沿用。
 
+- `<agentx-chat>.renameSession`（v0.136）：组件方法取 `_sessionId` 或 trim 的 session-id 属性，无会话 reject Error('No active session')；调用 `_ensureClient().renameSession(id,title)` 返回 SessionView 并保留返回 sessionId；不 trim/不改服务端语义，不派发 agentx-error（promise 处理）。d.mts 导入 SessionView 并声明 renameSession(title):Promise<SessionView>；chat 测试扩展无会话 reject、POST/Bearer/body 原样/返回断言；Node 仍 23，tsc exit0；无服务端改动，Maven/PG 沿用。
+
 ## 验证
 
 ```powershell

@@ -1,4 +1,4 @@
-import type { RunEvent, RunView } from './agentx-embed.mjs';
+import type { RunEvent, RunView, SessionView } from './agentx-embed.mjs';
 
 export const AGENTX_CHAT_TAG: 'agentx-chat';
 
@@ -27,6 +27,7 @@ export class AgentXChatElement extends HTMLElement {
   newSession(): void;
   cancel(): Promise<void>;
   sendMessage(text?: string): Promise<void>;
+  renameSession(title: string): Promise<SessionView>;
   addEventListener<K extends keyof AgentXChatEventMap>(
     type: K,
     listener: (this: AgentXChatElement, event: AgentXChatEventMap[K]) => void,

@@ -55,6 +55,14 @@ function fakeTransport({ failSession = false } = {}) {
         status: 'queued',
       });
     }
+    const renameMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/rename$/);
+    if (renameMatch) {
+      const body = JSON.parse(init.body || '{}');
+      return jsonResponse(200, {
+        sessionId: decodeURIComponent(renameMatch[1]),
+        title: String(body.title || '').trim(),
+      });
+    }
     if (url.pathname === '/v1/runs/run_chat/events/stream') {
       const sse = EVENTS.map((event) =>
         `id: ${event.sequence}\ndata: ${JSON.stringify(event)}\n\n`).join('');
@@ -116,12 +124,22 @@ test('Web Component creates a session, streams text into a bubble and emits even
     seenEvents.push(event.detail.type);
     messages.scrollTop = 0;
   });
+  await assert.rejects(element.renameSession('too early'), /No active session/);
 
   submit(element, 'hello');
   const run = await completed;
+  const renamed = await element.renameSession('  New title  ');
 
   assert.equal(run.status, 'succeeded');
   assert.equal(run.reply, 'AgentX echo: hello');
+  assert.equal(renamed.sessionId, 'sess_chat');
+  assert.equal(renamed.title, 'New title');
+  const renameRequest = requests.find(
+    (request) => request.path === '/v1/sessions/sess_chat/rename');
+  assert.ok(renameRequest);
+  assert.equal(renameRequest.method, 'POST');
+  assert.equal(renameRequest.authorization, 'Bearer embed-token');
+  assert.deepEqual(JSON.parse(renameRequest.body), { title: '  New title  ' });
   assert.equal(
     element.shadowRoot.querySelector('.bubble.assistant').textContent,
     'AgentX echo: hello',

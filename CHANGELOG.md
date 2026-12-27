@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.135 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.136 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -134,3 +134,4 @@
 - **v0.133**：admin-only `GET /v1/admin/audit/tool-calls/export` 导出全局 7 字段审计元数据（CSV/JSONL）。
 - **v0.134**：`POST /v1/sessions/{sessionId}/rename` 让拥有者以 1–200 字符标题重命名自己的会话。
 - **v0.135**：嵌入 `AgentXEmbedClient.renameSession(sessionId,title)` 及类型声明。
+- **v0.136**：`<agentx-chat>.renameSession(title)` 封装当前会话的拥有者重命名。
