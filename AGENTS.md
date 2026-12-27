@@ -276,6 +276,8 @@
 
 - 边界文档同步 admin 审计时间线（v0.163）：README 审计边界 bullet 删除过时“无时间分桶”，补充 v0.132/v0.133 admin全局列表/导出、v0.122全局聚合、v0.145 admin全局UTC hour/day时间线（仅计数/工具名）；剩余边界改为无通用审计平台/保留期配置/任意自定义时间桶/跨scope下钻聚合/死信队列/逐条重放。仅文档，无代码/测试变化；Maven326/322/4 skipped、PG326/326（55499）、Node23沿用。
 
+- API 审计边界同步 admin 时间线（v0.164）：architecture/API.md 错误语义后的审计边界段修正为 scoped auditor 无保留期配置/后台导出任务/时间分桶/客户端排序；admin-key-only 另有 v0.132/v0.133 跨scope列表与同步导出、v0.122 全局聚合、v0.145 UTC hour/day时间线（计数/工具名，窗口≤31天）；保留toolName/SIEM/V9语义。仅文档，无代码测试变化；Maven326/322/4 skipped、PG326/326（55499）、Node23沿用。
+
 ## 验证
 
 ```powershell
