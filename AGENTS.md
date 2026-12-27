@@ -248,6 +248,8 @@
 
 - 真实浏览器 run status 过滤验收（v0.149）：browser-host.html 在 SDK 成功 run 后 listRuns status=succeeded 断言包含 started.runId 且所有 status=succeeded，status=failed 断言 items.length=0；报告加 runsStatusFiltered=true。0.148 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_8cab7db4ca0c4ad29791e2077252f727，chatRun=run_b3713912260644b08eab7850ae6e60d7，iframeRun=run_db78265f371a4d9da92e8b44d0c74c7a），日志 target/browser-acceptance-v0149.log；无生产改动，Maven 326/322/4 skipped、PG 326/326（55495）、Node 23 沿用。
 
+- run status 过滤分页测试（v0.150）：仅扩展测试。RunServiceTest 原断言后追加 succeeded run_e（base+10s），先 status=succeeded limit10=[run_e,run_b]，再 limit1 首页run_e+cursor、用 cursor 第二页run_b+null cursor；JdbcRunStoreListBySessionTest 追加 succeeded run_e（base+4s）并用五参 listBySession limit1 验证 run_e→run_b。无生产改动；Maven 326/322/4 skipped，PG 326/326（v0.148生产代码，55495）沿用，Node23。
+
 ## 验证
 
 ```powershell

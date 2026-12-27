@@ -139,13 +139,24 @@ class RunServiceTest {
             second.items().stream().map(AgentRun::runId).toList());
         assertNull(second.nextCursor());
 
+        storeRun("run_e", session.sessionId(), base.plusSeconds(10), RunStatus.SUCCEEDED);
         RunPage failed = service.listRuns(ALICE, session.sessionId(), 10, null, "failed");
         assertEquals(List.of("run_c"),
             failed.items().stream().map(AgentRun::runId).toList());
         assertNull(failed.nextCursor());
         RunPage succeeded = service.listRuns(ALICE, session.sessionId(), 10, null, "SUCCEEDED");
-        assertEquals(List.of("run_b"),
+        assertEquals(List.of("run_e", "run_b"),
             succeeded.items().stream().map(AgentRun::runId).toList());
+        RunPage succeededFirst = service.listRuns(
+            ALICE, session.sessionId(), 1, null, "succeeded");
+        assertEquals(List.of("run_e"),
+            succeededFirst.items().stream().map(AgentRun::runId).toList());
+        assertNotNull(succeededFirst.nextCursor());
+        RunPage succeededSecond = service.listRuns(
+            ALICE, session.sessionId(), 1, succeededFirst.nextCursor(), "succeeded");
+        assertEquals(List.of("run_b"),
+            succeededSecond.items().stream().map(AgentRun::runId).toList());
+        assertNull(succeededSecond.nextCursor());
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,
                 () -> service.listRuns(ALICE, session.sessionId(), 10, null, "bogus")).code());

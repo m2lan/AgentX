@@ -65,6 +65,19 @@ class JdbcRunStoreListBySessionTest {
         assertEquals(List.of("run_a"),
             runs.listBySession("sess_a", null, null, 10, RunStatus.QUEUED).stream()
                 .map(AgentRun::runId).toList());
+        addRun(runs, "run_e", "sess_a", base.plusSeconds(4), RunStatus.SUCCEEDED);
+        List<AgentRun> succeededFirst = runs.listBySession(
+            "sess_a", null, null, 1, RunStatus.SUCCEEDED);
+        assertEquals(List.of("run_e"),
+            succeededFirst.stream().map(AgentRun::runId).toList());
+        List<AgentRun> succeededSecond = runs.listBySession(
+            "sess_a",
+            succeededFirst.get(0).createdAt(),
+            succeededFirst.get(0).runId(),
+            1,
+            RunStatus.SUCCEEDED);
+        assertEquals(List.of("run_b"),
+            succeededSecond.stream().map(AgentRun::runId).toList());
     }
 
     private static void addSession(
