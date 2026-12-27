@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.137 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.138 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -136,3 +136,4 @@
 - **v0.135**：嵌入 `AgentXEmbedClient.renameSession(sessionId,title)` 及类型声明。
 - **v0.136**：`<agentx-chat>.renameSession(title)` 封装当前会话的拥有者重命名。
 - **v0.137**：真实无头浏览器 smoke 增加 SDK/`<agentx-chat>` 会话重命名断言。
+- **v0.138**：Prometheus 新增 `agentx_jvm_heap_used_bytes` 与 `agentx_jvm_heap_max_bytes`。

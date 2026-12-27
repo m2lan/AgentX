@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -93,6 +94,10 @@ class AdminMetricsControllerTest {
                 + BigDecimal.valueOf(NOW.minusSeconds(90).toEpochMilli(), 3).toPlainString()
                 + "\n"));
         assertTrue(response.getBody().contains("agentx_app_uptime_seconds 90\n"));
+        assertTrue(Pattern.compile("(?m)^agentx_jvm_heap_used_bytes \\d+$")
+            .matcher(response.getBody()).find());
+        assertTrue(Pattern.compile("(?m)^agentx_jvm_heap_max_bytes [1-9]\\d*$")
+            .matcher(response.getBody()).find());
         assertTrue(response.getBody().contains("agentx_metrics_generated_timestamp_seconds "));
     }
 }

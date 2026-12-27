@@ -90,6 +90,15 @@ public final class RuntimeMetricsPrometheus {
             writeTypeAndHelp(out, "agentx_app_uptime_seconds",
                 "Seconds since the application instance started.", "gauge");
             out.append("agentx_app_uptime_seconds ").append(uptimeSeconds).append('\n');
+            Runtime runtime = Runtime.getRuntime();
+            long heapUsed = Math.max(0, runtime.totalMemory() - runtime.freeMemory());
+            long heapMax = Math.max(0, runtime.maxMemory());
+            writeTypeAndHelp(out, "agentx_jvm_heap_used_bytes",
+                "JVM heap memory currently in use in bytes.", "gauge");
+            out.append("agentx_jvm_heap_used_bytes ").append(heapUsed).append('\n');
+            writeTypeAndHelp(out, "agentx_jvm_heap_max_bytes",
+                "JVM maximum heap memory in bytes.", "gauge");
+            out.append("agentx_jvm_heap_max_bytes ").append(heapMax).append('\n');
         }
         writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
             "Unix timestamp of this metrics snapshot.", "gauge");
