@@ -234,6 +234,8 @@
 
 - admin 观测脚本补全局审计端点验收（v0.142）：verify-admin-observability.ps1 用 admin header 请求 /v1/admin/audit/tool-calls 断言空数组 `[]`；以当前 UTC [-1h,+1h) 窗口请求 /summary 断言 totalEvents=0；请求 /export?format=csv 断言 Content-Type text/csv 与安全 CSV 头 runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt；输出 adminAuditListed/Summarized/Exported=true。0.141 JAR 实跑通过（target/admin-observability-acceptance-v0142.log）；脚本不计 Maven，无 Java/Node/生产代码改动；Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
 
+- 真实浏览器 IME 组合态 Enter 验收（v0.143）：browser-host.html 在聊天首次发送前设置 textarea 文本并派发 KeyboardEvent key=Enter,code=Enter,bubbles,cancelable,isComposing:true；等一 tick 后断言 defaultPrevented=false、textarea 值保留、.bubble.user 数量0、aria-busy=false，然后清空继续正常发送；输出 imeEnterGuarded=true。合成 KeyboardEvent 不是真实输入法端到端。0.142 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_77dbe0434d3a4fb8b5c3abe3a15ea00a，chatRun=run_7d43ce843a464561b81844930dc337c2，iframeRun=run_4f2a38679f1148349008ae31cfcd1918），日志 target/browser-acceptance-v0143.log；无生产改动，Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
+
 ## 验证
 
 ```powershell

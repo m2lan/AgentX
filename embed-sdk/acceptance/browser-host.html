@@ -125,6 +125,26 @@ try {
   if (themeBg.toLowerCase() !== '#111827') {
     throw new Error('dark theme variable was not applied');
   }
+  const chatTextarea = chatRoot.querySelector('textarea');
+  chatTextarea.value = 'IME composing Enter';
+  const composingEnter = new KeyboardEvent('keydown', {
+    key: 'Enter',
+    code: 'Enter',
+    bubbles: true,
+    cancelable: true,
+    isComposing: true,
+  });
+  chatTextarea.dispatchEvent(composingEnter);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (composingEnter.defaultPrevented) {
+    throw new Error('composing Enter was unexpectedly prevented');
+  }
+  if (chatTextarea.value !== 'IME composing Enter'
+      || chatRoot.querySelectorAll('.bubble.user').length !== 0
+      || chatRegion.getAttribute('aria-busy') !== 'false') {
+    throw new Error('composing Enter submitted the chat message');
+  }
+  chatTextarea.value = '';
   const chatCompleted = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('chat component timed out')), 30_000);
     chat.addEventListener('agentx-run-complete', (event) => {
@@ -266,6 +286,7 @@ try {
     `runsListed=true`,
     `sdkRenamed=true`,
     `chatRenamed=true`,
+    `imeEnterGuarded=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,
     `resizeReported=true`,

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.142）
+# 验收运行手册与当前状态（v0.143）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -98,6 +98,7 @@
 | Prometheus JVM 线程/类加载指标（v0.140） | 通过（2026-12-27） | `AdminMetricsControllerTest` 正则断言 threads live/peak 与 classes loaded 为正整数；Maven 326/322，PG 326/326（端口 55492） |
 | admin 观测脚本补线程/类加载验收（v0.141） | 通过（2026-12-27） | 0.140 JAR 实跑 `ADMIN OBSERVABILITY ACCEPTANCE PASSED`，新增 prometheusJvmThreads=true / prometheusJvmClasses=true；三个 gauge 均为正整数 |
 | admin 观测脚本补全局审计端点验收（v0.142） | 通过（2026-12-27） | 0.141 JAR 实跑：adminAuditListed=true / adminAuditSummarized=true / adminAuditExported=true；空列表 `[]`、summary totalEvents=0、export 返回安全 CSV 头 |
+| 真实浏览器 IME Enter 验收（v0.143） | 通过（2026-12-27） | 0.142 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 imeEnterGuarded=true；isComposing Enter 不 preventDefault/不发送/保留输入/aria-busy=false |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -127,7 +128,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.142.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.143.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -617,6 +618,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/export`（无 CORS、无/错 key 
 
 `scripts/verify-admin-observability.ps1` 在 Prometheus 检查后使用 admin header 请求：`GET /v1/admin/audit/tool-calls` 断言 body trim 为 `[]`；以当前 UTC `[-1h,+1h)` 窗口请求 `/summary` 断言 `totalEvents=0`；请求 `/export?format=csv&from=...&to=...` 断言 Content-Type 以 `text/csv` 开头且内容以安全 CSV 头 `runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt` 开头。输出新增 `adminAuditListed=true`、`adminAuditSummarized=true`、`adminAuditExported=true`，仍只安全摘要/finally 清理；脚本不计 Maven 测试数，无 Java/Node/生产代码改动。
 `./scripts/verify-admin-observability.ps1 -ServerJar agentx-server\target\agentx-server-0.141.0-SNAPSHOT.jar` 实跑 `ADMIN OBSERVABILITY ACCEPTANCE PASSED`、version=0.141.0-SNAPSHOT、上述三个 adminAudit flags=true，日志 `target/admin-observability-acceptance-v0142.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.140 生产代码，端口 55492），Node 仍 **23**。
+
+## 99. 真实浏览器 IME 组合态 Enter 验收（已验证，v0.143）
+
+`embed-sdk/acceptance/browser-host.html` 在聊天首次发送前设置 textarea 文本并派发 `KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true,isComposing:true})`；等一个 tick 后断言 `defaultPrevented=false`、textarea 值保留、无 `.bubble.user`、`.chat` 的 `aria-busy=false`，然后清空继续原发送流程。报告新增 `imeEnterGuarded=true`。该检查只使用公开 DOM/embed API，合成事件不等同真实输入法端到端；不改服务端或组件行为。
+`./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.142.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_77dbe0434d3a4fb8b5c3abe3a15ea00a`、`chatRun=run_7d43ce843a464561b81844930dc337c2`、`iframeRun=run_4f2a38679f1148349008ae31cfcd1918`，`sdkRenamed=true`、`chatRenamed=true`、`imeEnterGuarded=true`、`a11ySemantics=true`、`hostHelperResize=true`、`theme=#111827`，日志 `target/browser-acceptance-v0143.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.140 生产代码，端口 55492），Node **23**。
 
 ## 解除阻塞后需要补的记录
 
