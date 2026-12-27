@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.162（真实浏览器审批 status 过滤验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.163（边界文档同步：admin 审计时间线）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -195,7 +195,7 @@
 - **签名密钥轮换是启动时静态 key ring**：只支持“新密钥签发、旧密钥验证、过期后移除”的手工流程；没有 KMS/HSM、自动轮换、热加载、JWKS 或 token 撤销列表。`verification-keys` 仅在启动时读取；删除仍被使用的旧验证 key 会立即撤销由它签发的未过期 token。轮换负责配置与重启，仍由宿主运维完成。
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批已有四眼与多人票数门槛，但不是顺序多级审批/条件批准**：默认由 run 所属用户的 embed token 确认；`require-independent-approver` 时 owner 即使带 `approver` 也不能自批。v0.55 的 `required-approvals` 1..10 要求不同 externalUserId 的 approver 累积投票，达到门槛才 APPROVED，任一 reject 立即 REJECTED；v0.60 支持可选决定理由（最长 500 字符，不进入公共审批事件），v0.64 支持查询投票历史；v0.22 跨 run 待审批队列支持过滤/keyset 游标，v0.26 批量决定（1–50 项、非原子，逐项复用授权），v0.29 等待时释放 worker 槽位但仍无可跨重启恢复的持久化挂起。仍没有审批人目录、权限等级、条件/自动批准、顺序多级审批链、可撤销投票、补偿对账或跨重启自动恢复。
-- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度与游标，v0.65 增加 admin 游标状态与粗粒度重置重放（下一次 tick 从最早事件至少一次重投）。仍没有通用审计平台、保留期配置、时间分桶/多维度聚合、死信队列或逐条重放。
+- **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合；v0.132/v0.133 增加 admin-key-only 全局审计列表与导出，v0.122 增加全局聚合，v0.145 增加 admin 全局 UTC hour/day 时间线（仅计数/工具名）；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度与游标，v0.65 增加 admin 游标状态与粗粒度重置重放（下一次 tick 从最早事件至少一次重投）。仍没有通用审计平台、保留期配置、任意自定义时间桶/跨 scope 下钻聚合、死信队列或逐条重放。
 - **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`，v0.22 增加 `X-AgentX-Approval-Next-Cursor`，v0.73 增加 `X-AgentX-Session-Next-Cursor`，v0.80 增加 `X-AgentX-Run-Next-Cursor`（均不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
 - **PostgreSQL 备份/恢复演练已完成（v0.47），但迁移回滚仍未做**：一次性 PostgreSQL 16 容器上已实跑 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本与全部 AgentX 表行数（`scripts/verify-postgres-backup-restore.ps1`）；v0.56 已有迁移脚本 SHA-256 校验；仍无迁移回滚（down migration）、生产级定时备份策略和长时间高并发 soak 测试。
@@ -251,7 +251,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.162.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.163.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

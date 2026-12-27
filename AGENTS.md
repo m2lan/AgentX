@@ -274,6 +274,8 @@
 
 - 真实浏览器审批 status 过滤验收（v0.162）：browser-host.html 在成功 Echo run 后调用 listApprovals(runId) 与 listApprovals(runId,{status:'pending'}) 断言均空；status:'bogus' 捕获 error.status/code 断言400/invalid_request；报告 approvalStatusFiltered=true。仅验证空审批与非法状态，有数据过滤由JDBC测试覆盖；0.161 JAR实跑通过（sdkRun=run_e518a2ad67a94501b577869d7f7cccc5，chatRun=run_1c34550a5ae841f7bd67298f09f119da，iframeRun=run_eec223803a49484d9b9d199c892e6947），日志target/browser-acceptance-v0162.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.161生产代码，55499）、Node23沿用。
 
+- 边界文档同步 admin 审计时间线（v0.163）：README 审计边界 bullet 删除过时“无时间分桶”，补充 v0.132/v0.133 admin全局列表/导出、v0.122全局聚合、v0.145 admin全局UTC hour/day时间线（仅计数/工具名）；剩余边界改为无通用审计平台/保留期配置/任意自定义时间桶/跨scope下钻聚合/死信队列/逐条重放。仅文档，无代码/测试变化；Maven326/322/4 skipped、PG326/326（55499）、Node23沿用。
+
 ## 验证
 
 ```powershell
