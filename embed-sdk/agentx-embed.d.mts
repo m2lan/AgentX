@@ -147,7 +147,7 @@ export class AgentXEmbedClient {
   ): Promise<RunView>;
   getRun(runId: string): Promise<RunView>;
   cancelRun(runId: string): Promise<RunView>;
-  listEvents(runId: string): Promise<RunEvent[]>;
+  listEvents(runId: string, options?: { after?: number }): Promise<RunEvent[]>;
   listApprovals(runId: string): Promise<ToolApprovalView[]>;
   listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
   getCurrentLimits(): Promise<CurrentLimitsView>;

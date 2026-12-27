@@ -315,6 +315,9 @@ class RunServiceTest {
 
         assertEquals(List.of(4L, 5L), tail.stream().map(RunEvent::sequence).toList());
         assertEquals(RunEventTypes.MESSAGE_DELTA, tail.get(0).type());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.eventsAfter(ALICE, run.runId(), -1)).code());
     }
 
     @Test

@@ -421,10 +421,20 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
   });
 });
 
-test('streamRun parses chunk-split SSE data and resumes with after', async () => {
+test('streamRun parses chunk-split SSE data and listEvents resumes with after', async () => {
   let seenPath = '';
   let seenAuth = '';
+  const listCalls = [];
   await withServer(async (request, response) => {
+    if (request.url === '/v1/runs/run_1/events'
+        || request.url.startsWith('/v1/runs/run_1/events?')) {
+      listCalls.push({
+        path: request.url,
+        authorization: request.headers.authorization,
+      });
+      json(response, 200, [{ sequence: 3, type: 'run.completed' }]);
+      return;
+    }
     seenPath = request.url;
     seenAuth = request.headers.authorization;
     response.writeHead(200, {
@@ -450,6 +460,14 @@ test('streamRun parses chunk-split SSE data and resumes with after', async () =>
       { sequence: 1, type: 'run.started' },
       { sequence: 2, type: 'message.delta', text: 'hel' },
       { sequence: 3, type: 'run.completed' },
+    ]);
+    assert.deepEqual(await client.listEvents('run_1'),
+      [{ sequence: 3, type: 'run.completed' }]);
+    assert.deepEqual(await client.listEvents('run_1', { after: 2 }),
+      [{ sequence: 3, type: 'run.completed' }]);
+    assert.deepEqual(listCalls, [
+      { path: '/v1/runs/run_1/events', authorization: 'Bearer embed-token' },
+      { path: '/v1/runs/run_1/events?after=2', authorization: 'Bearer embed-token' },
     ]);
   });
 });

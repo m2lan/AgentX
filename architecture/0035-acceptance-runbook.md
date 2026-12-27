@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.153）
+# 验收运行手册与当前状态（v0.154）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -109,6 +109,7 @@
 | admin 观测脚本补 GC 指标验收（v0.151） | 通过（2026-12-27） | 0.150 JAR 实跑：`prometheusJvmGc=true`；GC collections 非负整数、seconds 三小数 counter 文本正则通过 |
 | 审计时间线 day 桶测试（v0.152） | 通过（2026-12-27） | `ToolCallAuditServiceTest` 同一 500+1 数据 day 桶 reads 4→6、1 个日桶起点 2026-12-24T00:00:00Z、total/started/completed=501/500/1；Maven 326/322，PG 326/326（v0.148 生产代码） |
 | PostgreSQL 备份恢复演练重验（v0.153） | 通过（2026-12-27） | 端口 55496 全量 326/326 → `pg_dump -Fc` → 新库 `pg_restore` → schema V12/13 表行数一致；`POSTGRES BACKUP/RESTORE DRILL PASSED` |
+| 运行事件 after 增量查询（v0.154） | 通过（2026-12-27） | `GET /v1/runs/{id}/events?after=2` 公开增量过滤，负值 400/owner 404 沿用；SDK listEvents query 与无 query 路径验证；Maven 326/322，PG 326/326（端口 55497），Node 23 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -138,7 +139,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.153.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.154.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -678,6 +679,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 ## 109. PostgreSQL 备份恢复演练重验（已验证，v0.153）
 
 运行 `./scripts/verify-postgres-backup-restore.ps1 -HostPort 55496 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：先对当前生产代码执行完整 PostgreSQL 16 验收（**326/326**），再 `pg_dump -Fc` → 新建 `agentx_restore` → `pg_restore`，恢复后 `schema version after restore=12`，13 张 AgentX 表行数逐表一致：schema_version=1、session=1、run=1、run_event=7、run_idempotency=1、tool_approval=0、quota_window=0、cost_window=0、oauth_authorization_state=0、oauth_user_connection=0、audit_siem_cursor=0、tool_approval_vote=0、schema_migration_history=12。最终 `POSTGRES BACKUP/RESTORE DRILL PASSED`，日志 `target/postgres-backup-restore-v0153.log`；脚本 finally 清理一次性容器并恢复 `MAVEN_ARGS`。不增 JUnit 计数、不改生产代码/迁移；仅恢复演练，不是 PITR/生产定时备份/down migration/零停机迁移。
+
+## 110. 运行事件 after 增量查询（已验证，v0.154）
+
+`GET /v1/runs/{runId}/events` 新增可选 `after=<sequence>`：Controller 为 null 时调用原 `runs.events`，非空时调用既有 `runs.eventsAfter`；只返回 sequence 严格大于 after 的公共 `RunEvent[]`（按 sequence），省略返回全部，负数沿用存储校验 400 `invalid_request`；run owner/404 与事件字段/权限不变，无新表/迁移/事件。SDK `listEvents(runId,{after}={})` 仅 after 非 undefined/null 时以 URLSearchParams 附加 query，省略保持无 query 路径，`.d.mts` 同步。
+测试：`RunServiceTest.eventsAfterReturnsOnlyTheTail` 增加负数 INVALID_REQUEST 断言；SDK 的 `streamRun` 测试（现名 `streamRun parses chunk-split SSE data and listEvents resumes with after`）同本地 server 验证 `/v1/runs/run_1/events` 与 `/v1/runs/run_1/events?after=2`、Bearer；Node 测试方法数仍 23。Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0154.log`），tsc strict NodeNext exit 0；Docker PostgreSQL 16 **326/326**（`-HostPort 55497`，一次性容器已清理，`target/postgres-acceptance-v0154.log`）。
 
 ## 解除阻塞后需要补的记录
 

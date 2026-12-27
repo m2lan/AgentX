@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.153 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.154 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -152,3 +152,4 @@
 - **v0.151**：admin 观测验收脚本验证 Prometheus JVM GC 两个计数器的实际文本格式。
 - **v0.152**：审计时间线服务测试补充 UTC day 桶聚合与读取次数断言。
 - **v0.153**：重新执行 PostgreSQL 16 备份/恢复演练，schema V12 与 13 张 AgentX 表行数恢复一致。
+- **v0.154**：公开运行事件列表支持可选 `after` sequence 增量查询（服务/SDK 同步）。

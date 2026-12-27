@@ -256,6 +256,8 @@
 
 - PostgreSQL 备份恢复演练重验（v0.153）：运行 verify-postgres-backup-restore.ps1 -HostPort 55496 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml；当前生产代码 PG326/326 → pg_dump -Fc → agentx_restore → pg_restore → schema V12/13表行数一致（history12），POSTGRES BACKUP/RESTORE DRILL PASSED，日志 target/postgres-backup-restore-v0153.log；一次性容器 finally 清理。仅恢复演练非PITR/down migration，不改生产/测试计数，Node23。
 
+- 公开运行事件列表 after 增量查询（v0.154）：RunController GET /v1/runs/{runId}/events 增加可选 after Long；null 调 runs.events，非空调既有 runs.eventsAfter（负数沿用 store INVALID_REQUEST 400），run owner/404 与 RunEvent[] 不变。SDK listEvents(runId,{after}={}) 仅在非 undefined/null 时 URLSearchParams 加 after，否则无query；d.mts 同步。测试扩展 RunServiceTest eventsAfter 负值断言与 SDK streamRun 测试（同 local server 验证 events 与 events?after=2、bearer）。无新表/迁移/事件；Maven326/322/4 skipped、Node23/tsc0、PG326/326（55497）。
+
 ## 验证
 
 ```powershell
