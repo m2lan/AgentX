@@ -76,8 +76,17 @@ try {
     if ($info.uptimeSeconds -lt 0) { throw 'admin info returned negative uptime' }
     if (-not $info.startedAt -or -not $info.checkedAt) { throw 'admin info missing timestamps' }
 
-    $prometheus = (Invoke-WebRequest -Uri "$baseUrl/v1/admin/metrics/prometheus" `
-        -Headers $headers -TimeoutSec 10).Content
+    $promResponse = Invoke-WebRequest -Uri "$baseUrl/v1/admin/metrics/prometheus" `
+        -Headers $headers -TimeoutSec 10
+    $prometheus = $promResponse.Content
+    $promContentType = [string]($promResponse.Headers['Content-Type'] -join ',')
+    if (-not $promContentType.StartsWith('text/plain')) {
+        throw 'prometheus response did not use a text/plain content type'
+    }
+    $promCacheControl = [string]($promResponse.Headers['Cache-Control'] -join ',')
+    if ($promCacheControl -notmatch 'no-store') {
+        throw 'prometheus response did not set Cache-Control: no-store'
+    }
     if (-not $prometheus.Contains("agentx_app_info{version=`"$expectedVersion`"} 1")) {
         throw 'prometheus response did not contain the jar manifest app version'
     }
@@ -89,6 +98,16 @@ try {
         $prometheus, '(?m)^agentx_app_started_timestamp_seconds (\d+\.\d{3})$')
     if (-not $startedMatch.Success) {
         throw 'prometheus response did not contain the app start timestamp'
+    }
+    $heapUsedMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_heap_used_bytes (\d+)$')
+    if (-not $heapUsedMatch.Success) {
+        throw 'prometheus response did not contain a non-negative JVM heap used gauge'
+    }
+    $heapMaxMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_heap_max_bytes ([1-9]\d*)$')
+    if (-not $heapMaxMatch.Success) {
+        throw 'prometheus response did not contain a positive JVM heap max gauge'
     }
 
     $unauthorized = 0
@@ -104,6 +123,8 @@ try {
     Write-Output "databaseReachable=$($health.databaseReachable)"
     Write-Output "prometheusAppInfo=true"
     Write-Output "prometheusUptimeSeconds=$($uptimeMatch.Groups[1].Value)"
+    Write-Output "prometheusJvmHeap=true"
+    Write-Output 'prometheusCacheControl=no-store'
 } finally {
     if ($server -and -not $server.HasExited) {
         Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

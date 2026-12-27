@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.138）
+# 验收运行手册与当前状态（v0.139）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -94,6 +94,7 @@
 | `<agentx-chat>.renameSession`（v0.136） | 通过（2026-12-27） | chat 首测验证无会话 reject 与有会话 POST `/v1/sessions/sess_chat/rename`/Bearer/body 原样/返回 SessionView；Node 仍 23，tsc strict exit 0 |
 | 真实浏览器会话重命名 smoke（v0.137） | 通过（2026-12-27） | 0.136 JAR 实际 headless Edge/Chrome：`BROWSER SDK ACCEPTANCE PASSED`，sdkRenamed=true、chatRenamed=true、a11ySemantics=true、hostHelperResize=true、theme=#111827；见 section 93 |
 | Prometheus JVM heap 指标（v0.138） | 通过（2026-12-27） | `AdminMetricsControllerTest` 正则断言 `agentx_jvm_heap_used_bytes` 非负整数与 `agentx_jvm_heap_max_bytes` >0；Maven 326/322，PG 326/326（端口 55491） |
+| admin 观测脚本补 heap/响应头验收（v0.139） | 通过（2026-12-27） | 0.138 JAR 实跑 `ADMIN OBSERVABILITY ACCEPTANCE PASSED`，新增 prometheusJvmHeap=true / prometheusCacheControl=no-store；验证 Content-Type text/plain、no-store、heap used≥0/max>0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -123,7 +124,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.138.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.139.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -594,6 +595,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/export`（无 CORS、无/错 key 
 ## 94. Prometheus JVM heap 指标（已验证，v0.138）
 
 四参 `RuntimeMetricsPrometheus.render(..., Instant startedAt)` 在 startedAt 非空的应用信息分支内读取 `Runtime`，输出 `agentx_jvm_heap_used_bytes`（`max(0,totalMemory()-freeMemory)`）与 `agentx_jvm_heap_max_bytes`（`max(0,maxMemory)`）两个非负整数字节 gauge；三参 render 不输出这两行（保持原快照渲染兼容）。仍复用 admin key/no-store/-CORS，无新 DB 查询/表/迁移/事件。`AdminMetricsControllerTest` 用正则断言两行存在、used 非负整数与 max>0。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0138.log`），Docker PostgreSQL 16 **326/326**（`-HostPort 55491`，一次性容器已清理，`target/postgres-acceptance-v0138.log`）；Node 仍 **23**。
+
+## 95. admin 观测脚本补 heap/响应头验收（已验证，v0.139）
+
+`scripts/verify-admin-observability.ps1` 的 Prometheus 抓取现在保存响应对象，断言 Content-Type 以 `text/plain` 开头、Cache-Control 含 `no-store`、`agentx_jvm_heap_used_bytes` 为非负整数、`agentx_jvm_heap_max_bytes` 为正整数；输出新增 `prometheusJvmHeap=true` 与 `prometheusCacheControl=no-store`，仍不打印 admin key/signing secret/临时 DB 路径，finally 停止服务并删除临时 SQLite。脚本不计 Maven 测试数，无 Java/Node/生产代码改动。
+`./scripts/verify-admin-observability.ps1 -ServerJar agentx-server\target\agentx-server-0.138.0-SNAPSHOT.jar` 实跑：`ADMIN OBSERVABILITY ACCEPTANCE PASSED`、`version=0.138.0-SNAPSHOT`、`databaseReachable=True`、`prometheusAppInfo=true`、`prometheusUptimeSeconds=1`、`prometheusJvmHeap=true`、`prometheusCacheControl=no-store`，日志 `target/admin-observability-acceptance-v0139.log`。默认 Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.138 生产代码，端口 55491），Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 

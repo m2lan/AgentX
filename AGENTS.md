@@ -226,6 +226,8 @@
 
 - Prometheus JVM heap 指标（v0.138）：四参 RuntimeMetricsPrometheus.render（startedAt 非空分支）在 uptime 后输出 `agentx_jvm_heap_used_bytes`（max(0,totalMemory-freeMemory)）与 `agentx_jvm_heap_max_bytes`（max(0,maxMemory)），非负整数字节 gauge；三参 render 不输出（兼容原测试）。仍 admin key/no-store，无新DB查询/表/迁移/事件；AdminMetricsControllerTest 正则断言两行且 max>0。Maven 326/322/4 skipped，PG 326/326（55491），Node 23。
 
+- admin 观测脚本补 heap/响应头验收（v0.139）：verify-admin-observability.ps1 保存 Prometheus 响应对象并断言 Content-Type 以 text/plain 开头、Cache-Control 含 no-store、agentx_jvm_heap_used_bytes 非负整数、agentx_jvm_heap_max_bytes 为正数；输出加 prometheusJvmHeap=true/prometheusCacheControl=no-store；仍只安全摘要/finally 清理，不改 Java。0.138 JAR 实跑通过（日志 target/admin-observability-acceptance-v0139.log）；Maven 326/322/4 skipped、PG 326/326（55491）、Node 23 沿用。
+
 ## 验证
 
 ```powershell
