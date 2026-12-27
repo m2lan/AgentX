@@ -101,6 +101,13 @@ class ToolApprovalServiceTest {
         ToolApproval completed = service.list(created.run().runId()).get(0);
         assertEquals(ToolApprovalStatus.EXECUTED, completed.status());
         assertNotNull(completed.completedAt());
+        assertEquals(List.of(completed.approvalId()),
+            service.list(created.run().runId(), "executed").stream()
+                .map(ToolApproval::approvalId).toList());
+        assertTrue(service.list(created.run().runId(), "PENDING").isEmpty());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.list(created.run().runId(), "bogus")).code());
     }
 
     @Test

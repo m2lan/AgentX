@@ -181,8 +181,14 @@ export class AgentXEmbedClient {
     );
   }
 
-  listApprovals(runId) {
-    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}/approvals`);
+  listApprovals(runId, { status } = {}) {
+    const query = new URLSearchParams();
+    if (status !== undefined && status !== null) query.set('status', status);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    return this.request(
+      'GET',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals${suffix}`,
+    );
   }
 
   listApprovalVotes(runId, approvalId) {

@@ -583,5 +583,8 @@ test('approval helpers use the public approval endpoints and pending cursor head
     assert.equal(seen[6].method, 'GET');
     assert.equal(seen[6].path, '/v1/runs/run_1/approvals/apr_1/votes');
     assert.equal(seen[6].authorization, 'Bearer embed-token');
+    const filteredApprovals = await client.listApprovals('run_1', { status: 'pending' });
+    assert.equal(filteredApprovals[0].approvalId, 'apr_1');
+    assert.equal(seen.at(-1).search, '?status=pending');
   });
 });

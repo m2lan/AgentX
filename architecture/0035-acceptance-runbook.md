@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.160）
+# 验收运行手册与当前状态（v0.161）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -116,6 +116,7 @@
 | 真实浏览器会话 title 过滤验收（v0.158） | 通过（2026-12-27） | 0.157 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `sessionsTitleFiltered=true`；不区分大小写匹配本次 session，无匹配 title 空数组 |
 | JDBC 会话 title 过滤游标测试（v0.159） | 通过（2026-12-27） | `JdbcSessionRepositoryListTest` 验证 title=report 下 keyset 续页 sess_b→sess_a，以及 `%_!`/`%` 仅字面匹配 100%_! literal 而非 other bang!；Maven 326/322，PG 326/326（v0.157 生产代码） |
 | 真实浏览器空白 title 过滤验收（v0.160） | 通过（2026-12-27） | 0.159 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `sessionsTitleInvalidRejected=true`；空白 title 返回 400 `invalid_request` |
+| 审批列表 status 过滤（v0.161） | 通过（2026-12-27） | `ToolApprovalServiceTest` EXECUTED 后按 executed 过滤、PENDING 空、bogus 为 INVALID_REQUEST；SDK listApprovals status query；Maven 326/322，PG 326/326（端口 55499），Node 23 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -145,7 +146,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.160.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.161.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -719,6 +720,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 
 `embed-sdk/acceptance/browser-host.html` 在合法 title 过滤后调用 `client.listSessions({limit:50,title:'   '})`，捕获 error 的 status/code 并断言 `400`/`invalid_request`；报告新增 `sessionsTitleInvalidRejected=true`。仍仅公开 embed API、临时 SQLite/loopback/临时浏览器 profile，finally 清理；无生产/API/DB 改动。
 `./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.159.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_9b0a18d0a4ea4bd59571c786b58ce858`、`chatRun=run_6dc54dffaff2405d8712c153a3c7d6cd`、`iframeRun=run_b616a5f445e9423a8dca39bdcad460b9`，`sessionsTitleFiltered=true`、`sessionsTitleInvalidRejected=true`、`eventsAfterFiltered=true`、`runsStatusFiltered=true`、`imeEnterGuarded=true`，日志 `target/browser-acceptance-v0160.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.157 生产代码，端口 55498），Node 仍 **23**。
+
+## 117. 审批列表 status 过滤（已验证，v0.161）
+
+`GET /v1/runs/{runId}/approvals` 新增可选 `status=pending|approved|rejected|cancelled|expired|executed|failed`（strip+uppercase 解析，大小写不敏感，非法 400 `invalid_request`）。`ToolApprovalService` 新增 `list(runId,status)` 与 `list(actor,runId,status)`，旧重载委托 null；先 `requireViewableRun` 授权，再执行原 list 在非 RUNNING run 上的 PENDING→CANCELLED 归一化，然后按精确状态过滤；返回同一 `ToolApproval`/`ToolApprovalView` 字段、顺序与参数保密。`ApprovalController` 接 status；SDK `listApprovals(runId,{status})` 仅在非 undefined/null 时加 `status` query，`.d.mts` 用小写七状态字面量联合。
+测试扩展 `ToolApprovalServiceTest` 首个流程（EXECUTED 后 executed 过滤返回该审批、PENDING 空、bogus INVALID_REQUEST）与 SDK 现有 approvals 测试（`?status=pending`）；默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0161b.log`），Node **23/23**、tsc strict NodeNext exit 0；Docker PostgreSQL 16 **326/326**（`-HostPort 55499`，一次性容器已清理，`target/postgres-acceptance-v0161.log`）。无 schema/迁移/事件。
 
 ## 解除阻塞后需要补的记录
 

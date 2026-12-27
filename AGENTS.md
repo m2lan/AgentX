@@ -270,6 +270,8 @@
 
 - 真实浏览器空白 title 过滤验收（v0.160）：browser-host.html 在 title 过滤后调用 listSessions({limit:50,title:'   '})，捕获 error.status/code 断言 400 与 invalid_request，输出 sessionsTitleInvalidRejected=true。0.159 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_9b0a18d0a4ea4bd59571c786b58ce858，chatRun=run_6dc54dffaff2405d8712c153a3c7d6cd，iframeRun=run_b616a5f445e9423a8dca39bdcad460b9），日志 target/browser-acceptance-v0160.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.157生产代码，55498）、Node23沿用。
 
+- 审批列表 status 过滤（v0.161）：GET /v1/runs/{runId}/approvals 新增可选 status（七状态小写/大小写不敏感，非法400）。ToolApprovalService 新增 list(runId,status) 与 list(actor,runId,status)，旧重载委托null；先既有 requireViewableRun，再原list执行非RUNNING的PENDING→CANCELLED归一化，最后按精确状态过滤，同ToolApproval/View字段、授权、排序、参数保密。ApprovalController接status；SDK listApprovals(runId,{status}) 仅非undefined/null加query，d.mts七状态联合。测试扩展 ToolApprovalServiceTest 首个流程executed/PENDING/bogus，SDK现有approvals test query；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55499）。
+
 ## 验证
 
 ```powershell

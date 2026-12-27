@@ -202,6 +202,24 @@ public final class ToolApprovalService implements ToolApprovalGate {
      * when the run is no longer RUNNING.
      */
     public List<ToolApproval> list(String runId) {
+        return list(runId, null);
+    }
+
+    /**
+     * Lists approvals for a run, optionally narrowed by an exact status after
+     * the existing pending-cancellation normalization for non-running runs.
+     */
+    public List<ToolApproval> list(String runId, String requestedStatus) {
+        ToolApprovalStatus status = null;
+        if (requestedStatus != null) {
+            try {
+                status = ToolApprovalStatus.valueOf(
+                    requestedStatus.strip().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException exception) {
+                throw PlatformException.invalid(
+                    "status must be one of pending, approved, rejected, cancelled, expired, executed, failed");
+            }
+        }
         AgentRun run = runs.findById(runId)
             .orElseThrow(() -> PlatformException.notFound("Run not found"));
         if (run.status() != RunStatus.RUNNING) {
@@ -212,7 +230,12 @@ public final class ToolApprovalService implements ToolApprovalGate {
                 }
             }
         }
-        return approvals.findByRun(runId);
+        List<ToolApproval> found = approvals.findByRun(runId);
+        if (status == null) {
+            return found;
+        }
+        ToolApprovalStatus filter = status;
+        return found.stream().filter(approval -> approval.status() == filter).toList();
     }
 
     /**
@@ -220,8 +243,16 @@ public final class ToolApprovalService implements ToolApprovalGate {
      * scoped {@code approver}. Unknown and out-of-scope runs look the same.
      */
     public List<ToolApproval> list(Principal actor, String runId) {
+        return list(actor, runId, null);
+    }
+
+    /**
+     * Lists viewable run approvals, optionally narrowed by status after the
+     * same owner/approver and run-scope authorization as the unfiltered view.
+     */
+    public List<ToolApproval> list(Principal actor, String runId, String requestedStatus) {
         requireViewableRun(actor, runId);
-        return list(runId);
+        return list(runId, requestedStatus);
     }
 
     /**

@@ -149,7 +149,9 @@ export class AgentXEmbedClient {
   getRun(runId: string): Promise<RunView>;
   cancelRun(runId: string): Promise<RunView>;
   listEvents(runId: string, options?: { after?: number }): Promise<RunEvent[]>;
-  listApprovals(runId: string): Promise<ToolApprovalView[]>;
+  listApprovals(runId: string, options?: {
+    status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
+  }): Promise<ToolApprovalView[]>;
   listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
   listUserConnections(): Promise<OAuthUserConnectionView[]>;
