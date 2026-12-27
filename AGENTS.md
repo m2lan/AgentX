@@ -278,6 +278,8 @@
 
 - API 审计边界同步 admin 时间线（v0.164）：architecture/API.md 错误语义后的审计边界段修正为 scoped auditor 无保留期配置/后台导出任务/时间分桶/客户端排序；admin-key-only 另有 v0.132/v0.133 跨scope列表与同步导出、v0.122 全局聚合、v0.145 UTC hour/day时间线（计数/工具名，窗口≤31天）；保留toolName/SIEM/V9语义。仅文档，无代码测试变化；Maven326/322/4 skipped、PG326/326（55499）、Node23沿用。
 
+- PostgreSQL 备份恢复演练再次重验（v0.165）：运行 verify-postgres-backup-restore.ps1 -HostPort 55500 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml；当前生产代码 PG326/326 → pg_dump -Fc → agentx_restore → pg_restore → schema V12/13表行数一致（history12），POSTGRES BACKUP/RESTORE DRILL PASSED，日志 target/postgres-backup-restore-v0165.log；一次性容器 finally 清理。仅恢复演练非PITR/down migration，不改生产/测试计数，Node23。
+
 ## 验证
 
 ```powershell
