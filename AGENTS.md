@@ -268,6 +268,8 @@
 
 - JDBC 会话 title 过滤游标测试（v0.159）：仅扩展 JdbcSessionRepositoryListTest；title=report 首结果[sess_b,sess_a]，以 sess_b 的 updatedAt/sessionId 为 before keyset 再传 title=report 断言仅sess_a；追加 sess_f标题"100%_! literal"与sess_g标题"other bang!"，断言 title=%_! 只返回sess_f、title=% 也只返回sess_f，证明ESCAPE '!'下通配符按字面。无生产改动，Maven326/322/4 skipped，PG326/326（v0.157生产代码，55498）沿用，Node23。
 
+- 真实浏览器空白 title 过滤验收（v0.160）：browser-host.html 在 title 过滤后调用 listSessions({limit:50,title:'   '})，捕获 error.status/code 断言 400 与 invalid_request，输出 sessionsTitleInvalidRejected=true。0.159 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_9b0a18d0a4ea4bd59571c786b58ce858，chatRun=run_6dc54dffaff2405d8712c153a3c7d6cd，iframeRun=run_b616a5f445e9423a8dca39bdcad460b9），日志 target/browser-acceptance-v0160.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.157生产代码，55498）、Node23沿用。
+
 ## 验证
 
 ```powershell

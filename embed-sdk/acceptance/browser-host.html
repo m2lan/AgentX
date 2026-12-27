@@ -112,6 +112,17 @@ try {
       || missingTitledSessions.items.length !== 0) {
     throw new Error('listSessions title filter returned unexpected sessions');
   }
+  let invalidTitleStatus = 0;
+  let invalidTitleCode = '';
+  try {
+    await client.listSessions({ limit: 50, title: '   ' });
+  } catch (error) {
+    invalidTitleStatus = error?.status || 0;
+    invalidTitleCode = error?.code || '';
+  }
+  if (invalidTitleStatus !== 400 || invalidTitleCode !== 'invalid_request') {
+    throw new Error('listSessions did not reject a blank title filter');
+  }
   const sdkRenamed = await client.renameSession(
     session.sessionId, '  browser sdk renamed  ');
   if (sdkRenamed.title !== 'browser sdk renamed') {
@@ -334,6 +345,7 @@ try {
     `eventsAfterFiltered=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
+    `sessionsTitleInvalidRejected=true`,
     `runsListed=true`,
     `runsStatusFiltered=true`,
     `sdkRenamed=true`,
