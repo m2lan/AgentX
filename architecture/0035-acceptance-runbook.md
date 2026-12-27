@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.165）
+# 验收运行手册与当前状态（v0.166）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -121,6 +121,7 @@
 | README 审计边界同步 admin 时间线（v0.163） | 文档同步 | 更新过时“无时间分桶”描述，列出 v0.132/v0.133 全局列表/导出、v0.122 全局聚合、v0.145 UTC hour/day 时间线；无生产/测试变更 |
 | API 审计边界同步 admin 时间线（v0.164） | 文档同步 | 区分 scoped auditor 无时间分桶/后台导出任务与 admin-key-only 全局列表/导出/聚合/UTC hour-day 时间线；修正 API.md 另一处过时描述 |
 | PostgreSQL 备份恢复演练再次重验（v0.165） | 通过（2026-12-27） | 端口 55500 全量 326/326 → `pg_dump -Fc` → 新库 `pg_restore` → schema V12/13 表行数一致；`POSTGRES BACKUP/RESTORE DRILL PASSED` |
+| Node 第二宿主 SDK 验收重跑（v0.166） | 通过（2026-12-27） | 0.165 JAR + 临时 Echo/SQLite/loopback：`EMBED SDK NODE HOST ACCEPTANCE PASSED`，run=run_76bb4511601849b5aec76436302e07e0、lastSequence=7 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -150,7 +151,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.165.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.166.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -746,6 +747,10 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 ## 121. PostgreSQL 备份恢复演练再次重验（已验证，v0.165）
 
 运行 `./scripts/verify-postgres-backup-restore.ps1 -HostPort 55500 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：当前生产代码 PostgreSQL 16 全量验收 **326/326** 后，同容器 `pg_dump -Fc` → 新建 `agentx_restore` → `pg_restore`；恢复后 `schema version after restore=12`，13 张 AgentX 表行数一致（schema_version=1、session=1、run=1、run_event=7、run_idempotency=1、tool_approval/quota_window/cost_window/oauth_authorization_state/oauth_user_connection/audit_siem_cursor/tool_approval_vote=0、schema_migration_history=12），最终 `POSTGRES BACKUP/RESTORE DRILL PASSED`，日志 `target/postgres-backup-restore-v0165.log`；一次性容器 finally 清理并恢复 `MAVEN_ARGS`。不增 JUnit 计数、不改生产代码/迁移；仅恢复演练，不是 PITR/生产定时备份/down migration/零停机迁移。
+
+## 122. Node 第二宿主 SDK 验收重跑（已验证，v0.166）
+
+构建 `agentx-server-0.165.0-SNAPSHOT.jar` 后运行 `./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.165.0-SNAPSHOT.jar`：脚本启动临时 Echo 服务/SQLite/loopback，Node 宿主以 admin API 签发短时 embed token 后仅用 `AgentXEmbedClient` 完成 createSession→startRun→streamRun(SSE)→waitForRun→listEvents，finally 清理。输出 `session=sess_52cca5e8f1ee4aed8cb5a9ec87ebb2c8`、`run=run_76bb4511601849b5aec76436302e07e0`、`terminal=run.completed`、events 含 queued/started/4 deltas/completed、`lastSequence=7`、`reply=AgentX echo: hello embed sdk`、`EMBED SDK NODE HOST ACCEPTANCE PASSED`，日志 `target/embed-sdk-acceptance-v0166.log`。无生产/测试改动；Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.161 生产代码，端口 55499），Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 

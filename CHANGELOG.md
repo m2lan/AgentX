@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.165 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.166 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -164,3 +164,4 @@
 - **v0.163**：README 审计边界同步 admin 全局列表/导出/聚合/hour-day 时间线，删除过时“无时间分桶”描述。
 - **v0.164**：API 审计边界同步 scoped auditor 与 admin 全局视图，修正另一处过时时间分桶描述。
 - **v0.165**：当前生产代码再次执行 PostgreSQL 16 备份/恢复演练，schema V12 与 13 表行数一致。
+- **v0.166**：对 0.165 JAR 重跑 Node 第二宿主嵌入 SDK 端到端验收。

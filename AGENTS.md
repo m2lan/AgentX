@@ -280,6 +280,8 @@
 
 - PostgreSQL 备份恢复演练再次重验（v0.165）：运行 verify-postgres-backup-restore.ps1 -HostPort 55500 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml；当前生产代码 PG326/326 → pg_dump -Fc → agentx_restore → pg_restore → schema V12/13表行数一致（history12），POSTGRES BACKUP/RESTORE DRILL PASSED，日志 target/postgres-backup-restore-v0165.log；一次性容器 finally 清理。仅恢复演练非PITR/down migration，不改生产/测试计数，Node23。
 
+- Node 第二宿主 SDK 验收重跑（v0.166）：构建 agentx-server-0.165.0-SNAPSHOT.jar 后运行 verify-embed-sdk-acceptance.ps1；临时 Echo+SQLite/loopback，Node宿主仅AgentXEmbedClient走 createSession→startRun→streamRun(SSE)→waitForRun→listEvents；输出 session=sess_52cca5e8f1ee4aed8cb5a9ec87ebb2c8、run=run_76bb4511601849b5aec76436302e07e0、terminal=run.completed、lastSequence=7、EMBED SDK NODE HOST ACCEPTANCE PASSED；日志 target/embed-sdk-acceptance-v0166.log。无生产改动；Maven326/322/4 skipped、PG326/326（v0.161生产代码，55499）、Node23/23沿用。
+
 ## 验证
 
 ```powershell
