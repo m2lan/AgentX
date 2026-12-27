@@ -166,6 +166,17 @@ try {
         -not $auditTimeline.from -or -not $auditTimeline.to) {
         throw 'admin audit timeline was not an empty hour bucket response'
     }
+    $invalidTimelineStatus = 0
+    try {
+        Invoke-WebRequest -Uri `
+            "$baseUrl/v1/admin/audit/tool-calls/timeline?bucket=minute&$auditRange" `
+            -Headers $headers -TimeoutSec 5 | Out-Null
+    } catch {
+        $invalidTimelineStatus = [int]$_.Exception.Response.StatusCode
+    }
+    if ($invalidTimelineStatus -ne 400) {
+        throw 'admin audit timeline did not reject an invalid bucket with 400'
+    }
 
     $unauthorized = 0
     try {
@@ -189,6 +200,7 @@ try {
     Write-Output 'adminAuditSummarized=true'
     Write-Output 'adminAuditExported=true'
     Write-Output 'adminAuditTimeline=true'
+    Write-Output 'adminAuditTimelineInvalidRejected=true'
 } finally {
     if ($server -and -not $server.HasExited) {
         Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

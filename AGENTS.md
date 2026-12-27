@@ -260,6 +260,8 @@
 
 - 真实浏览器 events after 验收（v0.155）：browser-host.html 在成功后 listEvents(after=lastSequence-1) 断言单元素最终 run.completed（sequence=lastSequence），listEvents(after=lastSequence) 断言空数组；报告加 eventsAfterFiltered=true。0.154 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_06c225663a26448791f0c7645cb71bcc，chatRun=run_b4c53e62451d413daa0bd30db39fb027，iframeRun=run_d3a7092cc8b2431fa5374a00cda27745），日志 target/browser-acceptance-v0155.log；无生产改动，Maven326/322/4 skipped、PG326/326（55497，v0.148生产代码）、Node23沿用。
 
+- admin 观测脚本补时间线非法桶验收（v0.156）：verify-admin-observability.ps1 在合法 timeline 空桶后，以相同 admin header/时间窗请求 timeline?bucket=minute，捕获状态断言 400，输出 adminAuditTimelineInvalidRejected=true；仍安全摘要/finally 清理，无 Java/Node/生产改动。0.155 JAR 实跑通过（target/admin-observability-acceptance-v0156.log）；Maven326/322/4 skipped、PG326/326（55497，v0.148生产代码）、Node23沿用。
+
 ## 验证
 
 ```powershell

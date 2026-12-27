@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.155）
+# 验收运行手册与当前状态（v0.156）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -111,6 +111,7 @@
 | PostgreSQL 备份恢复演练重验（v0.153） | 通过（2026-12-27） | 端口 55496 全量 326/326 → `pg_dump -Fc` → 新库 `pg_restore` → schema V12/13 表行数一致；`POSTGRES BACKUP/RESTORE DRILL PASSED` |
 | 运行事件 after 增量查询（v0.154） | 通过（2026-12-27） | `GET /v1/runs/{id}/events?after=2` 公开增量过滤，负值 400/owner 404 沿用；SDK listEvents query 与无 query 路径验证；Maven 326/322，PG 326/326（端口 55497），Node 23 |
 | 真实浏览器 events after 验收（v0.155） | 通过（2026-12-27） | 0.154 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `eventsAfterFiltered=true`；after=lastSequence-1 仅最终事件，after=lastSequence 为空 |
+| admin 观测脚本补时间线非法桶验收（v0.156） | 通过（2026-12-27） | 0.155 JAR 实跑：`adminAuditTimelineInvalidRejected=true`；`timeline?bucket=minute` 返回 400 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -140,7 +141,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.155.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.156.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -690,6 +691,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 
 `embed-sdk/acceptance/browser-host.html` 在成功 run 的 listEvents 后新增 `client.listEvents(started.runId,{after:lastSequence-1})`，断言长度 1、元素 sequence=lastSequence/type=run.completed；随后 `after:lastSequence` 断言空数组；报告新增 `eventsAfterFiltered=true`。仍仅公开 embed API、临时 SQLite/loopback/临时浏览器 profile，finally 清理；无生产代码/API/DB 改动。
 `./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.154.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_06c225663a26448791f0c7645cb71bcc`、`chatRun=run_b4c53e62451d413daa0bd30db39fb027`、`iframeRun=run_d3a7092cc8b2431fa5374a00cda27745`，`lastSequence=7`、`eventsAfterFiltered=true`、`runsListed=true`、`runsStatusFiltered=true`、`sdkRenamed=true`、`chatRenamed=true`、`imeEnterGuarded=true`、`theme=#111827`，日志 `target/browser-acceptance-v0155.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.148 生产代码，端口 55497），Node 仍 **23**。
+
+## 112. admin 观测脚本补时间线非法桶验收（已验证，v0.156）
+
+`scripts/verify-admin-observability.ps1` 在合法 timeline 空桶断言后，以相同 admin header 与 UTC 时间窗请求 `timeline?bucket=minute`，捕获 HTTP 状态并断言 400，输出 `adminAuditTimelineInvalidRejected=true`。仍只安全摘要/finally 清理；无 Java/Node/生产代码改动，脚本不计 Maven 测试。
+`./scripts/verify-admin-observability.ps1 -ServerJar agentx-server\target\agentx-server-0.155.0-SNAPSHOT.jar` 实跑 `ADMIN OBSERVABILITY ACCEPTANCE PASSED`、version=0.155.0-SNAPSHOT、`adminAuditTimelineInvalidRejected=true`（及 adminAuditTimeline/Listed/Summarized/Exported、prometheusJvmGc=true），日志 `target/admin-observability-acceptance-v0156.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.148 生产代码，端口 55497）适用，Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 
