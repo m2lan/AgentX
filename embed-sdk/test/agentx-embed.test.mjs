@@ -176,23 +176,24 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
       baseUrl: baseUrl + '/',
       token: 'embed-token',
     });
-    const first = await client.listRuns('sess_1', { limit: 25 });
+    const first = await client.listRuns('sess_1', { limit: 25, status: 'failed' });
     assert.deepEqual(first.items.map((item) => item.runId), ['run_1']);
     assert.equal(first.nextCursor, null);
 
     const second = await client.listRuns('sess_1', {
       limit: 1,
       cursor: 'next/with space',
+      status: 'succeeded',
     });
     assert.deepEqual(second.items.map((item) => item.runId), ['run_2']);
     assert.equal(second.nextCursor, 'run-next');
     assert.equal(seen.length, 2);
     assert.equal(seen[0].method, 'GET');
     assert.equal(seen[0].path, '/v1/sessions/sess_1/runs');
-    assert.equal(seen[0].search, '?limit=25');
+    assert.equal(seen[0].search, '?limit=25&status=failed');
     assert.equal(seen[0].authorization, 'Bearer embed-token');
     assert.equal(seen[1].path, '/v1/sessions/sess_1/runs');
-    assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space');
+    assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space&status=succeeded');
   });
 });
 

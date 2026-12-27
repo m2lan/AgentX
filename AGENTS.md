@@ -244,6 +244,8 @@
 
 - admin 观测脚本补时间线验收（v0.147）：verify-admin-observability.ps1 在 list/summary/export 检查后以同 UTC [-1h,+1h) 窗口请求 /v1/admin/audit/tool-calls/timeline?bucket=hour，断言 bucket=hour、from/to 非空、@($buckets).Count=0；输出 adminAuditTimeline=true。仍安全摘要/finally 清理，无 Java/Node/生产改动。0.146 JAR 实跑通过（target/admin-observability-acceptance-v0147.log）；Maven 326/322/4 skipped、PG 326/326（55494）、Node 23 沿用。
 
+- 会话 run 列表 status 过滤（v0.148）：GET /v1/sessions/{sessionId}/runs 新增可选 status（strip+uppercase 解析 RunStatus：queued/running/succeeded/failed/cancelled；非法 400），在 session 所有权/limit/cursor 校验后于 RunStore 分页前过滤。RunStore 添加默认 listBySession(...status) 重载（null 委托旧四参；否则 UnsupportedOperationException），InMemory filter status before existing order/limit，JdbcRunStore 参数化 AND status=? 并共用 before keyset/limit；旧四参保留。RunService 加五参 listRuns，旧四参委托 null；RunController 接 status。SDK listRuns 加 status query（仅非 undefined/null），d.mts 用 RunView['status']。测试扩展 RunServiceTest/JdbcRunStoreListBySessionTest（用 markRunning+succeed/fail 种子，状态过滤）与 SDK listRuns query；Node 23、tsc exit0、Maven 326/322/4 skipped、PG 326/326（55495）；无 schema/迁移/事件。
+
 ## 验证
 
 ```powershell

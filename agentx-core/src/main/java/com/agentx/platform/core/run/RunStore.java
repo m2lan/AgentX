@@ -135,4 +135,22 @@ public interface RunStore {
         String beforeRunId,
         int limit
     );
+
+    /**
+     * Same keyset read as {@link #listBySession(String, Instant, String, int)},
+     * optionally narrowed by an exact run status. A null status preserves the
+     * unfiltered order and page size.
+     */
+    default List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status
+    ) {
+        if (status == null) {
+            return listBySession(sessionId, beforeCreatedAt, beforeRunId, limit);
+        }
+        throw new UnsupportedOperationException("Filtered run list is not supported");
+    }
 }

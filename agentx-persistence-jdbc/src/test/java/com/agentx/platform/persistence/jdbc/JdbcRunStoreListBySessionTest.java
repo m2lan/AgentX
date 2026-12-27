@@ -42,8 +42,8 @@ class JdbcRunStoreListBySessionTest {
         addSession(sessions, "sess_a", base);
         addSession(sessions, "sess_b", base);
         addRun(runs, "run_a", "sess_a", base);
-        addRun(runs, "run_b", "sess_a", base.plusSeconds(1));
-        addRun(runs, "run_c", "sess_a", base.plusSeconds(2));
+        addRun(runs, "run_b", "sess_a", base.plusSeconds(1), RunStatus.SUCCEEDED);
+        addRun(runs, "run_c", "sess_a", base.plusSeconds(2), RunStatus.FAILED);
         addRun(runs, "run_d", "sess_b", base.plusSeconds(3));
 
         List<AgentRun> first = runs.listBySession("sess_a", null, null, 2);
@@ -55,6 +55,15 @@ class JdbcRunStoreListBySessionTest {
             second.stream().map(AgentRun::runId).toList());
         assertEquals(List.of("run_d"),
             runs.listBySession("sess_b", null, null, 10).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(List.of("run_c"),
+            runs.listBySession("sess_a", null, null, 10, RunStatus.FAILED).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(List.of("run_b"),
+            runs.listBySession("sess_a", null, null, 10, RunStatus.SUCCEEDED).stream()
+                .map(AgentRun::runId).toList());
+        assertEquals(List.of("run_a"),
+            runs.listBySession("sess_a", null, null, 10, RunStatus.QUEUED).stream()
                 .map(AgentRun::runId).toList());
     }
 
@@ -69,8 +78,29 @@ class JdbcRunStoreListBySessionTest {
     private static void addRun(
         JdbcRunStore runs, String runId, String sessionId, Instant createdAt
     ) {
+        addRun(runs, runId, sessionId, createdAt, RunStatus.QUEUED);
+    }
+
+    private static void addRun(
+        JdbcRunStore runs,
+        String runId,
+        String sessionId,
+        Instant createdAt,
+        RunStatus status
+    ) {
         runs.create(new AgentRun(
             runId, sessionId, "tenant-a", "workspace-1", "alice", "agent-1",
             "hello", RunStatus.QUEUED, null, null, createdAt, null));
+        if (status == RunStatus.QUEUED) {
+            return;
+        }
+        runs.markRunning(runId, "test-worker", createdAt, createdAt.plusSeconds(60));
+        if (status == RunStatus.SUCCEEDED) {
+            runs.succeed(runId, "test-worker", "ok", createdAt.plusSeconds(1));
+        } else if (status == RunStatus.FAILED) {
+            runs.fail(runId, "test-worker", null, "failed", createdAt.plusSeconds(1));
+        } else {
+            throw new IllegalArgumentException("unsupported test status " + status);
+        }
     }
 }

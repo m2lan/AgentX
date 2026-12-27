@@ -80,9 +80,9 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 列出当前 embed bearer token 精确所属 `tenant/workspace/agent/externalUserId` 的会话，按 `(updatedAt DESC, sessionId DESC)` 排序，响应体仍是 `SessionView[]`。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Session-Next-Cursor` 的值，非法 limit/空或过长过滤/非法 cursor 返回 `400 invalid_request`。还有更多时响应头返回 `X-AgentX-Session-Next-Cursor`，末页不返回；CORS 白名单已暴露该头且不使用 `*`。游标是上一页最后一条的 keyset 位置，不是授权凭证；不会返回其他用户/agent/租户会话，所有权仍以服务端 token 解析值过滤。
 
-### GET /v1/sessions/{sessionId}/runs（v0.80）
+### GET /v1/sessions/{sessionId}/runs（v0.80；v0.148 增加 status 过滤）
 
-需要当前 embed bearer token；先按 token 四字段校验 session 所有权，未知、他人或其他 scope 的 session 返回 `404`。返回该 session 的既有 `RunView[]`，按 `(createdAt DESC, runId DESC)` keyset 排序。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Run-Next-Cursor` 的值，非法 limit/空或过长过滤/非法 cursor 返回 `400 invalid_request`；还有更多时响应头返回 `X-AgentX-Run-Next-Cursor`，末页不返回，CORS 白名单已暴露该头（不使用 `*`）。不返回 run input、prompt、工具参数/结果或审批 detail；游标不是授权凭证。
+需要当前 embed bearer token；先按 token 四字段校验 session 所有权，未知、他人或其他 scope 的 session 返回 `404`。返回该 session 的既有 `RunView[]`，按 `(createdAt DESC, runId DESC)` keyset 排序。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Run-Next-Cursor` 的值，非法 limit/空或过长过滤/非法 cursor 返回 `400 invalid_request`；还有更多时响应头返回 `X-AgentX-Run-Next-Cursor`，末页不返回，CORS 白名单已暴露该头（不使用 `*`）。v0.148 可选 `status=queued|running|succeeded|failed|cancelled`（大小写不敏感，其它值 400），在 keyset 分页前把结果收窄到该状态，游标仍只在该过滤后的顺序内续页。不返回 run input、prompt、工具参数/结果或审批 detail；游标不是授权凭证。
 
 ### POST /v1/sessions/{sessionId}/runs
 

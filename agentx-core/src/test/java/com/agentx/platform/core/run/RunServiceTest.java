@@ -125,8 +125,8 @@ class RunServiceTest {
         RunService service = service(request -> Flux.empty());
         Instant base = NOW;
         storeQueuedRun("run_a", session.sessionId(), base);
-        storeQueuedRun("run_b", session.sessionId(), base.plusSeconds(1));
-        storeQueuedRun("run_c", session.sessionId(), base.plusSeconds(2));
+        storeRun("run_b", session.sessionId(), base.plusSeconds(1), RunStatus.SUCCEEDED);
+        storeRun("run_c", session.sessionId(), base.plusSeconds(2), RunStatus.FAILED);
         AgentSession other = sessionService.create(ALICE, "other", null);
         storeQueuedRun("run_d", other.sessionId(), base.plusSeconds(3));
 
@@ -139,6 +139,17 @@ class RunServiceTest {
             second.items().stream().map(AgentRun::runId).toList());
         assertNull(second.nextCursor());
 
+        RunPage failed = service.listRuns(ALICE, session.sessionId(), 10, null, "failed");
+        assertEquals(List.of("run_c"),
+            failed.items().stream().map(AgentRun::runId).toList());
+        assertNull(failed.nextCursor());
+        RunPage succeeded = service.listRuns(ALICE, session.sessionId(), 10, null, "SUCCEEDED");
+        assertEquals(List.of("run_b"),
+            succeeded.items().stream().map(AgentRun::runId).toList());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.listRuns(ALICE, session.sessionId(), 10, null, "bogus")).code());
+
         assertEquals(PlatformException.Code.NOT_FOUND,
             assertThrows(PlatformException.class,
                 () -> service.listRuns(BOB, session.sessionId(), 2, null)).code());
@@ -150,10 +161,30 @@ class RunServiceTest {
     }
 
     private void storeQueuedRun(String runId, String sessionId, Instant createdAt) {
+        storeRun(runId, sessionId, createdAt, RunStatus.QUEUED);
+    }
+
+    private void storeRun(
+        String runId,
+        String sessionId,
+        Instant createdAt,
+        RunStatus status
+    ) {
         runStore.create(new AgentRun(
             runId, sessionId, ALICE.tenantId(), ALICE.workspaceId(),
             ALICE.externalUserId(), ALICE.agentId(), "hello",
             RunStatus.QUEUED, null, null, createdAt, null));
+        if (status == RunStatus.QUEUED) {
+            return;
+        }
+        runStore.markRunning(runId, "test-worker", createdAt, createdAt.plusSeconds(60));
+        if (status == RunStatus.SUCCEEDED) {
+            runStore.succeed(runId, "test-worker", "ok", createdAt.plusSeconds(1));
+        } else if (status == RunStatus.FAILED) {
+            runStore.fail(runId, "test-worker", null, "failed", createdAt.plusSeconds(1));
+        } else {
+            throw new IllegalArgumentException("unsupported test status " + status);
+        }
     }
 
     @Test

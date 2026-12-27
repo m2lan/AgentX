@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -461,32 +462,38 @@ public final class JdbcRunStore implements RunStore {
         String beforeRunId,
         int limit
     ) {
+        return listBySession(sessionId, beforeCreatedAt, beforeRunId, limit, null);
+    }
+
+    @Override
+    public List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status
+    ) {
         if (limit < 1) {
             return List.of();
         }
-        if (beforeCreatedAt == null) {
-            return jdbc.query(
-                "SELECT " + RUN_COLUMNS
-                    + " FROM agentx_run WHERE session_id = ?"
-                    + " ORDER BY created_at DESC, run_id DESC LIMIT ?",
-                runMapper,
-                sessionId,
-                limit
-            );
+        StringBuilder sql = new StringBuilder(
+            "SELECT " + RUN_COLUMNS + " FROM agentx_run WHERE session_id = ?");
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(sessionId);
+        if (status != null) {
+            sql.append(" AND status = ?");
+            arguments.add(status.name());
         }
-        long before = JdbcValues.timestamp(beforeCreatedAt);
-        return jdbc.query(
-            "SELECT " + RUN_COLUMNS
-                + " FROM agentx_run WHERE session_id = ?"
-                + " AND (created_at < ? OR (created_at = ? AND run_id < ?))"
-                + " ORDER BY created_at DESC, run_id DESC LIMIT ?",
-            runMapper,
-            sessionId,
-            before,
-            before,
-            beforeRunId,
-            limit
-        );
+        if (beforeCreatedAt != null) {
+            long before = JdbcValues.timestamp(beforeCreatedAt);
+            sql.append(" AND (created_at < ? OR (created_at = ? AND run_id < ?))");
+            arguments.add(before);
+            arguments.add(before);
+            arguments.add(beforeRunId);
+        }
+        sql.append(" ORDER BY created_at DESC, run_id DESC LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), runMapper, arguments.toArray());
     }
 
     private AgentRun terminalTransition(

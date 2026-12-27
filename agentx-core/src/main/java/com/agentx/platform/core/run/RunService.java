@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -391,6 +392,21 @@ public final class RunService {
         Integer requestedLimit,
         String cursor
     ) {
+        return listRuns(principal, sessionId, requestedLimit, cursor, null);
+    }
+
+    /**
+     * Lists one owned session's runs newest first, optionally narrowed by an
+     * exact status before keyset pagination so page sizes and cursors remain
+     * stable within the filtered sequence.
+     */
+    public RunPage listRuns(
+        Principal principal,
+        String sessionId,
+        Integer requestedLimit,
+        String cursor,
+        String requestedStatus
+    ) {
         sessions.requireOwned(principal, sessionId);
         int limit = requestedLimit == null ? DEFAULT_RUN_PAGE_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_RUN_PAGE_LIMIT) {
@@ -398,11 +414,22 @@ public final class RunService {
                 "limit must be between 1 and " + MAX_RUN_PAGE_LIMIT);
         }
         RunCursor after = cursor == null ? null : RunCursor.decode(cursor);
+        RunStatus status = null;
+        if (requestedStatus != null) {
+            try {
+                status = RunStatus.valueOf(
+                    requestedStatus.strip().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException exception) {
+                throw PlatformException.invalid(
+                    "status must be one of queued, running, succeeded, failed, cancelled");
+            }
+        }
         List<AgentRun> found = runs.listBySession(
             sessionId,
             after == null ? null : after.createdAt(),
             after == null ? null : after.runId(),
-            limit + 1
+            limit + 1,
+            status
         );
         boolean hasMore = found.size() > limit;
         List<AgentRun> page = hasMore ? found.subList(0, limit) : found;

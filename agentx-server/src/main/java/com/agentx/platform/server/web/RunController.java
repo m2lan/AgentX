@@ -73,10 +73,11 @@ public class RunController {
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String sessionId,
         @RequestParam(name = "limit", required = false) Integer limit,
-        @RequestParam(name = "cursor", required = false) String cursor
+        @RequestParam(name = "cursor", required = false) String cursor,
+        @RequestParam(name = "status", required = false) String status
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        RunPage page = runs.listRuns(principal, sessionId, limit, cursor);
+        RunPage page = runs.listRuns(principal, sessionId, limit, cursor, status);
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
