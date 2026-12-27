@@ -250,6 +250,8 @@
 
 - run status 过滤分页测试（v0.150）：仅扩展测试。RunServiceTest 原断言后追加 succeeded run_e（base+10s），先 status=succeeded limit10=[run_e,run_b]，再 limit1 首页run_e+cursor、用 cursor 第二页run_b+null cursor；JdbcRunStoreListBySessionTest 追加 succeeded run_e（base+4s）并用五参 listBySession limit1 验证 run_e→run_b。无生产改动；Maven 326/322/4 skipped，PG 326/326（v0.148生产代码，55495）沿用，Node23。
 
+- admin 观测脚本补 GC 指标验收（v0.151）：verify-admin-observability.ps1 新增正则校验 Prometheus 文本 agentx_jvm_gc_collections_total \d+（非负整数）与 agentx_jvm_gc_collection_seconds_total \d+\.\d{3}（三位小数），输出 prometheusJvmGc=true；仍安全摘要/finally 清理，无 Java/Node/生产改动。0.150 JAR 实跑通过（target/admin-observability-acceptance-v0151.log）；Maven 326/322/4 skipped、PG 326/326（v0.148 生产代码，55495）、Node23 沿用。
+
 ## 验证
 
 ```powershell

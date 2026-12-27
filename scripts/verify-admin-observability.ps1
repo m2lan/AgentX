@@ -124,6 +124,16 @@ try {
     if (-not $classesLoadedMatch.Success) {
         throw 'prometheus response did not contain a positive loaded-classes gauge'
     }
+    $gcCollectionsMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_gc_collections_total \d+$')
+    if (-not $gcCollectionsMatch.Success) {
+        throw 'prometheus response did not contain a non-negative GC collections counter'
+    }
+    $gcSecondsMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_gc_collection_seconds_total \d+\.\d{3}$')
+    if (-not $gcSecondsMatch.Success) {
+        throw 'prometheus response did not contain a three-decimal GC seconds counter'
+    }
 
     $auditListResponse = Invoke-WebRequest -Uri "$baseUrl/v1/admin/audit/tool-calls" `
         -Headers $headers -TimeoutSec 10
@@ -173,6 +183,7 @@ try {
     Write-Output "prometheusJvmHeap=true"
     Write-Output "prometheusJvmThreads=true"
     Write-Output "prometheusJvmClasses=true"
+    Write-Output "prometheusJvmGc=true"
     Write-Output 'prometheusCacheControl=no-store'
     Write-Output 'adminAuditListed=true'
     Write-Output 'adminAuditSummarized=true'

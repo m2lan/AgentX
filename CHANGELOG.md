@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.150 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.151 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -149,3 +149,4 @@
 - **v0.148**：会话 run 列表支持可选 `status` 过滤（服务层/JDBC/内存/SDK 同步）。
 - **v0.149**：真实无头浏览器 smoke 验证 run 列表 succeeded/failed 状态过滤。
 - **v0.150**：run status 过滤服务/JDBC 测试覆盖过滤后的 keyset 游标翻页。
+- **v0.151**：admin 观测验收脚本验证 Prometheus JVM GC 两个计数器的实际文本格式。
