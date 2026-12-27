@@ -254,6 +254,8 @@
 
 - 审计时间线 day 桶测试（v0.152）：仅扩展 ToolCallAuditServiceTest；同一500+1数据在 hour 断言后调用 timelineAll(...,"day")，断言 reads 4→6、1个日桶 bucketStart=2026-12-24T00:00:00Z、total/started/completed=501/500/1；invalid bucket 无额外读取断言更新为6。无生产改动，Maven 326/322/4 skipped，PG 326/326（v0.148生产代码，55495）沿用，Node23。
 
+- PostgreSQL 备份恢复演练重验（v0.153）：运行 verify-postgres-backup-restore.ps1 -HostPort 55496 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml；当前生产代码 PG326/326 → pg_dump -Fc → agentx_restore → pg_restore → schema V12/13表行数一致（history12），POSTGRES BACKUP/RESTORE DRILL PASSED，日志 target/postgres-backup-restore-v0153.log；一次性容器 finally 清理。仅恢复演练非PITR/down migration，不改生产/测试计数，Node23。
+
 ## 验证
 
 ```powershell
