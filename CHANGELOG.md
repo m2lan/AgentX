@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.140 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.141 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -139,3 +139,4 @@
 - **v0.138**：Prometheus 新增 `agentx_jvm_heap_used_bytes` 与 `agentx_jvm_heap_max_bytes`。
 - **v0.139**：admin 观测验收脚本验证 Prometheus heap gauge、Content-Type 与 no-store。
 - **v0.140**：Prometheus 新增 JVM 线程数/峰值与已加载类数 gauge。
+- **v0.141**：admin 观测验收脚本验证 JVM 线程/类加载 gauge。

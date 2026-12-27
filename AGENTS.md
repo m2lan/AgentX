@@ -230,6 +230,8 @@
 
 - Prometheus JVM 线程/类加载指标（v0.140）：四参 render startedAt 非空分支使用 ManagementFactory ThreadMXBean 输出 agentx_jvm_threads_live/getThreadCount 与 agentx_jvm_threads_peak/getPeakThreadCount，ClassLoadingMXBean 输出 agentx_jvm_classes_loaded/getLoadedClassCount；均正整数 gauge，三参 render 不输出。仍 admin key/no-store，无DB查询/表/迁移/事件；AdminMetricsControllerTest 正则断言三者正整数。Maven 326/322/4 skipped，PG 326/326（55492），Node 23。
 
+- admin 观测脚本补线程/类加载验收（v0.141）：verify-admin-observability.ps1 增加 agentx_jvm_threads_live/threads_peak/classes_loaded 正整数正则断言，输出 prometheusJvmThreads=true/prometheusJvmClasses=true；仍安全摘要/finally 清理，不改 Java。0.140 JAR 实跑通过（target/admin-observability-acceptance-v0141.log）；Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
+
 ## 验证
 
 ```powershell

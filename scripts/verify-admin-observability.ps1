@@ -109,6 +109,21 @@ try {
     if (-not $heapMaxMatch.Success) {
         throw 'prometheus response did not contain a positive JVM heap max gauge'
     }
+    $threadsLiveMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_threads_live ([1-9]\d*)$')
+    if (-not $threadsLiveMatch.Success) {
+        throw 'prometheus response did not contain a positive live-thread gauge'
+    }
+    $threadsPeakMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_threads_peak ([1-9]\d*)$')
+    if (-not $threadsPeakMatch.Success) {
+        throw 'prometheus response did not contain a positive peak-thread gauge'
+    }
+    $classesLoadedMatch = [regex]::Match($prometheus,
+        '(?m)^agentx_jvm_classes_loaded ([1-9]\d*)$')
+    if (-not $classesLoadedMatch.Success) {
+        throw 'prometheus response did not contain a positive loaded-classes gauge'
+    }
 
     $unauthorized = 0
     try {
@@ -124,6 +139,8 @@ try {
     Write-Output "prometheusAppInfo=true"
     Write-Output "prometheusUptimeSeconds=$($uptimeMatch.Groups[1].Value)"
     Write-Output "prometheusJvmHeap=true"
+    Write-Output "prometheusJvmThreads=true"
+    Write-Output "prometheusJvmClasses=true"
     Write-Output 'prometheusCacheControl=no-store'
 } finally {
     if ($server -and -not $server.HasExited) {
