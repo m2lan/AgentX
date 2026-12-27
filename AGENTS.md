@@ -246,6 +246,8 @@
 
 - 会话 run 列表 status 过滤（v0.148）：GET /v1/sessions/{sessionId}/runs 新增可选 status（strip+uppercase 解析 RunStatus：queued/running/succeeded/failed/cancelled；非法 400），在 session 所有权/limit/cursor 校验后于 RunStore 分页前过滤。RunStore 添加默认 listBySession(...status) 重载（null 委托旧四参；否则 UnsupportedOperationException），InMemory filter status before existing order/limit，JdbcRunStore 参数化 AND status=? 并共用 before keyset/limit；旧四参保留。RunService 加五参 listRuns，旧四参委托 null；RunController 接 status。SDK listRuns 加 status query（仅非 undefined/null），d.mts 用 RunView['status']。测试扩展 RunServiceTest/JdbcRunStoreListBySessionTest（用 markRunning+succeed/fail 种子，状态过滤）与 SDK listRuns query；Node 23、tsc exit0、Maven 326/322/4 skipped、PG 326/326（55495）；无 schema/迁移/事件。
 
+- 真实浏览器 run status 过滤验收（v0.149）：browser-host.html 在 SDK 成功 run 后 listRuns status=succeeded 断言包含 started.runId 且所有 status=succeeded，status=failed 断言 items.length=0；报告加 runsStatusFiltered=true。0.148 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_8cab7db4ca0c4ad29791e2077252f727，chatRun=run_b3713912260644b08eab7850ae6e60d7，iframeRun=run_db78265f371a4d9da92e8b44d0c74c7a），日志 target/browser-acceptance-v0149.log；无生产改动，Maven 326/322/4 skipped、PG 326/326（55495）、Node 23 沿用。
+
 ## 验证
 
 ```powershell
