@@ -89,6 +89,25 @@ try {
   if (!Array.isArray(noEventsAfter) || noEventsAfter.length !== 0) {
     throw new Error('listEvents after lastSequence was not empty');
   }
+  const approvals = await client.listApprovals(started.runId);
+  const pendingApprovals = await client.listApprovals(started.runId, {
+    status: 'pending',
+  });
+  if (!Array.isArray(approvals) || approvals.length !== 0
+      || !Array.isArray(pendingApprovals) || pendingApprovals.length !== 0) {
+    throw new Error('listApprovals did not return an empty array for the echo run');
+  }
+  let invalidApprovalStatus = 0;
+  let invalidApprovalCode = '';
+  try {
+    await client.listApprovals(started.runId, { status: 'bogus' });
+  } catch (error) {
+    invalidApprovalStatus = error?.status || 0;
+    invalidApprovalCode = error?.code || '';
+  }
+  if (invalidApprovalStatus !== 400 || invalidApprovalCode !== 'invalid_request') {
+    throw new Error('listApprovals did not reject an invalid status filter');
+  }
   const sessions = await client.listSessions({ limit: 50 });
   if (!Array.isArray(sessions.items)
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
@@ -343,6 +362,7 @@ try {
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
+    `approvalStatusFiltered=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,

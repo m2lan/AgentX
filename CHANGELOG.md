@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.161 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.162 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -160,3 +160,4 @@
 - **v0.159**：JDBC 会话 title 过滤测试覆盖过滤序列 keyset 与通配符字面转义。
 - **v0.160**：真实无头浏览器 smoke 验证空白 title 过滤返回 400 invalid_request。
 - **v0.161**：审批列表支持可选 status 过滤（核心/Controller/SDK 同步）。
+- **v0.162**：真实无头浏览器 smoke 验证审批 status 过滤及非法状态 400。

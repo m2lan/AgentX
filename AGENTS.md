@@ -272,6 +272,8 @@
 
 - 审批列表 status 过滤（v0.161）：GET /v1/runs/{runId}/approvals 新增可选 status（七状态小写/大小写不敏感，非法400）。ToolApprovalService 新增 list(runId,status) 与 list(actor,runId,status)，旧重载委托null；先既有 requireViewableRun，再原list执行非RUNNING的PENDING→CANCELLED归一化，最后按精确状态过滤，同ToolApproval/View字段、授权、排序、参数保密。ApprovalController接status；SDK listApprovals(runId,{status}) 仅非undefined/null加query，d.mts七状态联合。测试扩展 ToolApprovalServiceTest 首个流程executed/PENDING/bogus，SDK现有approvals test query；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55499）。
 
+- 真实浏览器审批 status 过滤验收（v0.162）：browser-host.html 在成功 Echo run 后调用 listApprovals(runId) 与 listApprovals(runId,{status:'pending'}) 断言均空；status:'bogus' 捕获 error.status/code 断言400/invalid_request；报告 approvalStatusFiltered=true。仅验证空审批与非法状态，有数据过滤由JDBC测试覆盖；0.161 JAR实跑通过（sdkRun=run_e518a2ad67a94501b577869d7f7cccc5，chatRun=run_1c34550a5ae841f7bd67298f09f119da，iframeRun=run_eec223803a49484d9b9d199c892e6947），日志target/browser-acceptance-v0162.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.161生产代码，55499）、Node23沿用。
+
 ## 验证
 
 ```powershell

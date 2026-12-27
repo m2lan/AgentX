@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.161（审批列表 status 过滤）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.162（真实浏览器审批 status 过滤验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -173,6 +173,7 @@
 - JDBC 会话 title 过滤游标测试（v0.159）：`JdbcSessionRepositoryListTest` 新增 `title=report` 下 before keyset 续读（sess_b→sess_a）与 `%`/`_`/`!` 按字面区分 other bang! 的断言；仅测试/文档，无生产代码变化。
 - 真实浏览器空白 title 过滤验收（v0.160）：`browser-host.html` 向真实服务提交空白 title，断言 SDK 收到 `status=400`、`code=invalid_request`，输出 `sessionsTitleInvalidRejected=true`；0.159 JAR 实跑通过，无生产代码改动。
 - 审批列表 status 过滤（v0.161）：`GET /v1/runs/{runId}/approvals` 新增可选 `status=pending|approved|rejected|cancelled|expired|executed|failed`（大小写不敏感，其它值 400）；沿既有 viewable 授权与 PENDING 取消归一化后再过滤；SDK `listApprovals(runId,{status?})` 同步；无 schema/迁移/事件，参数保密/字段不变。
+- 真实浏览器审批 status 过滤验收（v0.162）：`browser-host.html` 对 Echo run 断言 `listApprovals` 与 `status=pending` 均空，`status=bogus` 得到 400 `invalid_request`；输出 `approvalStatusFiltered=true`；0.161 JAR 实跑通过，无生产代码改动。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -250,7 +251,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.161.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.162.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
