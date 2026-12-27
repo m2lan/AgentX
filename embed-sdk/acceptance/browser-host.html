@@ -79,6 +79,15 @@ try {
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
     throw new Error('listSessions did not include the created session');
   }
+  const sdkRenamed = await client.renameSession(
+    session.sessionId, '  browser sdk renamed  ');
+  if (sdkRenamed.title !== 'browser sdk renamed') {
+    throw new Error('SDK rename did not return the trimmed title');
+  }
+  const renamedSession = await client.getSession(session.sessionId);
+  if (renamedSession.title !== 'browser sdk renamed') {
+    throw new Error('SDK rename did not persist the title');
+  }
   const runs = await client.listRuns(session.sessionId, { limit: 50 });
   if (!Array.isArray(runs.items)
       || !runs.items.some((item) => item.runId === started.runId)) {
@@ -143,6 +152,15 @@ try {
   }
   if (!chatRoot.textContent.includes(expectedReply)) {
     throw new Error('chat component did not render the expected reply');
+  }
+  const chatRenamed = await chat.renameSession('  browser chat renamed  ');
+  if (chatRenamed.title !== 'browser chat renamed'
+      || chatRenamed.sessionId !== chatRun.sessionId) {
+    throw new Error('chat renameSession did not return the owned session view');
+  }
+  const renamedChatSession = await client.getSession(chatRun.sessionId);
+  if (renamedChatSession.title !== 'browser chat renamed') {
+    throw new Error('chat renameSession did not persist the title');
   }
 
   window.__agentxA11yReady = true;
@@ -246,6 +264,8 @@ try {
     `lastSequence=${lastSequence}`,
     `sessionsListed=true`,
     `runsListed=true`,
+    `sdkRenamed=true`,
+    `chatRenamed=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,
     `resizeReported=true`,

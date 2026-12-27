@@ -222,6 +222,8 @@
 
 - `<agentx-chat>.renameSession`（v0.136）：组件方法取 `_sessionId` 或 trim 的 session-id 属性，无会话 reject Error('No active session')；调用 `_ensureClient().renameSession(id,title)` 返回 SessionView 并保留返回 sessionId；不 trim/不改服务端语义，不派发 agentx-error（promise 处理）。d.mts 导入 SessionView 并声明 renameSession(title):Promise<SessionView>；chat 测试扩展无会话 reject、POST/Bearer/body 原样/返回断言；Node 仍 23，tsc exit0；无服务端改动，Maven/PG 沿用。
 
+- 真实浏览器会话重命名 smoke（v0.137）：browser-host.html 在 SDK listSessions 后 client.renameSession(sessionId,'  browser sdk renamed  ') 并断言返回 trim 标题/getSession 读回；chat 首轮完成后 chat.renameSession('  browser chat renamed  ') 断言 sessionId/title 且 client.getSession 读回；输出 sdkRenamed=true/chatRenamed=true。仍只公开 API/临时 SQLite/loopback/临时 profile，finally 清理；无生产代码改动。0.136 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_c5c6a527904240c797c0a75f2ecab538，chatRun=run_c38af604bb4948c685aadee12367ebe0，iframeRun=run_6578d4ac4a4e4bdd8166dce7674a83ba），日志 target/browser-acceptance-v0137.log；Maven 326/322/4 skipped、PG 326/326、Node 23 沿用。
+
 ## 验证
 
 ```powershell
