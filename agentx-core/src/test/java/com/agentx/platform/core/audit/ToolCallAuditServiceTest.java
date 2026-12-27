@@ -411,13 +411,26 @@ class ToolCallAuditServiceTest {
         assertEquals(1, timeline.buckets().get(1).summary().totalEvents());
         assertEquals(1, timeline.buckets().get(1).summary().completedEvents());
 
+        ToolCallAuditTimeline daily = service.timelineAll(
+            new ToolCallAuditSummaryQuery(
+                null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(7200)),
+            "day");
+        assertEquals(6, reads.get());
+        assertEquals("day", daily.bucket());
+        assertEquals(1, daily.buckets().size());
+        assertEquals(Instant.parse("2026-12-24T00:00:00Z"),
+            daily.buckets().get(0).bucketStart());
+        assertEquals(501, daily.buckets().get(0).summary().totalEvents());
+        assertEquals(500, daily.buckets().get(0).summary().startedEvents());
+        assertEquals(1, daily.buckets().get(0).summary().completedEvents());
+
         PlatformException invalidBucket = assertThrows(PlatformException.class,
             () -> service.timelineAll(
                 new ToolCallAuditSummaryQuery(
                     null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(7200)),
                 "minute"));
         assertEquals(PlatformException.Code.INVALID_REQUEST, invalidBucket.code());
-        assertEquals(4, reads.get(), "invalid bucket must not read the store");
+        assertEquals(6, reads.get(), "invalid bucket must not read the store");
     }
 
     private static ToolCallAuditQuery query(

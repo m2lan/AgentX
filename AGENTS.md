@@ -252,6 +252,8 @@
 
 - admin 观测脚本补 GC 指标验收（v0.151）：verify-admin-observability.ps1 新增正则校验 Prometheus 文本 agentx_jvm_gc_collections_total \d+（非负整数）与 agentx_jvm_gc_collection_seconds_total \d+\.\d{3}（三位小数），输出 prometheusJvmGc=true；仍安全摘要/finally 清理，无 Java/Node/生产改动。0.150 JAR 实跑通过（target/admin-observability-acceptance-v0151.log）；Maven 326/322/4 skipped、PG 326/326（v0.148 生产代码，55495）、Node23 沿用。
 
+- 审计时间线 day 桶测试（v0.152）：仅扩展 ToolCallAuditServiceTest；同一500+1数据在 hour 断言后调用 timelineAll(...,"day")，断言 reads 4→6、1个日桶 bucketStart=2026-12-24T00:00:00Z、total/started/completed=501/500/1；invalid bucket 无额外读取断言更新为6。无生产改动，Maven 326/322/4 skipped，PG 326/326（v0.148生产代码，55495）沿用，Node23。
+
 ## 验证
 
 ```powershell
