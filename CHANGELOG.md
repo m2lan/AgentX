@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.145 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.146 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -144,3 +144,4 @@
 - **v0.143**：真实无头浏览器 smoke 增加 IME 组合态 Enter 保护断言。
 - **v0.144**：Prometheus 新增 JVM GC 次数/累计耗时 counter。
 - **v0.145**：admin-only `GET /v1/admin/audit/tool-calls/timeline` 返回 hour/day 桶聚合。
+- **v0.146**：审计时间线服务测试覆盖跨小时多桶、500 行分页续读与非法 bucket。

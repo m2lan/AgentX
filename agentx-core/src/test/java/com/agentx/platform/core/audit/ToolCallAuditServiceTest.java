@@ -350,8 +350,25 @@ class ToolCallAuditServiceTest {
             last.occurredAt(), last.sequence(), last.runId());
         AtomicReference<ToolCallAuditCursor> observedAfter = new AtomicReference<>();
         AtomicInteger reads = new AtomicInteger();
-        ToolCallAuditService service = new ToolCallAuditService(
-            (tenant, workspace, agent, filter, after, limit) -> {
+        AuditStore store = new AuditStore() {
+            @Override
+            public List<ToolCallAudit> findToolCalls(
+                String tenantId,
+                String workspaceId,
+                String agentId,
+                ToolCallAuditFilter filter,
+                ToolCallAuditCursor after,
+                int limit
+            ) {
+                return findToolCallsAll(filter, after, limit);
+            }
+
+            @Override
+            public List<ToolCallAudit> findToolCallsAll(
+                ToolCallAuditFilter filter,
+                ToolCallAuditCursor after,
+                int limit
+            ) {
                 assertEquals(500, limit);
                 reads.incrementAndGet();
                 if (after == null) {
@@ -360,12 +377,14 @@ class ToolCallAuditServiceTest {
                 observedAfter.set(after);
                 return List.of(new ToolCallAudit("run_page", "alice", "call_last",
                     "create_note", RunEventTypes.TOOL_CALL_COMPLETED, 501,
-                    NOW.plusSeconds(500)));
-            });
+                    NOW.plusSeconds(3600)));
+            }
+        };
+        ToolCallAuditService service = new ToolCallAuditService(store);
 
         ToolCallAuditSummary summary = service.summary(AUDITOR,
             new ToolCallAuditSummaryQuery(
-                null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(3600)));
+                null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(7200)));
 
         assertEquals(2, reads.get());
         assertEquals(expectedAfter, observedAfter.get());
@@ -377,6 +396,28 @@ class ToolCallAuditServiceTest {
             new ToolCallAuditToolSummary("lookup_customer", 500, 500, 0, 0),
             new ToolCallAuditToolSummary("create_note", 1, 0, 1, 0)
         ), summary.tools());
+
+        ToolCallAuditTimeline timeline = service.timelineAll(
+            new ToolCallAuditSummaryQuery(
+                null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(7200)),
+            "hour");
+        assertEquals(4, reads.get());
+        assertEquals("hour", timeline.bucket());
+        assertEquals(2, timeline.buckets().size());
+        assertEquals(NOW, timeline.buckets().get(0).bucketStart());
+        assertEquals(500, timeline.buckets().get(0).summary().totalEvents());
+        assertEquals(500, timeline.buckets().get(0).summary().startedEvents());
+        assertEquals(NOW.plusSeconds(3600), timeline.buckets().get(1).bucketStart());
+        assertEquals(1, timeline.buckets().get(1).summary().totalEvents());
+        assertEquals(1, timeline.buckets().get(1).summary().completedEvents());
+
+        PlatformException invalidBucket = assertThrows(PlatformException.class,
+            () -> service.timelineAll(
+                new ToolCallAuditSummaryQuery(
+                    null, null, null, null, NOW.minusSeconds(1), NOW.plusSeconds(7200)),
+                "minute"));
+        assertEquals(PlatformException.Code.INVALID_REQUEST, invalidBucket.code());
+        assertEquals(4, reads.get(), "invalid bucket must not read the store");
     }
 
     private static ToolCallAuditQuery query(

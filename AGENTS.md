@@ -240,6 +240,8 @@
 
 - admin 全局审计时间线（v0.145）：新 GET /v1/admin/audit/tool-calls/timeline（admin key/无CORS/401）；bucket=hour|day 默认hour，其他400；复用 summary filters，from/to 必填且[from,to)<=31天。ToolCallAuditService.timelineAll 复用 validateSummaryFilter/requireSummaryWindow，经 AuditStore.findToolCallsAll 500行keyset分页扫描并按 floor(epochMillis/bucketMillis) 的UTC桶用 ToolCallAuditSummaryAccumulator 聚合，仅返回非空桶升序。新 core ToolCallAuditBucket/Timeline 与 protocol ToolCallAuditBucketView/ToolCallAuditTimelineView，ApiViews 映射；无表/迁移/事件，不返回事件行/原始内容。扩展 AdminAuditSummaryControllerTest（单小时桶 counts/非法bucket400）。Maven 326/322/4 skipped，PG 326/326（55494），Node 23。
 
+- 审计时间线多桶分页测试（v0.146）：ToolCallAuditServiceTest 的 summaryDefaultStoreImplementationReadsEveryPageWithoutDuplicates 改为匿名 AuditStore 同时实现 findToolCalls/findToolCallsAll；第一页 500 started 在08时，第二页1 completed在09时；timelineAll hour 断言读取2→4次、两桶 bucketStart=NOW/NOW+3600、500/1计数；bucket=minute INVALID_REQUEST 不再读store。仅测试/文档，无生产改动；Maven 326/322/4 skipped，PG 326/326（v0.145 生产代码，55494）沿用，Node23。
+
 ## 验证
 
 ```powershell

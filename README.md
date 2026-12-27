@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.145（admin 全局审计时间线 hour/day 桶）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.146（审计时间线多桶分页测试）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -157,6 +157,7 @@
 - 真实浏览器 IME Enter 验收（v0.143）：`browser-host.html` 在聊天发送前派发 `KeyboardEvent({key:'Enter',isComposing:true})`，断言不被 preventDefault、textarea 文本保留、无 user bubble、aria-busy=false；报告 `imeEnterGuarded=true`。0.142 JAR 实跑通过，无服务端/API/DB 改动。
 - Prometheus JVM GC 指标（v0.144）：新增 `agentx_jvm_gc_collections_total`（所有 GarbageCollectorMXBean 的 collection count 之和）与 `agentx_jvm_gc_collection_seconds_total`（collection time 毫秒转 3 位小数秒的累计和），均为 counter，负值视为未定义按 0；仍 admin key/no-store，无新表/迁移/事件。
 - admin 全局审计时间线（v0.145）：admin-key-only `GET /v1/admin/audit/tool-calls/timeline`，`bucket=hour|day`（默认 hour），要求 `from`/`to` 且 `[from,to)` 最长 31 天；复用全局 summary 过滤，返回非空 UTC 对齐桶（bucketStart + 既有计数/工具聚合 view，按桶开始升序），不返回事件行或工具内容；无新表/迁移/事件。
+- 审计时间线多桶分页测试（v0.146）：`ToolCallAuditServiceTest` 扩展 500+1 跨两小时桶、跨页 cursor 续读、两 bucketStart/counts 与非法 `bucket=minute` 不读 store 的断言；仅测试/文档，无生产代码变化。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -234,7 +235,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.145.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.146.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

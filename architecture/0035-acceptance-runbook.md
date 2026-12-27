@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.145）
+# 验收运行手册与当前状态（v0.146）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -101,6 +101,7 @@
 | 真实浏览器 IME Enter 验收（v0.143） | 通过（2026-12-27） | 0.142 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 imeEnterGuarded=true；isComposing Enter 不 preventDefault/不发送/保留输入/aria-busy=false |
 | Prometheus JVM GC 指标（v0.144） | 通过（2026-12-27） | `AdminMetricsControllerTest` 正则断言 collections_total 非负整数与 seconds_total 3位小数 counter；Maven 326/322，PG 326/326（端口 55494） |
 | admin 全局审计时间线（v0.145） | 通过（2026-12-27） | `AdminAuditSummaryControllerTest` stub 3 行事件聚合为单小时桶（total/started/completed/failed=3/1/1/1），非法 `bucket=minute` 400；Maven 326/322，PG 326/326（端口 55494） |
+| 审计时间线多桶分页测试（v0.146） | 通过（2026-12-27） | `ToolCallAuditServiceTest` 的 500+1 事件跨 08/09 两小时桶，timelineAll 续读共 4 次 store reads、桶计数 500/1；非法 bucket 不再读 store；Maven 326/322，PG 326/326（v0.145 生产代码） |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -130,7 +131,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.145.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.146.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -634,6 +635,10 @@ admin-key-only `GET /v1/admin/audit/tool-calls/export`（无 CORS、无/错 key 
 
 admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 key 401）：`bucket` 缺省 `hour`、只允许 `hour`/`day`（其它 400）；过滤 `runId`/`externalUserId`/`toolName`/`eventType` 与 summary 相同，`from`/`to` 必填且 `[from,to)` ≤31 天。`ToolCallAuditService.timelineAll` 复用 `validateSummaryFilter`/`requireSummaryWindow` 与 `AuditStore.findToolCallsAll` 的 500 行 keyset 分页，按 `floor(epochMillis/bucketMillis)` UTC 对齐桶用 `ToolCallAuditSummaryAccumulator` 聚合；只返回有事件的桶且 bucketStart 升序。新 `ToolCallAuditBucket`/`ToolCallAuditTimeline` 与 `ToolCallAuditBucketView`/`ToolCallAuditTimelineView`，`ApiViews` 映射；每个桶的 `summary` 仍仅计数/工具名，无事件行/参数/结果/错误/模型文本；无新表/迁移/事件，scoped auditor 接口与 summary/list/export 语义不变。
 `AdminAuditSummaryControllerTest` 扩展现有 stub 验证单小时桶的 total/start/complete/fail=3/1/1/1 及非法 bucket 400；默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0145.log`），Docker PostgreSQL 16 **326/326**（`-HostPort 55494`，一次性容器已清理，`target/postgres-acceptance-v0145.log`）；Node 仍 **23**。
+
+## 102. 审计时间线多桶分页测试（已验证，v0.146）
+
+`ToolCallAuditServiceTest.summaryDefaultStoreImplementationReadsEveryPageWithoutDuplicates` 改为匿名 `AuditStore` 同时实现 `findToolCalls`/`findToolCallsAll`：第一页 500 条 `lookup_customer` started 事件在 08:00–08:08，第二页 1 条 `create_note` completed 在 09:00（测试窗口扩为 `[NOW-1s,NOW+7200s)`）。保留原 summary 断言后，`timelineAll(...,"hour")` 断言读取次数 2→4、两个 bucketStart 为 NOW/NOW+3600、第一桶 total/started=500/500、第二桶 total/completed=1/1；`bucket="minute"` 返回 400 且不增加 store reads。仅测试/文档，无生产行为/API/DB 变化；默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0146.log`），PostgreSQL 16 **326/326**（v0.145 生产代码，端口 55494）适用；Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 
