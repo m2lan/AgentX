@@ -148,6 +148,14 @@ try {
             $auditCsv.Content.TrimStart().StartsWith($auditCsvHeader))) {
         throw 'admin audit export did not return the safe CSV header'
     }
+    $auditTimeline = Invoke-RestMethod -Uri `
+        "$baseUrl/v1/admin/audit/tool-calls/timeline?bucket=hour&$auditRange" `
+        -Headers $headers -TimeoutSec 10
+    if ($auditTimeline.bucket -ne 'hour' -or
+        @($auditTimeline.buckets).Count -ne 0 -or
+        -not $auditTimeline.from -or -not $auditTimeline.to) {
+        throw 'admin audit timeline was not an empty hour bucket response'
+    }
 
     $unauthorized = 0
     try {
@@ -169,6 +177,7 @@ try {
     Write-Output 'adminAuditListed=true'
     Write-Output 'adminAuditSummarized=true'
     Write-Output 'adminAuditExported=true'
+    Write-Output 'adminAuditTimeline=true'
 } finally {
     if ($server -and -not $server.HasExited) {
         Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

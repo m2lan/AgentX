@@ -242,6 +242,8 @@
 
 - 审计时间线多桶分页测试（v0.146）：ToolCallAuditServiceTest 的 summaryDefaultStoreImplementationReadsEveryPageWithoutDuplicates 改为匿名 AuditStore 同时实现 findToolCalls/findToolCallsAll；第一页 500 started 在08时，第二页1 completed在09时；timelineAll hour 断言读取2→4次、两桶 bucketStart=NOW/NOW+3600、500/1计数；bucket=minute INVALID_REQUEST 不再读store。仅测试/文档，无生产改动；Maven 326/322/4 skipped，PG 326/326（v0.145 生产代码，55494）沿用，Node23。
 
+- admin 观测脚本补时间线验收（v0.147）：verify-admin-observability.ps1 在 list/summary/export 检查后以同 UTC [-1h,+1h) 窗口请求 /v1/admin/audit/tool-calls/timeline?bucket=hour，断言 bucket=hour、from/to 非空、@($buckets).Count=0；输出 adminAuditTimeline=true。仍安全摘要/finally 清理，无 Java/Node/生产改动。0.146 JAR 实跑通过（target/admin-observability-acceptance-v0147.log）；Maven 326/322/4 skipped、PG 326/326（55494）、Node 23 沿用。
+
 ## 验证
 
 ```powershell
