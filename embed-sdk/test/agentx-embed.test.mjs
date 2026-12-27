@@ -41,6 +41,8 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
     });
     if (url.pathname === '/v1/sessions') {
       json(response, 200, { sessionId: 'sess_1', title: 'demo' });
+    } else if (url.pathname === '/v1/sessions/sess_1/rename') {
+      json(response, 200, { sessionId: 'sess_1', title: 'renamed' });
     } else {
       json(response, 202, { runId: 'run_1', sessionId: 'sess_1', status: 'queued' });
     }
@@ -50,8 +52,10 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
     assert.equal(session.sessionId, 'sess_1');
     const run = await client.startRun('sess_1', 'hello', { idempotencyKey: 'key-1' });
     assert.equal(run.runId, 'run_1');
+    const renamed = await client.renameSession('sess_1', '  New title  ');
+    assert.equal(renamed.title, 'renamed');
 
-    assert.equal(seen.length, 2);
+    assert.equal(seen.length, 3);
     assert.equal(seen[0].method, 'POST');
     assert.equal(seen[0].path, '/v1/sessions');
     assert.equal(seen[0].authorization, 'Bearer embed-token');
@@ -64,6 +68,11 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
     assert.equal(seen[1].path, '/v1/sessions/sess_1/runs');
     assert.equal(seen[1].idempotencyKey, 'key-1');
     assert.deepEqual(JSON.parse(seen[1].body), { message: 'hello' });
+    assert.equal(seen[2].method, 'POST');
+    assert.equal(seen[2].path, '/v1/sessions/sess_1/rename');
+    assert.equal(seen[2].authorization, 'Bearer embed-token');
+    assert.equal(seen[2].contentType, 'application/json');
+    assert.deepEqual(JSON.parse(seen[2].body), { title: '  New title  ' });
   });
 });
 

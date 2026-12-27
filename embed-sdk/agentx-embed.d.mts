@@ -130,6 +130,7 @@ export class AgentXEmbedClient {
     context?: Record<string, unknown>;
   }): Promise<SessionView>;
   getSession(sessionId: string): Promise<SessionView>;
+  renameSession(sessionId: string, title: string): Promise<SessionView>;
   listSessions(options?: {
     limit?: number;
     cursor?: string;

@@ -102,6 +102,18 @@ export class AgentXEmbedClient {
   }
 
   /**
+   * Renames an owned session. The server still validates ownership and the
+   * title constraints; the SDK forwards the title unchanged in a JSON body.
+   */
+  renameSession(sessionId, title) {
+    return this.request(
+      'POST',
+      `/v1/sessions/${encodeURIComponent(sessionId)}/rename`,
+      { body: { title } },
+    );
+  }
+
+  /**
    * Lists sessions owned by the embed token's exact tenant/workspace/agent/
    * externalUserId scope, with the server's opaque keyset next cursor.
    */
