@@ -262,6 +262,8 @@
 
 - admin 观测脚本补时间线非法桶验收（v0.156）：verify-admin-observability.ps1 在合法 timeline 空桶后，以相同 admin header/时间窗请求 timeline?bucket=minute，捕获状态断言 400，输出 adminAuditTimelineInvalidRejected=true；仍安全摘要/finally 清理，无 Java/Node/生产改动。0.155 JAR 实跑通过（target/admin-observability-acceptance-v0156.log）；Maven326/322/4 skipped、PG326/326（55497，v0.148生产代码）、Node23沿用。
 
+- 会话列表 title 子串过滤（v0.157）：GET /v1/sessions 新增可选 title，SessionService 四参 list：null 无过滤，非null strip 后1..100字符否则400，转 Locale.ROOT lowercase；先session scope/limit/cursor，再store过滤分页。SessionRepository 八参 listOwned 默认重载（null委托七参，否则UnsupportedOperationException）；InMemory标题lower contains；Jdbc参数化 AND LOWER(title) LIKE ? ESCAPE '!' 且转义 !,% ,_ 为字面。旧方法保留。Controller接title；SDK listSessions({limit,cursor,title}) 仅非undefined/null加query，d.mts title?:string。测试扩 SessionServiceTest/JdbcSessionRepositoryListTest（标题case/strip、过滤cursor、%字面）、SDK query；无schema/迁移/事件；非ASCII大小写依赖DB LOWER。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55498）。
+
 ## 验证
 
 ```powershell

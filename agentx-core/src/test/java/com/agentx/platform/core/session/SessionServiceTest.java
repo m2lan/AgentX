@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionServiceTest {
 
@@ -81,11 +82,11 @@ class SessionServiceTest {
         SessionRepository repository = new InMemorySessionRepository();
         SessionService service = new SessionService(repository, clock);
         Instant base = Instant.parse("2026-12-23T03:00:00Z");
-        addSession(repository, "sess_a", "alice", "agent-1", base);
-        addSession(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1));
-        addSession(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2));
-        addSession(repository, "sess_d", "bob", "agent-1", base.plusSeconds(3));
-        addSession(repository, "sess_e", "alice", "agent-2", base.plusSeconds(4));
+        addSession(repository, "sess_a", "alice", "agent-1", base, "Report Alpha");
+        addSession(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1), "report beta");
+        addSession(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2), "Other gamma");
+        addSession(repository, "sess_d", "bob", "agent-1", base.plusSeconds(3), "Report bob");
+        addSession(repository, "sess_e", "alice", "agent-2", base.plusSeconds(4), "Report agent");
 
         Principal alice = principal("tenant-a", "workspace-1", "alice");
         SessionPage first = service.list(alice, 2, null);
@@ -101,6 +102,22 @@ class SessionServiceTest {
             assertThrows(PlatformException.class, () -> service.list(alice, 0, null)).code());
         assertThrows(PlatformException.class, () -> service.list(alice, 2, "not-a-cursor"));
 
+        SessionPage titledFirst = service.list(alice, 1, null, " report ");
+        assertEquals(List.of("sess_b"),
+            titledFirst.items().stream().map(AgentSession::sessionId).toList());
+        assertNotNull(titledFirst.nextCursor());
+        SessionPage titledSecond = service.list(alice, 1, titledFirst.nextCursor(), "REPORT");
+        assertEquals(List.of("sess_a"),
+            titledSecond.items().stream().map(AgentSession::sessionId).toList());
+        assertNull(titledSecond.nextCursor());
+        assertTrue(service.list(alice, 10, null, "%").items().isEmpty());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.list(alice, 10, null, "   ")).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.list(alice, 10, null, "x".repeat(101))).code());
+
         AgentSession renamed = service.rename(alice, "sess_a", "  Renamed  ");
         assertEquals("Renamed", renamed.title());
         assertEquals(clock.instant(), renamed.updatedAt());
@@ -112,9 +129,20 @@ class SessionServiceTest {
     private static void addSession(
         SessionRepository repository, String id, String user, String agent, Instant updatedAt
     ) {
+        addSession(repository, id, user, agent, updatedAt, "title");
+    }
+
+    private static void addSession(
+        SessionRepository repository,
+        String id,
+        String user,
+        String agent,
+        Instant updatedAt,
+        String title
+    ) {
         repository.create(new AgentSession(
             id, "tenant-a", "workspace-1", user, agent,
-            "title", Map.of(), updatedAt, updatedAt));
+            title, Map.of(), updatedAt, updatedAt));
     }
 
     private static Principal principal(String tenant, String workspace, String user) {

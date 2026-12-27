@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -108,6 +109,20 @@ public final class SessionService {
      * keyset cursor is validated here and never widens the scope.
      */
     public SessionPage list(Principal principal, Integer requestedLimit, String cursor) {
+        return list(principal, requestedLimit, cursor, null);
+    }
+
+    /**
+     * Lists the caller's sessions, optionally narrowed by a trimmed literal
+     * title substring (1..100 characters, case-insensitive) before keyset
+     * pagination so cursors stay within the filtered sequence.
+     */
+    public SessionPage list(
+        Principal principal,
+        Integer requestedLimit,
+        String cursor,
+        String requestedTitle
+    ) {
         Objects.requireNonNull(principal, "principal");
         int limit = requestedLimit == null ? DEFAULT_PAGE_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_PAGE_LIMIT) {
@@ -115,6 +130,15 @@ public final class SessionService {
                 "limit must be between 1 and " + MAX_PAGE_LIMIT);
         }
         SessionCursor after = cursor == null ? null : SessionCursor.decode(cursor);
+        String titleContains = null;
+        if (requestedTitle != null) {
+            String title = requestedTitle.strip();
+            if (title.isEmpty() || title.length() > 100) {
+                throw PlatformException.invalid(
+                    "title filter must be between 1 and 100 characters");
+            }
+            titleContains = title.toLowerCase(Locale.ROOT);
+        }
         List<AgentSession> found = sessions.listOwned(
             principal.tenantId(),
             principal.workspaceId(),
@@ -122,7 +146,8 @@ public final class SessionService {
             principal.agentId(),
             after == null ? null : after.updatedAt(),
             after == null ? null : after.sessionId(),
-            limit + 1
+            limit + 1,
+            titleContains
         );
         boolean hasMore = found.size() > limit;
         List<AgentSession> page = hasMore ? found.subList(0, limit) : found;

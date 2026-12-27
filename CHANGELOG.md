@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.156 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.157 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -155,3 +155,4 @@
 - **v0.154**：公开运行事件列表支持可选 `after` sequence 增量查询（服务/SDK 同步）。
 - **v0.155**：真实无头浏览器 smoke 验证运行事件 `after` 增量与末尾空结果。
 - **v0.156**：admin 观测验收脚本验证时间线非法 `bucket=minute` 返回 400。
+- **v0.157**：会话列表支持可选 `title` 字面子串过滤（服务/内存/JDBC/SDK 同步）。

@@ -29,4 +29,26 @@ public interface SessionRepository {
         String beforeSessionId,
         int limit
     );
+
+    /**
+     * Same owned keyset read, optionally restricted to a case-insensitive
+     * literal substring of the title before ordering and limiting.
+     */
+    default List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains
+    ) {
+        if (titleContains == null) {
+            return listOwned(
+                tenantId, workspaceId, externalUserId, agentId,
+                beforeUpdatedAt, beforeSessionId, limit);
+        }
+        throw new UnsupportedOperationException("Session title filtering is not supported");
+    }
 }

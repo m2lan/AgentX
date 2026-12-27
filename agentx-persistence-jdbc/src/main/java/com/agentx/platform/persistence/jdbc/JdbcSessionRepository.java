@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -94,6 +95,22 @@ public final class JdbcSessionRepository implements SessionRepository {
         String beforeSessionId,
         int limit
     ) {
+        return listOwned(
+            tenantId, workspaceId, externalUserId, agentId,
+            beforeUpdatedAt, beforeSessionId, limit, null);
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains
+    ) {
         StringBuilder sql = new StringBuilder(
             """
                 SELECT session_id, tenant_id, workspace_id, external_user_id, agent_id,
@@ -107,6 +124,14 @@ public final class JdbcSessionRepository implements SessionRepository {
         arguments.add(workspaceId);
         arguments.add(externalUserId);
         arguments.add(agentId);
+        if (titleContains != null) {
+            sql.append(" AND LOWER(title) LIKE ? ESCAPE '!'");
+            String escaped = titleContains.toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+            arguments.add("%" + escaped + "%");
+        }
         if (beforeUpdatedAt != null) {
             long before = JdbcValues.timestamp(beforeUpdatedAt);
             sql.append(" AND (updated_at < ? OR (updated_at = ? AND session_id < ?))");

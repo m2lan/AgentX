@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -53,11 +54,30 @@ public final class InMemorySessionRepository implements SessionRepository {
         String beforeSessionId,
         int limit
     ) {
+        return listOwned(
+            tenantId, workspaceId, externalUserId, agentId,
+            beforeUpdatedAt, beforeSessionId, limit, null);
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains
+    ) {
         return sessions.values().stream()
             .filter(session -> session.tenantId().equals(tenantId)
                 && session.workspaceId().equals(workspaceId)
                 && session.externalUserId().equals(externalUserId)
                 && session.agentId().equals(agentId))
+            .filter(session -> titleContains == null
+                || (session.title() != null
+                    && session.title().toLowerCase(Locale.ROOT).contains(titleContains)))
             .filter(session -> beforeUpdatedAt == null
                 || session.updatedAt().isBefore(beforeUpdatedAt)
                 || (session.updatedAt().equals(beforeUpdatedAt)

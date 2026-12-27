@@ -35,11 +35,11 @@ class JdbcSessionRepositoryListTest {
         JdbcSessionRepository repository =
             new JdbcSessionRepository(jdbc, JsonMapper.builder().build());
         Instant base = Instant.parse("2026-12-26T00:00:00Z");
-        add(repository, "sess_a", "alice", "agent-1", base);
-        add(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1));
-        add(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2));
-        add(repository, "sess_d", "bob", "agent-1", base.plusSeconds(3));
-        add(repository, "sess_e", "alice", "agent-2", base.plusSeconds(4));
+        add(repository, "sess_a", "alice", "agent-1", base, "Report Alpha");
+        add(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1), "report beta");
+        add(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2), "Other gamma");
+        add(repository, "sess_d", "bob", "agent-1", base.plusSeconds(3), "Report bob");
+        add(repository, "sess_e", "alice", "agent-2", base.plusSeconds(4), "Report agent");
 
         List<AgentSession> first = repository.listOwned(
             "tenant-a", "workspace-1", "alice", "agent-1",
@@ -55,6 +55,14 @@ class JdbcSessionRepositoryListTest {
         assertEquals(List.of(), repository.listOwned(
             "tenant-b", "workspace-1", "alice", "agent-1",
             null, null, 10));
+        List<AgentSession> titled = repository.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 10, "report");
+        assertEquals(List.of("sess_b", "sess_a"),
+            titled.stream().map(AgentSession::sessionId).toList());
+        assertEquals(List.of(), repository.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 10, "%").stream().map(AgentSession::sessionId).toList());
 
         AgentSession renamed = repository.updateTitle(
             "sess_a", "Renamed", base.plusSeconds(30));
@@ -73,8 +81,19 @@ class JdbcSessionRepositoryListTest {
         String agent,
         Instant updatedAt
     ) {
+        add(repository, id, user, agent, updatedAt, "title");
+    }
+
+    private static void add(
+        JdbcSessionRepository repository,
+        String id,
+        String user,
+        String agent,
+        Instant updatedAt,
+        String title
+    ) {
         repository.create(new AgentSession(
             id, "tenant-a", "workspace-1", user, agent,
-            "title", Map.of(), updatedAt, updatedAt));
+            title, Map.of(), updatedAt, updatedAt));
     }
 }

@@ -75,10 +75,11 @@ public class SessionController {
     public ResponseEntity<List<SessionView>> list(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @RequestParam(name = "limit", required = false) Integer limit,
-        @RequestParam(name = "cursor", required = false) String cursor
+        @RequestParam(name = "cursor", required = false) String cursor,
+        @RequestParam(name = "title", required = false) String title
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        SessionPage page = sessions.list(principal, limit, cursor);
+        SessionPage page = sessions.list(principal, limit, cursor, title);
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());

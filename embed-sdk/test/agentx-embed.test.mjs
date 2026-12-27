@@ -128,23 +128,24 @@ test('listSessions sends optional query and unwraps the next cursor header', asy
       baseUrl: baseUrl + '/',
       token: 'embed-token',
     });
-    const first = await client.listSessions({ limit: 25 });
+    const first = await client.listSessions({ limit: 25, title: 'First report' });
     assert.deepEqual(first.items.map((item) => item.sessionId), ['sess_1']);
     assert.equal(first.nextCursor, null);
 
     const second = await client.listSessions({
       limit: 1,
       cursor: 'next/with space',
+      title: 'page two',
     });
     assert.deepEqual(second.items.map((item) => item.sessionId), ['sess_2']);
     assert.equal(second.nextCursor, 'next-cursor');
     assert.equal(seen.length, 2);
     assert.equal(seen[0].method, 'GET');
     assert.equal(seen[0].path, '/v1/sessions');
-    assert.equal(seen[0].search, '?limit=25');
+    assert.equal(seen[0].search, '?limit=25&title=First+report');
     assert.equal(seen[0].authorization, 'Bearer embed-token');
     assert.equal(seen[1].path, '/v1/sessions');
-    assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space');
+    assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space&title=page+two');
   });
 });
 
