@@ -4,6 +4,7 @@ import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
 
 import java.math.BigDecimal;
 import java.lang.management.ClassLoadingMXBean;
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.time.Duration;
@@ -116,6 +117,20 @@ public final class RuntimeMetricsPrometheus {
                 "Number of classes currently loaded by the JVM.", "gauge");
             out.append("agentx_jvm_classes_loaded ")
                 .append(classes.getLoadedClassCount()).append('\n');
+            long gcCollections = 0;
+            long gcMillis = 0;
+            for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+                gcCollections += Math.max(0, gc.getCollectionCount());
+                gcMillis += Math.max(0, gc.getCollectionTime());
+            }
+            writeTypeAndHelp(out, "agentx_jvm_gc_collections_total",
+                "JVM garbage collection count summed across collectors.", "counter");
+            out.append("agentx_jvm_gc_collections_total ")
+                .append(gcCollections).append('\n');
+            writeTypeAndHelp(out, "agentx_jvm_gc_collection_seconds_total",
+                "JVM garbage collection time in seconds summed across collectors.", "counter");
+            out.append("agentx_jvm_gc_collection_seconds_total ")
+                .append(BigDecimal.valueOf(gcMillis, 3).toPlainString()).append('\n');
         }
         writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
             "Unix timestamp of this metrics snapshot.", "gauge");

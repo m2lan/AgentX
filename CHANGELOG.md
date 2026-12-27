@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.143 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.144 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -142,3 +142,4 @@
 - **v0.141**：admin 观测验收脚本验证 JVM 线程/类加载 gauge。
 - **v0.142**：admin 观测验收脚本验证全局审计 list/summary/export 端点。
 - **v0.143**：真实无头浏览器 smoke 增加 IME 组合态 Enter 保护断言。
+- **v0.144**：Prometheus 新增 JVM GC 次数/累计耗时 counter。

@@ -537,10 +537,12 @@ agentx_jvm_heap_max_bytes 2147483648
 agentx_jvm_threads_live 18
 agentx_jvm_threads_peak 24
 agentx_jvm_classes_loaded 15200
+agentx_jvm_gc_collections_total 12
+agentx_jvm_gc_collection_seconds_total 0.187
 agentx_metrics_generated_timestamp_seconds 1798185600.000
 ```
 
-`agentx_app_info{version="..."} 1` 的 version 来自打包 manifest 的 `Implementation-Version`（缺失/空白为 `unknown`），不是管理凭据或运行环境信息。`agentx_app_started_timestamp_seconds` 为控制器实例启动 Clock 的 Unix 时间（带毫秒小数），`agentx_app_uptime_seconds` 为 non-negative 的整数秒（`max(0, generatedAt-startedAt)`）。`agentx_jvm_heap_used_bytes` 为 `Runtime.totalMemory()-freeMemory`，`agentx_jvm_heap_max_bytes` 为 `Runtime.maxMemory`（均非负整数字节，随 JVM 状态变化）。`agentx_jvm_threads_live`/`agentx_jvm_threads_peak` 来自 `ThreadMXBean` 当前/峰值线程数，`agentx_jvm_classes_loaded` 来自 `ClassLoadingMXBean` 当前已加载类数（均正整数）。label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
+`agentx_app_info{version="..."} 1` 的 version 来自打包 manifest 的 `Implementation-Version`（缺失/空白为 `unknown`），不是管理凭据或运行环境信息。`agentx_app_started_timestamp_seconds` 为控制器实例启动 Clock 的 Unix 时间（带毫秒小数），`agentx_app_uptime_seconds` 为 non-negative 的整数秒（`max(0, generatedAt-startedAt)`）。`agentx_jvm_heap_used_bytes` 为 `Runtime.totalMemory()-freeMemory`，`agentx_jvm_heap_max_bytes` 为 `Runtime.maxMemory`（均非负整数字节，随 JVM 状态变化）。`agentx_jvm_threads_live`/`agentx_jvm_threads_peak` 来自 `ThreadMXBean` 当前/峰值线程数，`agentx_jvm_classes_loaded` 来自 `ClassLoadingMXBean` 当前已加载类数（均正整数）。`agentx_jvm_gc_collections_total` 与 `agentx_jvm_gc_collection_seconds_total` 为各 `GarbageCollectorMXBean` 的 collection count / collection time 累计和（后者毫秒转 3 位小数秒；未定义负值按 0），是 counter。label 值按 Prometheus 规则转义 `\`、`"`、换行，keys 排序稳定。平台不存历史时间序列、不计算 rate、不主动推送告警；由 Prometheus 抓取保存时间序列。管理员凭据必须在 scrape 配置中，绝不能开放给浏览器 CORS；该端点不新增 audit/query 权限或字段。
 
 ### GET /v1/admin/metrics/alerts/config（v0.101）
 

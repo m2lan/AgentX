@@ -236,6 +236,8 @@
 
 - 真实浏览器 IME 组合态 Enter 验收（v0.143）：browser-host.html 在聊天首次发送前设置 textarea 文本并派发 KeyboardEvent key=Enter,code=Enter,bubbles,cancelable,isComposing:true；等一 tick 后断言 defaultPrevented=false、textarea 值保留、.bubble.user 数量0、aria-busy=false，然后清空继续正常发送；输出 imeEnterGuarded=true。合成 KeyboardEvent 不是真实输入法端到端。0.142 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_77dbe0434d3a4fb8b5c3abe3a15ea00a，chatRun=run_7d43ce843a464561b81844930dc337c2，iframeRun=run_4f2a38679f1148349008ae31cfcd1918），日志 target/browser-acceptance-v0143.log；无生产改动，Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
 
+- Prometheus JVM GC 指标（v0.144）：四参 render startedAt 非空分支遍历 ManagementFactory.getGarbageCollectorMXBeans，负 collection count/time 按0后求和，输出 agentx_jvm_gc_collections_total（整数 counter）与 agentx_jvm_gc_collection_seconds_total（gcMillis/1000，3位小数秒 counter）；三参 render 不输出。仍 admin key/no-store，无DB查询/表/迁移/事件；AdminMetricsControllerTest 增加正则断言。Maven 326/322/4 skipped，PG 326/326（55493），Node 23。
+
 ## 验证
 
 ```powershell
