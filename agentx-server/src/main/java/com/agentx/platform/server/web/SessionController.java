@@ -5,6 +5,7 @@ import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.core.session.SessionPage;
 import com.agentx.platform.protocol.CreateSessionRequest;
+import com.agentx.platform.protocol.RenameSessionRequest;
 import com.agentx.platform.protocol.SessionView;
 import com.agentx.platform.server.security.RequestAuthentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -54,6 +55,20 @@ public class SessionController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         return ApiViews.session(sessions.requireOwned(principal, sessionId));
+    }
+
+    @PostMapping("/{sessionId}/rename")
+    public SessionView rename(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String sessionId,
+        @RequestBody(required = false) RenameSessionRequest request
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return ApiViews.session(sessions.rename(
+            principal,
+            sessionId,
+            request == null ? null : request.title()
+        ));
     }
 
     @GetMapping

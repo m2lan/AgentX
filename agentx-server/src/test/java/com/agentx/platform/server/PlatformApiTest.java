@@ -80,6 +80,18 @@ class PlatformApiTest {
         assertEquals(200, createdSession.statusCode(), createdSession.body());
         String sessionId = extract(SESSION_ID, createdSession.body());
 
+        HttpResponse<String> renamed = send(
+            "POST", "/v1/sessions/" + sessionId + "/rename", aliceToken, null,
+            "{\"title\":\"  Renamed follow-up  \"}"
+        );
+        assertEquals(200, renamed.statusCode(), renamed.body());
+        assertTrue(renamed.body().contains("\"title\":\"Renamed follow-up\""));
+        assertTrue(send("GET", "/v1/sessions/" + sessionId, aliceToken, null, null)
+            .body().contains("\"title\":\"Renamed follow-up\""));
+        assertEquals(400, send(
+            "POST", "/v1/sessions/" + sessionId + "/rename", aliceToken, null,
+            "{\"title\":\"   \"}").statusCode());
+
         HttpResponse<String> createdRun = send(
             "POST", "/v1/sessions/" + sessionId + "/runs", aliceToken, null,
             "{\"message\":\"hello\"}"
@@ -110,6 +122,8 @@ class PlatformApiTest {
 
         String bobToken = issueToken("tenant-a", "workspace-1", "bob", 60);
         assertEquals(404, send("GET", "/v1/sessions/" + sessionId, bobToken, null, null).statusCode());
+        assertEquals(404, send("POST", "/v1/sessions/" + sessionId + "/rename",
+            bobToken, null, "{\"title\":\"hijack\"}").statusCode());
         assertEquals(404, send("GET", "/v1/runs/" + runId, bobToken, null, null).statusCode());
         assertEquals(404, send("GET", "/v1/runs/" + runId + "/events", bobToken, null, null).statusCode());
         assertEquals(404, send("GET", "/v1/runs/" + runId + "/events/stream", bobToken, null, null).statusCode());

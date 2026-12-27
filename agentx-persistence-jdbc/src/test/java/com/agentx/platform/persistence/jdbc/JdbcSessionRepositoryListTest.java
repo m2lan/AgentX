@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JdbcSessionRepositoryListTest {
 
@@ -54,6 +55,15 @@ class JdbcSessionRepositoryListTest {
         assertEquals(List.of(), repository.listOwned(
             "tenant-b", "workspace-1", "alice", "agent-1",
             null, null, 10));
+
+        AgentSession renamed = repository.updateTitle(
+            "sess_a", "Renamed", base.plusSeconds(30));
+        assertEquals("Renamed", renamed.title());
+        assertEquals(base.plusSeconds(30), renamed.updatedAt());
+        assertEquals(List.of("Renamed"),
+            repository.findById("sess_a").stream().map(AgentSession::title).toList());
+        assertThrows(IllegalStateException.class,
+            () -> repository.updateTitle("sess_missing", "x", base.plusSeconds(31)));
     }
 
     private static void add(

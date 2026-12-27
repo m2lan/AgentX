@@ -72,6 +72,10 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 只有签发 token 所代表的同一用户、工作区、租户和 Agent 能读取。否则返回 `404`。
 
+### POST /v1/sessions/{sessionId}/rename（v0.134）
+
+需要当前 embed bearer token；先按 token 的 `tenant/workspace/agent/externalUserId` 四字段校验 session 所有权，未知或他人/其他 scope 的 session 返回 `404`。请求体为 `{"title":"新的标题"}`：`title` 必须提供，trim 后非空且不超过 200 字符，否则 `400 invalid_request`；成功返回更新后的 `SessionView`，保留原 `context`、`createdAt` 与所有权字段，只更新标题和 `updatedAt`，从而按既有 `(updatedAt DESC, sessionId DESC)` 会话列表顺序体现最近改名。标题与原值相同则幂等返回当前会话不改变 `updatedAt`。不新增事件/表/迁移，POST 已在既有 CORS 方法中，不改其他会话接口语义。
+
 ### GET /v1/sessions（v0.73）
 
 列出当前 embed bearer token 精确所属 `tenant/workspace/agent/externalUserId` 的会话，按 `(updatedAt DESC, sessionId DESC)` 排序，响应体仍是 `SessionView[]`。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Session-Next-Cursor` 的值，非法 limit/空或过长过滤/非法 cursor 返回 `400 invalid_request`。还有更多时响应头返回 `X-AgentX-Session-Next-Cursor`，末页不返回；CORS 白名单已暴露该头且不使用 `*`。游标是上一页最后一条的 keyset 位置，不是授权凭证；不会返回其他用户/agent/租户会话，所有权仍以服务端 token 解析值过滤。

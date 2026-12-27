@@ -25,6 +25,25 @@ public final class InMemorySessionRepository implements SessionRepository {
     }
 
     @Override
+    public AgentSession updateTitle(String sessionId, String title, Instant updatedAt) {
+        AgentSession updated = sessions.computeIfPresent(sessionId, (id, current) ->
+            new AgentSession(
+                current.sessionId(),
+                current.tenantId(),
+                current.workspaceId(),
+                current.externalUserId(),
+                current.agentId(),
+                title,
+                current.context(),
+                current.createdAt(),
+                updatedAt));
+        if (updated == null) {
+            throw new IllegalStateException("Session not found: " + sessionId);
+        }
+        return updated;
+    }
+
+    @Override
     public List<AgentSession> listOwned(
         String tenantId,
         String workspaceId,

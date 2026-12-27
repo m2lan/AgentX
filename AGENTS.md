@@ -216,6 +216,8 @@
 
 - admin 全局工具调用审计导出（v0.133）：GET /v1/admin/audit/tool-calls/export admin-key-only/无CORS/401；复用全局 list filters，format csv 默认或 jsonl，maxRows 默认1000范围1..5000，limit 无效；复用 AuditExportFormat/Writer，7安全字段/CSV公式中和，附件+no-store+nosniff，Next-Cursor 仅更多时；ToolCallAuditService.exportAll 复用 validateSummaryFilter/decodeCursor/readAll；AdminAuditSummaryController 构造注入 ObjectMapper。旧 auditor scoped export/list/summary 不变；无新表/迁移/事件。扩展既有 AdminAuditSummaryControllerTest 的 CSV 导出断言；Maven 326/322/4 skipped，PG 326/326（55489），Node 23。
 
+- 拥有者会话重命名（v0.134）：POST /v1/sessions/{sessionId}/rename（embed bearer，既有 POST CORS）；先 requireOwned 精确四字段，未知/他人 404；RenameSessionRequest{title} 非null、trim后1..200否则400；只更新 title/updatedAt 保留 context/createdAt/所有权，同标题幂等不改 updatedAt，更新会影响会话列表排序。SessionRepository.updateTitle 新增，InMemory computeIfPresent 保留字段，Jdbc UPDATE agentx_session SET title=?,updated_at=? WHERE session_id=? 并回读，缺失 IllegalStateException；不改 schema/迁移/事件。测试扩展 SessionServiceTest/JdbcSessionRepositoryListTest/PlatformApiTest（无新方法）；Maven 326/322/4 skipped，PG 326/326（55490），Node 23。SDK 方法尚未加入。
+
 ## 验证
 
 ```powershell

@@ -31,6 +31,21 @@ class SessionServiceTest {
         assertEquals("Customer follow-up", session.title());
         assertEquals("customer:42", session.context().get("page"));
         assertEquals("alice", service.requireOwned(alice, session.sessionId()).externalUserId());
+        AgentSession renamed = service.rename(alice, session.sessionId(), "  Updated title  ");
+        assertEquals("Updated title", renamed.title());
+        assertEquals(session.context(), renamed.context());
+        assertEquals(session.createdAt(), renamed.createdAt());
+        assertEquals("Updated title", service.requireOwned(alice, session.sessionId()).title());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.rename(alice, session.sessionId(), "   ")).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.rename(alice, session.sessionId(), "x".repeat(201))).code());
+        assertEquals(PlatformException.Code.NOT_FOUND,
+            assertThrows(PlatformException.class,
+                () -> service.rename(principal("tenant-a", "workspace-1", "bob"),
+                    session.sessionId(), "hijack")).code());
     }
 
     @Test
@@ -65,7 +80,7 @@ class SessionServiceTest {
     void listUsesOwnerScopeAndKeysetPagination() {
         SessionRepository repository = new InMemorySessionRepository();
         SessionService service = new SessionService(repository, clock);
-        Instant base = Instant.parse("2026-12-23T04:00:00Z");
+        Instant base = Instant.parse("2026-12-23T03:00:00Z");
         addSession(repository, "sess_a", "alice", "agent-1", base);
         addSession(repository, "sess_b", "alice", "agent-1", base.plusSeconds(1));
         addSession(repository, "sess_c", "alice", "agent-1", base.plusSeconds(2));
@@ -85,6 +100,13 @@ class SessionServiceTest {
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class, () -> service.list(alice, 0, null)).code());
         assertThrows(PlatformException.class, () -> service.list(alice, 2, "not-a-cursor"));
+
+        AgentSession renamed = service.rename(alice, "sess_a", "  Renamed  ");
+        assertEquals("Renamed", renamed.title());
+        assertEquals(clock.instant(), renamed.updatedAt());
+        SessionPage afterRename = service.list(alice, 2, null);
+        assertEquals(List.of("sess_a", "sess_c"),
+            afterRename.items().stream().map(AgentSession::sessionId).toList());
     }
 
     private static void addSession(

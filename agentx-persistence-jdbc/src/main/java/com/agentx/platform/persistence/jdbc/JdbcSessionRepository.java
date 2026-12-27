@@ -66,6 +66,25 @@ public final class JdbcSessionRepository implements SessionRepository {
     }
 
     @Override
+    public AgentSession updateTitle(String sessionId, String title, Instant updatedAt) {
+        int updated = jdbc.update(
+            """
+                UPDATE agentx_session
+                SET title = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+            title,
+            JdbcValues.timestamp(updatedAt),
+            sessionId
+        );
+        if (updated != 1) {
+            throw new IllegalStateException("Session not found: " + sessionId);
+        }
+        return findById(sessionId)
+            .orElseThrow(() -> new IllegalStateException("Session not found: " + sessionId));
+    }
+
+    @Override
     public List<AgentSession> listOwned(
         String tenantId,
         String workspaceId,

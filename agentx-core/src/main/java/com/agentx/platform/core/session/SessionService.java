@@ -71,6 +71,26 @@ public final class SessionService {
     }
 
     /**
+     * Renames an owned session and moves its updatedAt to the current clock.
+     * The title is trimmed and must be non-blank and at most 200 characters;
+     * ownership, context, createdAt and all other dimensions are unchanged.
+     */
+    public AgentSession rename(Principal principal, String sessionId, String requestedTitle) {
+        AgentSession session = requireOwned(principal, sessionId);
+        if (requestedTitle == null || requestedTitle.isBlank()) {
+            throw PlatformException.invalid("title must not be blank");
+        }
+        String title = requestedTitle.strip();
+        if (title.length() > 200) {
+            throw PlatformException.invalid("title must be at most 200 characters");
+        }
+        if (title.equals(session.title())) {
+            return session;
+        }
+        return sessions.updateTitle(sessionId, title, clock.instant());
+    }
+
+    /**
      * Internal lookup for a run that was already authorized and queued under
      * this session. HTTP callers must use {@link #requireOwned(Principal, String)}.
      */
