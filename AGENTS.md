@@ -228,6 +228,8 @@
 
 - admin 观测脚本补 heap/响应头验收（v0.139）：verify-admin-observability.ps1 保存 Prometheus 响应对象并断言 Content-Type 以 text/plain 开头、Cache-Control 含 no-store、agentx_jvm_heap_used_bytes 非负整数、agentx_jvm_heap_max_bytes 为正数；输出加 prometheusJvmHeap=true/prometheusCacheControl=no-store；仍只安全摘要/finally 清理，不改 Java。0.138 JAR 实跑通过（日志 target/admin-observability-acceptance-v0139.log）；Maven 326/322/4 skipped、PG 326/326（55491）、Node 23 沿用。
 
+- Prometheus JVM 线程/类加载指标（v0.140）：四参 render startedAt 非空分支使用 ManagementFactory ThreadMXBean 输出 agentx_jvm_threads_live/getThreadCount 与 agentx_jvm_threads_peak/getPeakThreadCount，ClassLoadingMXBean 输出 agentx_jvm_classes_loaded/getLoadedClassCount；均正整数 gauge，三参 render 不输出。仍 admin key/no-store，无DB查询/表/迁移/事件；AdminMetricsControllerTest 正则断言三者正整数。Maven 326/322/4 skipped，PG 326/326（55492），Node 23。
+
 ## 验证
 
 ```powershell

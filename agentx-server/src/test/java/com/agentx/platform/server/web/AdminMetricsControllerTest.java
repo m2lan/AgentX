@@ -98,6 +98,12 @@ class AdminMetricsControllerTest {
             .matcher(response.getBody()).find());
         assertTrue(Pattern.compile("(?m)^agentx_jvm_heap_max_bytes [1-9]\\d*$")
             .matcher(response.getBody()).find());
+        assertTrue(Pattern.compile("(?m)^agentx_jvm_threads_live [1-9]\\d*$")
+            .matcher(response.getBody()).find());
+        assertTrue(Pattern.compile("(?m)^agentx_jvm_threads_peak [1-9]\\d*$")
+            .matcher(response.getBody()).find());
+        assertTrue(Pattern.compile("(?m)^agentx_jvm_classes_loaded [1-9]\\d*$")
+            .matcher(response.getBody()).find());
         assertTrue(response.getBody().contains("agentx_metrics_generated_timestamp_seconds "));
     }
 }

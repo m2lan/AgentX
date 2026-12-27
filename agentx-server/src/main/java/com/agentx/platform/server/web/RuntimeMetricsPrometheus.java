@@ -3,6 +3,9 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.metrics.RuntimeMetricsSnapshot;
 
 import java.math.BigDecimal;
+import java.lang.management.ClassLoadingMXBean;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -99,6 +102,20 @@ public final class RuntimeMetricsPrometheus {
             writeTypeAndHelp(out, "agentx_jvm_heap_max_bytes",
                 "JVM maximum heap memory in bytes.", "gauge");
             out.append("agentx_jvm_heap_max_bytes ").append(heapMax).append('\n');
+            ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+            ClassLoadingMXBean classes = ManagementFactory.getClassLoadingMXBean();
+            writeTypeAndHelp(out, "agentx_jvm_threads_live",
+                "Live JVM thread count.", "gauge");
+            out.append("agentx_jvm_threads_live ")
+                .append(threads.getThreadCount()).append('\n');
+            writeTypeAndHelp(out, "agentx_jvm_threads_peak",
+                "Peak JVM thread count since the process started.", "gauge");
+            out.append("agentx_jvm_threads_peak ")
+                .append(threads.getPeakThreadCount()).append('\n');
+            writeTypeAndHelp(out, "agentx_jvm_classes_loaded",
+                "Number of classes currently loaded by the JVM.", "gauge");
+            out.append("agentx_jvm_classes_loaded ")
+                .append(classes.getLoadedClassCount()).append('\n');
         }
         writeTypeAndHelp(out, "agentx_metrics_generated_timestamp_seconds",
             "Unix timestamp of this metrics snapshot.", "gauge");
