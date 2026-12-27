@@ -125,6 +125,30 @@ try {
         throw 'prometheus response did not contain a positive loaded-classes gauge'
     }
 
+    $auditListResponse = Invoke-WebRequest -Uri "$baseUrl/v1/admin/audit/tool-calls" `
+        -Headers $headers -TimeoutSec 10
+    if ($auditListResponse.Content.Trim() -ne '[]') {
+        throw 'admin audit list was not the expected empty array'
+    }
+    $auditFrom = (Get-Date).ToUniversalTime().AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $auditTo = (Get-Date).ToUniversalTime().AddHours(1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $auditRange = 'from=' + [uri]::EscapeDataString($auditFrom) +
+        '&to=' + [uri]::EscapeDataString($auditTo)
+    $auditSummary = Invoke-RestMethod -Uri `
+        "$baseUrl/v1/admin/audit/tool-calls/summary?$auditRange" `
+        -Headers $headers -TimeoutSec 10
+    if ($auditSummary.totalEvents -ne 0) {
+        throw 'admin audit summary was not empty on a fresh database'
+    }
+    $auditCsv = Invoke-WebRequest -Uri `
+        "$baseUrl/v1/admin/audit/tool-calls/export?format=csv&$auditRange" `
+        -Headers $headers -TimeoutSec 10
+    $auditCsvHeader = 'runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt'
+    if (-not (([string]($auditCsv.Headers['Content-Type'] -join ',')).StartsWith('text/csv') -and
+            $auditCsv.Content.TrimStart().StartsWith($auditCsvHeader))) {
+        throw 'admin audit export did not return the safe CSV header'
+    }
+
     $unauthorized = 0
     try {
         Invoke-WebRequest -Uri "$baseUrl/v1/admin/health" -TimeoutSec 5 | Out-Null
@@ -142,6 +166,9 @@ try {
     Write-Output "prometheusJvmThreads=true"
     Write-Output "prometheusJvmClasses=true"
     Write-Output 'prometheusCacheControl=no-store'
+    Write-Output 'adminAuditListed=true'
+    Write-Output 'adminAuditSummarized=true'
+    Write-Output 'adminAuditExported=true'
 } finally {
     if ($server -and -not $server.HasExited) {
         Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue

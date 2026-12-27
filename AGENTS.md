@@ -232,6 +232,8 @@
 
 - admin 观测脚本补线程/类加载验收（v0.141）：verify-admin-observability.ps1 增加 agentx_jvm_threads_live/threads_peak/classes_loaded 正整数正则断言，输出 prometheusJvmThreads=true/prometheusJvmClasses=true；仍安全摘要/finally 清理，不改 Java。0.140 JAR 实跑通过（target/admin-observability-acceptance-v0141.log）；Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
 
+- admin 观测脚本补全局审计端点验收（v0.142）：verify-admin-observability.ps1 用 admin header 请求 /v1/admin/audit/tool-calls 断言空数组 `[]`；以当前 UTC [-1h,+1h) 窗口请求 /summary 断言 totalEvents=0；请求 /export?format=csv 断言 Content-Type text/csv 与安全 CSV 头 runId,externalUserId,toolCallId,toolName,eventType,sequence,occurredAt；输出 adminAuditListed/Summarized/Exported=true。0.141 JAR 实跑通过（target/admin-observability-acceptance-v0142.log）；脚本不计 Maven，无 Java/Node/生产代码改动；Maven 326/322/4 skipped、PG 326/326（55492）、Node 23 沿用。
+
 ## 验证
 
 ```powershell
