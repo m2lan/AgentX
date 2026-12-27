@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.154（运行事件 after 增量查询）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.155（真实浏览器 events after 验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -166,6 +166,7 @@
 - 审计时间线 day 桶测试（v0.152）：`ToolCallAuditServiceTest` 在同一 500+1 数据上调用 `timelineAll(...,"day")`，断言读取次数 4→6、1 个 UTC 日桶起点 `2026-12-24T00:00:00Z` 与 total/started/completed=501/500/1；仅测试/文档，无生产代码变化。
 - PostgreSQL 备份恢复演练重验（v0.153）：当前生产代码在一次性 PostgreSQL 16（端口 55496）先跑 326/326 全量验收，再 `pg_dump -Fc` → 新 `agentx_restore` → `pg_restore`，恢复后 schema V12、13 张 AgentX 表逐表行数一致（`agentx_schema_migration_history=12`），`POSTGRES BACKUP/RESTORE DRILL PASSED`；不增 JUnit 计数/不改生产代码，仅恢复演练非 PITR/down migration。
 - 运行事件 after 增量查询（v0.154）：`GET /v1/runs/{runId}/events` 新增可选 `after=<sequence>`，仅返回 sequence 大于 after 的事件、缺省返回全部、负数 400；沿用 run owner 404 边界与同一 `RunEvent[]`。SDK `listEvents(runId,{after?})` 仅在非 undefined/null 时附加 query；无 schema/迁移/事件变化。
+- 真实浏览器 events after 验收（v0.155）：`browser-host.html` 在成功 run 后请求 `listEvents(...,{after:lastSequence-1})` 断言仅返回最终 `run.completed`、`{after:lastSequence}` 断言空数组，输出 `eventsAfterFiltered=true`；0.154 JAR 实跑通过，无生产代码改动。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -243,7 +244,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.154.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.155.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

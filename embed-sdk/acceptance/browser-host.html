@@ -74,6 +74,21 @@ try {
   if (!events.some((event) => event.sequence === lastSequence)) {
     throw new Error('SSE last sequence was not present in listEvents');
   }
+  const eventTail = await client.listEvents(started.runId, {
+    after: lastSequence - 1,
+  });
+  if (!Array.isArray(eventTail)
+      || eventTail.length !== 1
+      || eventTail[0].sequence !== lastSequence
+      || eventTail[0].type !== 'run.completed') {
+    throw new Error('listEvents after did not return only the final event');
+  }
+  const noEventsAfter = await client.listEvents(started.runId, {
+    after: lastSequence,
+  });
+  if (!Array.isArray(noEventsAfter) || noEventsAfter.length !== 0) {
+    throw new Error('listEvents after lastSequence was not empty');
+  }
   const sessions = await client.listSessions({ limit: 50 });
   if (!Array.isArray(sessions.items)
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
@@ -298,6 +313,7 @@ try {
     `iframeRun=${frameRun.runId}`,
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
+    `eventsAfterFiltered=true`,
     `sessionsListed=true`,
     `runsListed=true`,
     `runsStatusFiltered=true`,

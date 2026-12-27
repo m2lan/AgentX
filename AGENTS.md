@@ -258,6 +258,8 @@
 
 - 公开运行事件列表 after 增量查询（v0.154）：RunController GET /v1/runs/{runId}/events 增加可选 after Long；null 调 runs.events，非空调既有 runs.eventsAfter（负数沿用 store INVALID_REQUEST 400），run owner/404 与 RunEvent[] 不变。SDK listEvents(runId,{after}={}) 仅在非 undefined/null 时 URLSearchParams 加 after，否则无query；d.mts 同步。测试扩展 RunServiceTest eventsAfter 负值断言与 SDK streamRun 测试（同 local server 验证 events 与 events?after=2、bearer）。无新表/迁移/事件；Maven326/322/4 skipped、Node23/tsc0、PG326/326（55497）。
 
+- 真实浏览器 events after 验收（v0.155）：browser-host.html 在成功后 listEvents(after=lastSequence-1) 断言单元素最终 run.completed（sequence=lastSequence），listEvents(after=lastSequence) 断言空数组；报告加 eventsAfterFiltered=true。0.154 JAR 实跑 BROWSER SDK ACCEPTANCE PASSED（sdkRun=run_06c225663a26448791f0c7645cb71bcc，chatRun=run_b4c53e62451d413daa0bd30db39fb027，iframeRun=run_d3a7092cc8b2431fa5374a00cda27745），日志 target/browser-acceptance-v0155.log；无生产改动，Maven326/322/4 skipped、PG326/326（55497，v0.148生产代码）、Node23沿用。
+
 ## 验证
 
 ```powershell
