@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.158 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.159 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -157,3 +157,4 @@
 - **v0.156**：admin 观测验收脚本验证时间线非法 `bucket=minute` 返回 400。
 - **v0.157**：会话列表支持可选 `title` 字面子串过滤（服务/内存/JDBC/SDK 同步）。
 - **v0.158**：真实无头浏览器 smoke 验证会话列表 `title` 过滤及无匹配空结果。
+- **v0.159**：JDBC 会话 title 过滤测试覆盖过滤序列 keyset 与通配符字面转义。
