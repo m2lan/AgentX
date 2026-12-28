@@ -323,6 +323,8 @@ try {
   // 2. Empty list then create draft.
   await page.navigateHash('#/agents', '[data-testid="agents-page"]');
   await page.waitForSelector('[data-testid="agents-empty"]');
+  await page.click('[data-testid="toggle-create"]');
+  await page.waitForSelector('[data-testid="create-agent-form"]');
   await page.setValue('[data-testid="create-agent-id"]', agentId);
   await page.setValue('[data-testid="create-agent-name"]', 'Console E2E');
   await page.setValue('[data-testid="create-agent-description"]', 'synthetic browser acceptance');
@@ -367,6 +369,7 @@ try {
   await secondPage.waitForSelector('[data-testid="published-badge"]');
 
   // 6. Debug run with prompt v1 and bound tools.
+  await page.click('[data-testid="tab-debug"]');
   await page.waitForSelector('[data-testid="debug-start"]:not([disabled])');
   await page.setValue('[data-testid="debug-message"]', 'hello console e2e');
   await page.click('[data-testid="debug-start"]');
@@ -381,6 +384,8 @@ try {
   passed.push('debug-v1-prompt-tools');
 
   // 7. Publish v2 and verify the other window gets a revision conflict.
+  await page.click('[data-testid="tab-config"]');
+  await page.waitForSelector('[data-testid="agent-prompt"]');
   await page.setValue('[data-testid="agent-prompt"]', promptV2);
   await page.waitForSelector('[data-testid="save-draft"]:not([disabled])');
   await page.click('[data-testid="save-draft"]');
@@ -402,6 +407,7 @@ try {
   passed.push('two-window-conflict-and-reload');
 
   // 8. New debug run uses version 2; old run remains version 1.
+  await page.click('[data-testid="tab-debug"]');
   await page.waitForSelector('[data-testid="debug-start"]:not([disabled])');
   await page.setValue('[data-testid="debug-message"]', 'second message');
   await page.click('[data-testid="debug-start"]');
@@ -428,6 +434,7 @@ try {
   await page.reload();
   await page.waitForSelector('[data-testid="agent-detail"]');
   await page.waitForSelector('[data-testid="agent-title"]');
+  await page.click('[data-testid="tab-debug"]');
   await page.waitFor(`document.querySelectorAll('[data-testid="debug-runs"] tbody tr').length >= 3`, 'debug run history after reload', 30_000);
   const selectedCompleted = await page.evaluate(`(() => {
     const rows = [...document.querySelectorAll('[data-testid="debug-runs"] tbody tr')];

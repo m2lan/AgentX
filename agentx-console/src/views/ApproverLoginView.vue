@@ -40,8 +40,11 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="panel auth-page" data-testid="approver-login-page">
-    <div class="eyebrow">AgentX Approvals</div>
+  <section class="auth-page" data-testid="approver-login-page">
+    <div class="auth-brand">
+      <span class="brand-mark">AX</span>
+      <span>AgentX 管理控制台</span>
+    </div>
     <h1>独立审批人登录</h1>
     <p class="muted small">
       审批身份与平台管理员完全分离：管理员会话不会自动获得审批权限，审批人也不能进入 Agent 编辑页面。

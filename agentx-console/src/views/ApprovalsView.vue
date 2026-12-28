@@ -129,7 +129,6 @@ onMounted(() => { void load(true); });
   <div data-testid="approvals-page">
     <header class="page-heading">
       <div>
-        <div class="eyebrow">Approvals</div>
         <h1>待审批队列</h1>
         <p class="subtitle">
           审批身份：{{ session.approver?.username }}
@@ -145,15 +144,15 @@ onMounted(() => { void load(true); });
     </header>
     <p v-if="error" class="notice error" role="alert" data-testid="approval-error">{{ error }}</p>
     <p v-if="notice" class="notice ok" data-testid="approval-notice">{{ notice }}</p>
-    <p v-if="loading" class="panel muted" data-testid="approvals-loading">正在加载待办…</p>
-    <p v-else-if="items.length === 0" class="notice info" data-testid="approvals-empty">
+    <div v-if="loading" class="panel empty-state" data-testid="approvals-loading">正在加载待办…</div>
+    <div v-else-if="items.length === 0" class="panel empty-state" data-testid="approvals-empty">
       当前没有需要你决定的待审批请求。
-    </p>
-    <div v-else data-testid="approvals-list" class="approval-list">
+    </div>
+    <div v-else data-testid="approvals-list" class="panel approval-list">
       <article
         v-for="item in items"
         :key="item.approvalId"
-        class="panel approval-card"
+        class="approval-card"
         :data-testid="`approval-item-${item.approvalId}`"
       >
         <div class="panel-head">

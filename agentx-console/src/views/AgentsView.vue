@@ -19,7 +19,7 @@ const loadingMore = ref(false);
 const error = ref('');
 const formError = ref('');
 const creating = ref(false);
-const showCreate = ref(true);
+const showCreate = ref(false);
 const form = reactive({
   agentId: '',
   name: '',
@@ -111,77 +111,76 @@ onMounted(() => { void load(true); });
   <div data-testid="agents-page">
     <header class="page-heading">
       <div>
-        <div class="eyebrow">Agents</div>
         <h1>Agent 管理</h1>
         <p class="subtitle">创建草稿、发布不可变版本，并在真实运行链路中调试。</p>
       </div>
       <div class="actions">
         <button type="button" data-testid="agents-refresh" :disabled="loading" @click="load(true)">刷新列表</button>
         <button type="button" class="primary" data-testid="toggle-create" @click="showCreate = !showCreate">
-          {{ showCreate ? '收起创建表单' : '创建 Agent' }}
+          新建 Agent
         </button>
       </div>
     </header>
-    <section v-if="showCreate" class="panel">
-      <div class="panel-head">
-        <div>
-          <h2>创建草稿</h2>
-          <p class="muted small">
-            草稿按修订号保存；发布后生成不可变版本，后续编辑只影响新草稿，服务中的旧 Run 继续使用其固定版本。
-          </p>
+    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
+      <section class="modal" role="dialog" aria-modal="true" aria-label="新建 Agent">
+        <div class="modal-head">
+          <h2>新建 Agent</h2>
+          <button type="button" class="link-button" @click="showCreate = false">关闭</button>
         </div>
-      </div>
-      <form v-if="showCreate" data-testid="create-agent-form" @submit.prevent="submitCreate">
-        <p v-if="formError" class="notice error" role="alert" data-testid="create-agent-error">{{ formError }}</p>
-        <div class="form-row">
-          <div>
-            <label for="new-agent-id">Agent 标识</label>
-            <input
-              id="new-agent-id"
-              v-model="form.agentId"
-              type="text"
-              title="例如 orders-assistant"
-              data-testid="create-agent-id"
-            />
-            <span class="muted small field-hint">字母/数字开头，可含 . _ -，最长 64 字符</span>
+        <form data-testid="create-agent-form" @submit.prevent="submitCreate">
+          <p class="muted small form-note">草稿按修订号保存；发布后生成不可变版本，后续编辑只影响新草稿。</p>
+          <p v-if="formError" class="notice error" role="alert" data-testid="create-agent-error">{{ formError }}</p>
+          <div class="form-row">
+            <div>
+              <label for="new-agent-id">Agent 标识</label>
+              <input
+                id="new-agent-id"
+                v-model="form.agentId"
+                type="text"
+                title="例如 orders-assistant"
+                data-testid="create-agent-id"
+              />
+              <span class="muted small field-hint">字母/数字开头，可含 . _ -，最长 64 字符</span>
+            </div>
+            <div>
+              <label for="new-agent-name">名称</label>
+              <input id="new-agent-name" v-model="form.name" type="text" data-testid="create-agent-name" />
+            </div>
+            <div>
+              <label for="new-agent-model">模型引用</label>
+              <select id="new-agent-model" v-model="form.modelRef" data-testid="create-agent-model">
+                <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
+                <option v-if="modelOptions.length === 0" value="default">default</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label for="new-agent-name">名称</label>
-            <input id="new-agent-name" v-model="form.name" type="text" data-testid="create-agent-name" />
+          <label for="new-agent-description">描述</label>
+          <input id="new-agent-description" v-model="form.description" type="text" data-testid="create-agent-description" />
+          <label for="new-agent-prompt">系统提示词</label>
+          <textarea id="new-agent-prompt" v-model="form.systemPrompt" data-testid="create-agent-prompt"></textarea>
+          <div class="actions form-actions">
+            <button type="button" :disabled="creating" @click="showCreate = false">取消</button>
+            <button type="submit" class="primary" :disabled="creating" data-testid="create-agent-submit">
+              {{ creating ? '创建中…' : '创建草稿' }}
+            </button>
           </div>
-          <div>
-            <label for="new-agent-model">模型引用</label>
-            <select id="new-agent-model" v-model="form.modelRef" data-testid="create-agent-model">
-              <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
-              <option v-if="modelOptions.length === 0" value="default">default</option>
-            </select>
-          </div>
-        </div>
-        <label for="new-agent-description">描述</label>
-        <input id="new-agent-description" v-model="form.description" type="text" data-testid="create-agent-description" />
-        <label for="new-agent-prompt">系统提示词</label>
-        <textarea id="new-agent-prompt" v-model="form.systemPrompt" data-testid="create-agent-prompt"></textarea>
-        <div class="actions">
-          <button type="submit" class="primary" :disabled="creating" data-testid="create-agent-submit">
-            {{ creating ? '创建中…' : '创建草稿并进入编辑' }}
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
+    </div>
 
     <section class="panel">
       <div class="panel-head">
-        <h2>当前作用域的 Agent</h2>
+        <h2>Agent 列表</h2>
         <span class="muted small">{{ agents.length }} 个</span>
       </div>
-      <p v-if="loading" class="muted" data-testid="agents-loading">正在加载…</p>
+      <div v-if="loading" class="empty-state" data-testid="agents-loading">正在加载…</div>
       <p v-else-if="error" class="notice error" role="alert" data-testid="agents-error">
         {{ error }}
         <button type="button" class="link-button" @click="load(true)">重试</button>
       </p>
-      <p v-else-if="agents.length === 0" class="notice info" data-testid="agents-empty">
-        当前工作区还没有 Agent。使用上方表单创建第一个草稿。
-      </p>
+      <div v-else-if="agents.length === 0" class="empty-state" data-testid="agents-empty">
+        当前工作区还没有 Agent。点击右上角“新建 Agent”创建第一个草稿。
+      </div>
       <div v-else data-testid="agents-list">
         <table>
           <thead>

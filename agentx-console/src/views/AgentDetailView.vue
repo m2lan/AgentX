@@ -30,6 +30,7 @@ const publishing = ref(false);
 const restoring = ref(false);
 const confirmingPublish = ref(false);
 const pendingRestore = ref<number | null>(null);
+const activeTab = ref<'config' | 'versions' | 'debug'>('config');
 const form = reactive({
   name: '',
   description: '',
@@ -182,6 +183,7 @@ async function confirmRestore(): Promise<void> {
     const updated = await restoreAgentVersion(
       agentId.value, version, agent.value.draft.revision, csrfToken.value);
     applyAgent(updated);
+    activeTab.value = 'config';
     notice.value = `已将 v${version} 的内容复制到草稿（修订 ${updated.draft.revision}）。确认无误后请重新发布。`;
   } catch (caught) {
     if (handleAuthError(caught)) return;
@@ -228,7 +230,6 @@ onMounted(() => { void loadData(); });
     <template v-else-if="agent">
       <header class="page-heading">
         <div>
-          <div class="eyebrow">Agent 配置</div>
           <h1 data-testid="agent-title">
             {{ agent.draft.name }}
             <span class="mono muted title-id">{{ agent.agentId }}</span>
@@ -257,7 +258,34 @@ onMounted(() => { void loadData(); });
         <button type="button" class="link-button" data-testid="reload-conflict" @click="loadData(false)">重新加载最新草稿</button>
       </div>
 
-      <div class="two-column">
+      <div class="tabs" role="tablist" aria-label="Agent 配置分区">
+        <button
+          type="button"
+          role="tab"
+          :class="{ active: activeTab === 'config' }"
+          :aria-selected="activeTab === 'config'"
+          data-testid="tab-config"
+          @click="activeTab = 'config'"
+        >配置与发布</button>
+        <button
+          type="button"
+          role="tab"
+          :class="{ active: activeTab === 'versions' }"
+          :aria-selected="activeTab === 'versions'"
+          data-testid="tab-versions"
+          @click="activeTab = 'versions'"
+        >版本历史 <span class="tab-count">{{ versions.length }}</span></button>
+        <button
+          type="button"
+          role="tab"
+          :class="{ active: activeTab === 'debug' }"
+          :aria-selected="activeTab === 'debug'"
+          data-testid="tab-debug"
+          @click="activeTab = 'debug'"
+        >调试</button>
+      </div>
+
+      <div v-if="activeTab === 'config'" class="two-column" data-testid="config-tab">
         <section class="panel">
           <div class="panel-head">
             <h3>草稿编辑</h3>
@@ -349,7 +377,7 @@ onMounted(() => { void loadData(); });
         </section>
 
         <div>
-          <section class="panel" data-testid="published-panel">
+          <section class="panel facts-panel" data-testid="published-panel">
             <h3>已发布版本</h3>
             <template v-if="agent.published">
               <div class="chips">
@@ -371,48 +399,51 @@ onMounted(() => { void loadData(); });
             <p v-else class="notice warn" data-testid="not-published">尚未发布，调试入口不可用。</p>
           </section>
 
-          <section class="panel">
-            <div class="panel-head">
-              <h3>版本历史</h3>
-              <span class="muted small">{{ versions.length }} 个版本</span>
-            </div>
-            <p v-if="versions.length === 0" class="muted small" data-testid="versions-empty">还没有已发布版本</p>
-            <div v-else data-testid="versions-list">
-              <div v-for="version in versions" :key="version.version" class="version-card">
-                <div class="panel-head">
-                  <div class="chips">
-                    <span class="badge ok">v{{ version.version }}</span>
-                    <span class="badge">修订 {{ version.sourceRevision }}</span>
-                    <span v-if="agent.publishedVersion === version.version" class="badge">当前发布</span>
-                  </div>
-                  <button
-                    type="button"
-                    :disabled="restoring || version.version === pendingRestore"
-                    :data-testid="`restore-${version.version}`"
-                    @click="requestRestore(version.version)"
-                  >恢复为草稿</button>
-                </div>
-                <p class="small"><strong>{{ version.name }}</strong> · {{ version.publishedAt }} · {{ version.publishedBy }}</p>
-                <p class="muted small">工具：{{ version.tools.length === 0 ? '未绑定' : version.tools.join('、') }}</p>
-                <div v-if="pendingRestore === version.version" class="confirm-box" data-testid="restore-confirm-box">
-                  <p>将 v{{ version.version }} 复制到草稿（会覆盖当前草稿内容，不改变已发布版本）。之后需要重新发布才会生效。</p>
-                  <div class="actions">
-                    <button type="button" class="primary" :disabled="restoring" data-testid="confirm-restore" @click="confirmRestore">
-                      {{ restoring ? '恢复中…' : '确认复制到草稿' }}
-                    </button>
-                    <button type="button" :disabled="restoring" data-testid="cancel-restore" @click="pendingRestore = null">取消</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
         </div>
       </div>
 
-      <DebugPanel
-        :agent="agent"
-        :csrf-token="csrfToken"
-      />
+      <section v-else-if="activeTab === 'versions'" class="panel" data-testid="versions-tab">
+        <div class="panel-head">
+          <h2>版本历史</h2>
+          <span class="muted small">{{ versions.length }} 个版本</span>
+        </div>
+        <p v-if="versions.length === 0" class="empty-state" data-testid="versions-empty">还没有已发布版本</p>
+        <div v-else data-testid="versions-list">
+          <div v-for="version in versions" :key="version.version" class="version-card">
+            <div class="panel-head">
+              <div class="chips">
+                <span class="badge ok">v{{ version.version }}</span>
+                <span class="badge">修订 {{ version.sourceRevision }}</span>
+                <span v-if="agent.publishedVersion === version.version" class="badge">当前发布</span>
+              </div>
+              <button
+                type="button"
+                :disabled="restoring || version.version === pendingRestore"
+                :data-testid="`restore-${version.version}`"
+                @click="requestRestore(version.version)"
+              >恢复为草稿</button>
+            </div>
+            <p class="small"><strong>{{ version.name }}</strong> · {{ version.publishedAt }} · {{ version.publishedBy }}</p>
+            <p class="muted small">工具：{{ version.tools.length === 0 ? '未绑定' : version.tools.join('、') }}</p>
+            <div v-if="pendingRestore === version.version" class="confirm-box" data-testid="restore-confirm-box">
+              <p>将 v{{ version.version }} 复制到草稿（会覆盖当前草稿内容，不改变已发布版本）。之后需要重新发布才会生效。</p>
+              <div class="actions">
+                <button type="button" class="primary" :disabled="restoring" data-testid="confirm-restore" @click="confirmRestore">
+                  {{ restoring ? '恢复中…' : '确认复制到草稿' }}
+                </button>
+                <button type="button" :disabled="restoring" data-testid="cancel-restore" @click="pendingRestore = null">取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div v-else-if="activeTab === 'debug'" data-testid="debug-tab">
+        <DebugPanel
+          :agent="agent"
+          :csrf-token="csrfToken"
+        />
+      </div>
     </template>
   </div>
 </template>

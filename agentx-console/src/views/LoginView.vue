@@ -40,8 +40,11 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="panel auth-page" data-testid="login-page">
-    <div class="eyebrow">AgentX Console</div>
+  <section class="auth-page" data-testid="login-page">
+    <div class="auth-brand">
+      <span class="brand-mark">AX</span>
+      <span>AgentX 管理控制台</span>
+    </div>
     <h1>管理员登录</h1>
     <p class="muted small">
       试点管理员身份由服务端校验，登录后只获得同源 HttpOnly 会话；浏览器不会持有管理员 API Key。

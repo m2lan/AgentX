@@ -16,6 +16,23 @@ const showApprovalEntry = computed(() => {
   if (isApprover.value) return true;
   return session.admin?.approvalEntryAvailable === true;
 });
+const showShell = computed(() => (isAdmin.value || isApprover.value)
+  && route.name !== 'login'
+  && route.name !== 'approver-login');
+const pageLabel = computed(() => {
+  switch (route.name) {
+    case 'workbench':
+      return '工作台';
+    case 'agents':
+      return 'Agent 管理';
+    case 'agent-detail':
+      return 'Agent 配置';
+    case 'approvals':
+      return '审批';
+    default:
+      return '管理控制台';
+  }
+});
 
 async function signOutAdmin(): Promise<void> {
   await logoutAdmin();
@@ -29,48 +46,61 @@ async function signOutApprover(): Promise<void> {
 </script>
 
 <template>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <span class="brand-mark">AX</span>
-          <span class="brand-name">AgentX</span>
-          <span class="brand-sub">管理控制台</span>
-          <span class="badge muted">试点</span>
+  <div v-if="showShell" class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark">AX</span>
+        <div>
+          <div class="brand-title">AgentX</div>
+          <div class="brand-caption">管理控制台</div>
         </div>
-        <nav v-if="isAdmin || isApprover" class="nav" aria-label="主导航">
-          <template v-if="isAdmin">
-            <router-link to="/" data-testid="nav-workbench">工作台</router-link>
-            <router-link to="/agents" data-testid="nav-agents">Agent</router-link>
-          </template>
-          <router-link
-            v-if="showApprovalEntry"
-            to="/approvals"
-            data-testid="nav-approvals"
-          >审批</router-link>
-        </nav>
+      </div>
+      <nav class="side-nav" aria-label="主导航">
+        <div class="nav-group-title">工作区</div>
+        <template v-if="isAdmin">
+          <router-link to="/" data-testid="nav-workbench">工作台</router-link>
+          <router-link to="/agents" data-testid="nav-agents">Agent 管理</router-link>
+        </template>
+        <router-link
+          v-if="showApprovalEntry"
+          to="/approvals"
+          data-testid="nav-approvals"
+        >审批</router-link>
+      </nav>
+      <div class="sidebar-footer">v0.299 · 试点环境</div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title">{{ pageLabel }}</div>
         <div class="session-area">
           <template v-if="isAdmin">
             <span class="session-chip" data-testid="session-chip">
-              {{ session.admin?.username }} · {{ session.admin?.tenantId }}/{{ session.admin?.workspaceId }}
+              <span class="session-label">管理员</span>
+              {{ session.admin?.username }}
+              <span class="session-sep">/</span>
+              <span class="mono">{{ session.admin?.tenantId }}/{{ session.admin?.workspaceId }}</span>
             </span>
             <button type="button" class="link-button" data-testid="logout-admin" @click="signOutAdmin">
-              退出管理会话
+              退出
             </button>
           </template>
           <template v-if="isApprover">
             <span class="session-chip approver-chip" data-testid="approver-chip">
-              审批人 {{ session.approver?.username }} · {{ session.approver?.agentId }}
+              <span class="session-label">审批人</span>
+              {{ session.approver?.username }} · {{ session.approver?.agentId }}
             </span>
             <button type="button" class="link-button" data-testid="logout-approver" @click="signOutApprover">
-              退出审批会话
+              退出
             </button>
           </template>
         </div>
-      </div>
-    </header>
-    <main class="main">
-      <router-view :key="route.fullPath" />
-    </main>
+      </header>
+      <main class="main">
+        <router-view :key="route.fullPath" />
+      </main>
+    </div>
+  </div>
+  <div v-else class="auth-shell">
+    <router-view :key="route.fullPath" />
   </div>
 </template>

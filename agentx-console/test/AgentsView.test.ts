@@ -65,6 +65,8 @@ describe('AgentsView', () => {
     api.createAgent.mockResolvedValue({ agentId: 'agent-a' });
     const wrapper = shallowMount(AgentsView, { global: { stubs: { RouterLink: true } } });
     await flushPromises();
+    await wrapper.find('[data-testid="toggle-create"]').trigger('click');
+    expect(wrapper.find('[data-testid="create-agent-form"]').exists()).toBe(true);
     await wrapper.find('[data-testid="create-agent-id"]').setValue('agent-a');
     await wrapper.find('[data-testid="create-agent-name"]').setValue('Support');
     await wrapper.find('[data-testid="create-agent-prompt"]').setValue('You are support');
