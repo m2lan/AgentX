@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.170 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.171 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -169,3 +169,4 @@
 - **v0.168**：真实无头浏览器 smoke 验证审批 status+toolName 组合与空白 toolName 400。
 - **v0.169**：会话列表支持可选 `updatedAfter` 严格时间下界过滤，可与 title/cursor 组合；SDK 同步。
 - **v0.170**：真实浏览器 smoke 验证会话 title+updatedAfter 组合、未来下界空数组与非法 instant 400。
+- **v0.171**：会话运行列表支持可选 `createdAfter` 严格时间下界，可与 status/cursor 组合；SDK 同步。

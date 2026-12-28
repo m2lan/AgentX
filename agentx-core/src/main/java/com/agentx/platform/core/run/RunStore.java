@@ -153,4 +153,24 @@ public interface RunStore {
         }
         throw new UnsupportedOperationException("Filtered run list is not supported");
     }
+
+    /**
+     * Same keyset read, optionally narrowed by run status and a strict lower
+     * bound on createdAt before limiting.
+     */
+    default List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter
+    ) {
+        if (createdAfter == null) {
+            return listBySession(
+                sessionId, beforeCreatedAt, beforeRunId, limit, status);
+        }
+        throw new UnsupportedOperationException(
+            "Run createdAfter filtering is not supported");
+    }
 }

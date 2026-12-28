@@ -321,12 +321,27 @@ public final class InMemoryRunStore implements RunStore {
         int limit,
         RunStatus status
     ) {
+        return listBySession(
+            sessionId, beforeCreatedAt, beforeRunId, limit, status, null);
+    }
+
+    @Override
+    public synchronized List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter
+    ) {
         if (limit < 1) {
             return List.of();
         }
         return runs.values().stream()
             .filter(run -> run.sessionId().equals(sessionId))
             .filter(run -> status == null || run.status() == status)
+            .filter(run -> createdAfter == null
+                || run.createdAt().isAfter(createdAfter))
             .filter(run -> beforeCreatedAt == null
                 || run.createdAt().isBefore(beforeCreatedAt)
                 || (run.createdAt().equals(beforeCreatedAt)

@@ -157,6 +157,14 @@ class RunServiceTest {
         assertEquals(List.of("run_b"),
             succeededSecond.items().stream().map(AgentRun::runId).toList());
         assertNull(succeededSecond.nextCursor());
+        RunPage recentSucceeded = service.listRuns(
+            ALICE, session.sessionId(), 10, null, "succeeded", base.plusSeconds(2));
+        assertEquals(List.of("run_e"),
+            recentSucceeded.items().stream().map(AgentRun::runId).toList());
+        assertNull(recentSucceeded.nextCursor());
+        assertEquals(List.of(), service.listRuns(
+            ALICE, session.sessionId(), 10, null, null, base.plusSeconds(10))
+            .items().stream().map(AgentRun::runId).toList());
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,
                 () -> service.listRuns(ALICE, session.sessionId(), 10, null, "bogus")).code());

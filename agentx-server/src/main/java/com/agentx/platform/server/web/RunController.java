@@ -24,6 +24,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 @RestController
@@ -74,15 +77,27 @@ public class RunController {
         @PathVariable String sessionId,
         @RequestParam(name = "limit", required = false) Integer limit,
         @RequestParam(name = "cursor", required = false) String cursor,
-        @RequestParam(name = "status", required = false) String status
+        @RequestParam(name = "status", required = false) String status,
+        @RequestParam(name = "createdAfter", required = false) String createdAfter
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        RunPage page = runs.listRuns(principal, sessionId, limit, cursor, status);
+        RunPage page = runs.listRuns(
+            principal, sessionId, limit, cursor, status,
+            createdAfter == null ? null : parseInstant(createdAfter));
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
         }
         return response.body(page.items().stream().map(ApiViews::run).toList());
+    }
+
+    private static Instant parseInstant(String value) {
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException exception) {
+            throw PlatformException.invalid(
+                "createdAfter must be an ISO-8601 timestamp with offset");
+        }
     }
 
     @GetMapping("/runs/{runId}/events")

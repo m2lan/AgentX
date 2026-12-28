@@ -407,6 +407,21 @@ public final class RunService {
         String cursor,
         String requestedStatus
     ) {
+        return listRuns(principal, sessionId, requestedLimit, cursor, requestedStatus, null);
+    }
+
+    /**
+     * Lists one owned session's runs newest first, optionally narrowed by
+     * status and a strict createdAt lower bound before keyset pagination.
+     */
+    public RunPage listRuns(
+        Principal principal,
+        String sessionId,
+        Integer requestedLimit,
+        String cursor,
+        String requestedStatus,
+        Instant createdAfter
+    ) {
         sessions.requireOwned(principal, sessionId);
         int limit = requestedLimit == null ? DEFAULT_RUN_PAGE_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_RUN_PAGE_LIMIT) {
@@ -429,7 +444,8 @@ public final class RunService {
             after == null ? null : after.createdAt(),
             after == null ? null : after.runId(),
             limit + 1,
-            status
+            status,
+            createdAfter
         );
         boolean hasMore = found.size() > limit;
         List<AgentRun> page = hasMore ? found.subList(0, limit) : found;
