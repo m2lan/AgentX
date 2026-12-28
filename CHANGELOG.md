@@ -14,6 +14,7 @@
 - **AX-013 调试对话与运行详情**：控制台通过受限短时 embed token 和现有 SDK 发起会话/发送/取消/SSE/回放；显示 Run、固定版本、终态与工具生命周期事件，运行列表只显示该调试主体有权查看的 Run。真实浏览器验收在可控运行时下验证 v1/v2 提示词摘要与工具集合、取消、刷新后持久化事件回放及冲突错误展示；公共回复和日志不包含密钥、提示词正文或原始工具参数。
 - **AX-014 受限审批页面**：独立审批人 Cookie/登录与独立 embed token 角色；审批页只通过 SDK 展示待办、授权详情、票数、可选理由并批准/拒绝，冲突后刷新；平台管理员会话不能进入审批页或签发审批 token。复用现有四眼/quorum/审批门禁；既有运行时与 HTTP 写工具测试证明拒绝不调用、批准至多一次合成写入。
 - **AX-015 端到端回归与交付**：新增 `scripts/verify-console-acceptance.ps1` 与 `agentx-console/acceptance/console-e2e.mjs`，真实无头 Edge/Chrome 浏览器覆盖登录、空列表、创建、连接器目录、发布 v1/v2、双窗口冲突、固定版本调试、取消、刷新回放、独立审批拒绝/批准和注销重放；前端测试/类型检查/构建纳入 Local，控制台端到端纳入 Full。更新 README 快速开始/测试/排错与当前边界、API、AGENTS 开发约束和本 ADR；验收报告在 `target/verification/<run>/`。
+- **控制台视觉刷新**：保留 Vue 3 + TypeScript + Vite 及自写组件（不引入 Element Plus 等第三方 UI 库），重做 `agentx-console/src/styles.css` 与页面结构：浅色通透背景、白色圆角卡片、克制阴影、宽松留白、清晰字号层级和统一按钮/输入/状态样式；工作台、Agent 列表/编辑发布、调试与审批页面均通过真实浏览器截图检查和 `verify-console-acceptance.ps1` 回归。
 
 ## 运行与治理基础（v0.12–v0.22）
 

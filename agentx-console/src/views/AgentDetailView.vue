@@ -226,34 +226,36 @@ onMounted(() => { void loadData(); });
       <button type="button" @click="loadData()">重试</button>
     </section>
     <template v-else-if="agent">
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h2 data-testid="agent-title">{{ agent.draft.name }} <span class="mono muted small">{{ agent.agentId }}</span></h2>
-            <div class="chips">
-              <span class="badge" data-testid="draft-revision">草稿修订 {{ agent.draft.revision }}</span>
-              <span v-if="agent.published" class="badge ok" data-testid="published-badge">
-                已发布 v{{ agent.published.version }}
-              </span>
-              <span v-else class="badge warn" data-testid="not-published-badge">尚未发布</span>
-              <span v-if="agent.unpublishedChanges" class="badge warn" data-testid="unpublished-badge">
-                草稿有未发布更改
-              </span>
-              <span v-if="conflict" class="badge danger" data-testid="conflict-badge">草稿冲突</span>
-            </div>
-          </div>
-          <div class="actions">
-            <button type="button" data-testid="reload-agent" :disabled="loading" @click="loadData()">重新加载</button>
-            <router-link to="/agents" data-testid="back-to-agents">返回列表</router-link>
+      <header class="page-heading">
+        <div>
+          <div class="eyebrow">Agent 配置</div>
+          <h1 data-testid="agent-title">
+            {{ agent.draft.name }}
+            <span class="mono muted title-id">{{ agent.agentId }}</span>
+          </h1>
+          <div class="chips">
+            <span class="badge" data-testid="draft-revision">草稿修订 {{ agent.draft.revision }}</span>
+            <span v-if="agent.published" class="badge ok" data-testid="published-badge">
+              已发布 v{{ agent.published.version }}
+            </span>
+            <span v-else class="badge warn" data-testid="not-published-badge">尚未发布</span>
+            <span v-if="agent.unpublishedChanges" class="badge warn" data-testid="unpublished-badge">
+              草稿有未发布更改
+            </span>
+            <span v-if="conflict" class="badge danger" data-testid="conflict-badge">草稿冲突</span>
           </div>
         </div>
-        <p v-if="error" class="notice error" role="alert" data-testid="agent-error">{{ error }}</p>
-        <p v-if="notice" class="notice ok" data-testid="agent-notice">{{ notice }}</p>
-        <div v-if="conflict" class="notice warn" role="alert" data-testid="conflict-banner">
-          {{ conflict }}
-          <button type="button" class="link-button" data-testid="reload-conflict" @click="loadData(false)">重新加载最新草稿</button>
+        <div class="actions">
+          <router-link to="/agents" class="button-link" data-testid="back-to-agents">返回列表</router-link>
+          <button type="button" data-testid="reload-agent" :disabled="loading" @click="loadData()">重新加载</button>
         </div>
-      </section>
+      </header>
+      <p v-if="error" class="notice error" role="alert" data-testid="agent-error">{{ error }}</p>
+      <p v-if="notice" class="notice ok" data-testid="agent-notice">{{ notice }}</p>
+      <div v-if="conflict" class="notice warn" role="alert" data-testid="conflict-banner">
+        {{ conflict }}
+        <button type="button" class="link-button" data-testid="reload-conflict" @click="loadData(false)">重新加载最新草稿</button>
+      </div>
 
       <div class="two-column">
         <section class="panel">
@@ -376,7 +378,7 @@ onMounted(() => { void loadData(); });
             </div>
             <p v-if="versions.length === 0" class="muted small" data-testid="versions-empty">还没有已发布版本</p>
             <div v-else data-testid="versions-list">
-              <div v-for="version in versions" :key="version.version" class="panel">
+              <div v-for="version in versions" :key="version.version" class="version-card">
                 <div class="panel-head">
                   <div class="chips">
                     <span class="badge ok">v{{ version.version }}</span>

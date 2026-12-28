@@ -109,21 +109,29 @@ onMounted(() => { void load(true); });
 
 <template>
   <div data-testid="agents-page">
-    <section class="panel">
+    <header class="page-heading">
+      <div>
+        <div class="eyebrow">Agents</div>
+        <h1>Agent 管理</h1>
+        <p class="subtitle">创建草稿、发布不可变版本，并在真实运行链路中调试。</p>
+      </div>
+      <div class="actions">
+        <button type="button" data-testid="agents-refresh" :disabled="loading" @click="load(true)">刷新列表</button>
+        <button type="button" class="primary" data-testid="toggle-create" @click="showCreate = !showCreate">
+          {{ showCreate ? '收起创建表单' : '创建 Agent' }}
+        </button>
+      </div>
+    </header>
+    <section v-if="showCreate" class="panel">
       <div class="panel-head">
-        <h2>Agent 管理</h2>
-        <div class="actions">
-          <button type="button" data-testid="agents-refresh" :disabled="loading" @click="load(true)">刷新列表</button>
-          <button type="button" class="primary" data-testid="toggle-create" @click="showCreate = !showCreate">
-            {{ showCreate ? '收起创建表单' : '创建 Agent' }}
-          </button>
+        <div>
+          <h2>创建草稿</h2>
+          <p class="muted small">
+            草稿按修订号保存；发布后生成不可变版本，后续编辑只影响新草稿，服务中的旧 Run 继续使用其固定版本。
+          </p>
         </div>
       </div>
-      <p class="muted small">
-        草稿按修订号保存；发布后生成不可变版本，后续编辑只影响新草稿，服务中的旧 Run 继续使用其固定版本。
-      </p>
       <form v-if="showCreate" data-testid="create-agent-form" @submit.prevent="submitCreate">
-        <h3>创建草稿</h3>
         <p v-if="formError" class="notice error" role="alert" data-testid="create-agent-error">{{ formError }}</p>
         <div class="form-row">
           <div>
@@ -135,7 +143,7 @@ onMounted(() => { void load(true); });
               title="例如 orders-assistant"
               data-testid="create-agent-id"
             />
-            <span class="muted small">字母/数字开头，可含 . _ -，最长 64 字符</span>
+            <span class="muted small field-hint">字母/数字开头，可含 . _ -，最长 64 字符</span>
           </div>
           <div>
             <label for="new-agent-name">名称</label>
@@ -163,7 +171,7 @@ onMounted(() => { void load(true); });
 
     <section class="panel">
       <div class="panel-head">
-        <h3>当前作用域的 Agent</h3>
+        <h2>当前作用域的 Agent</h2>
         <span class="muted small">{{ agents.length }} 个</span>
       </div>
       <p v-if="loading" class="muted" data-testid="agents-loading">正在加载…</p>

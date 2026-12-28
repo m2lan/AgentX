@@ -127,81 +127,82 @@ onMounted(() => { void load(true); });
 
 <template>
   <div data-testid="approvals-page">
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-          <h2>待审批队列</h2>
-          <p class="muted small">
-            审批身份：{{ session.approver?.username }} · 作用域
-            <span class="mono">{{ session.approver?.tenantId }}/{{ session.approver?.workspaceId }}/{{ session.approver?.agentId }}</span>
-            。平台管理员不会自动获得这里的权限。
-          </p>
+    <header class="page-heading">
+      <div>
+        <div class="eyebrow">Approvals</div>
+        <h1>待审批队列</h1>
+        <p class="subtitle">
+          审批身份：{{ session.approver?.username }}
+          <span class="scope-sep">·</span>
+          作用域
+          <span class="mono">{{ session.approver?.tenantId }}/{{ session.approver?.workspaceId }}/{{ session.approver?.agentId }}</span>
+          。平台管理员不会自动获得这里的权限。
+        </p>
+      </div>
+      <div class="actions">
+        <button type="button" :disabled="loading" data-testid="approvals-refresh" @click="load(true)">刷新待办</button>
+      </div>
+    </header>
+    <p v-if="error" class="notice error" role="alert" data-testid="approval-error">{{ error }}</p>
+    <p v-if="notice" class="notice ok" data-testid="approval-notice">{{ notice }}</p>
+    <p v-if="loading" class="panel muted" data-testid="approvals-loading">正在加载待办…</p>
+    <p v-else-if="items.length === 0" class="notice info" data-testid="approvals-empty">
+      当前没有需要你决定的待审批请求。
+    </p>
+    <div v-else data-testid="approvals-list" class="approval-list">
+      <article
+        v-for="item in items"
+        :key="item.approvalId"
+        class="panel approval-card"
+        :data-testid="`approval-item-${item.approvalId}`"
+      >
+        <div class="panel-head">
+          <div>
+            <h2 class="mono">{{ item.toolName }} <span class="badge warn">{{ item.status }}</span></h2>
+            <p class="muted small">
+              Run <span class="mono">{{ item.runId }}</span> · Approval <span class="mono">{{ item.approvalId }}</span>
+              · 创建于 {{ item.createdAt }}
+            </p>
+          </div>
+          <span class="badge" :data-testid="`approval-votes-${item.approvalId}`">
+            票数 {{ item.approvalsReceived }}/{{ item.requiredApprovals }}
+          </span>
         </div>
+        <label>授权详情（非 HTML 原样展示）</label>
+        <pre :data-testid="`approval-arguments-${item.approvalId}`">{{ formatArguments(item.arguments) }}</pre>
+        <p v-if="item.decisionReason" class="muted small">已记录理由：{{ item.decisionReason }}</p>
+        <label :for="`reason-${item.approvalId}`">决定理由（可选，最多 500 字符）</label>
+        <input
+          :id="`reason-${item.approvalId}`"
+          v-model="reasons[item.approvalId]"
+          type="text"
+          maxlength="500"
+          :disabled="busyId === item.approvalId"
+          :data-testid="`approval-reason-${item.approvalId}`"
+          title="可选的审批理由"
+        />
         <div class="actions">
-          <button type="button" :disabled="loading" data-testid="approvals-refresh" @click="load(true)">刷新待办</button>
-        </div>
-      </div>
-      <p v-if="error" class="notice error" role="alert" data-testid="approval-error">{{ error }}</p>
-      <p v-if="notice" class="notice ok" data-testid="approval-notice">{{ notice }}</p>
-      <p v-if="loading" class="muted" data-testid="approvals-loading">正在加载待办…</p>
-      <p v-else-if="items.length === 0" class="notice info" data-testid="approvals-empty">
-        当前没有需要你决定的待审批请求。
-      </p>
-      <div v-else data-testid="approvals-list">
-        <article
-          v-for="item in items"
-          :key="item.approvalId"
-          class="panel"
-          :data-testid="`approval-item-${item.approvalId}`"
-        >
-          <div class="panel-head">
-            <div>
-              <h3 class="mono">{{ item.toolName }} <span class="badge warn">{{ item.status }}</span></h3>
-              <p class="muted small">
-                Run <span class="mono">{{ item.runId }}</span> · Approval <span class="mono">{{ item.approvalId }}</span>
-                · 创建于 {{ item.createdAt }}
-              </p>
-            </div>
-            <span class="badge" :data-testid="`approval-votes-${item.approvalId}`">
-              票数 {{ item.approvalsReceived }}/{{ item.requiredApprovals }}
-            </span>
-          </div>
-          <label>授权详情（非 HTML 原样展示）</label>
-          <pre :data-testid="`approval-arguments-${item.approvalId}`">{{ formatArguments(item.arguments) }}</pre>
-          <p v-if="item.decisionReason" class="muted small">已记录理由：{{ item.decisionReason }}</p>
-          <label :for="`reason-${item.approvalId}`">决定理由（可选，最多 500 字符）</label>
-          <input
-            :id="`reason-${item.approvalId}`"
-            v-model="reasons[item.approvalId]"
-            type="text"
-            maxlength="500"
+          <button
+            type="button"
+            class="primary"
             :disabled="busyId === item.approvalId"
-            :data-testid="`approval-reason-${item.approvalId}`"
-            title="可选的审批理由"
-          />
-          <div class="actions">
-            <button
-              type="button"
-              class="primary"
-              :disabled="busyId === item.approvalId"
-              :data-testid="`approval-approve-${item.approvalId}`"
-              @click="decide(item, true)"
-            >批准</button>
-            <button
-              type="button"
-              class="danger"
-              :disabled="busyId === item.approvalId"
-              :data-testid="`approval-reject-${item.approvalId}`"
-              @click="decide(item, false)"
-            >拒绝</button>
-          </div>
-        </article>
-        <div v-if="nextCursor" class="actions">
-          <button type="button" :disabled="loadingMore" data-testid="approvals-load-more" @click="load(false)">
-            {{ loadingMore ? '加载中…' : '加载更多' }}
-          </button>
+            :data-testid="`approval-approve-${item.approvalId}`"
+            @click="decide(item, true)"
+          >批准</button>
+          <button
+            type="button"
+            class="danger"
+            :disabled="busyId === item.approvalId"
+            :data-testid="`approval-reject-${item.approvalId}`"
+            @click="decide(item, false)"
+          >拒绝</button>
         </div>
+      </article>
+      <div v-if="nextCursor" class="actions">
+        <button type="button" :disabled="loadingMore" data-testid="approvals-load-more" @click="load(false)">
+          {{ loadingMore ? '加载中…' : '加载更多' }}
+        </button>
       </div>
-    </section>
+    </div>
   </div>
 </template>

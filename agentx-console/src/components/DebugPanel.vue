@@ -291,7 +291,7 @@ defineExpose({ startDebug, replaySelected, cancelRun, loadRuns });
       </div>
       <p v-if="error" class="notice error" role="alert" data-testid="debug-error">{{ error }}</p>
       <p v-if="notice" class="notice ok" data-testid="debug-notice">{{ notice }}</p>
-      <div v-if="selectedRun" class="panel" data-testid="debug-run-detail">
+      <div v-if="selectedRun" class="subpanel" data-testid="debug-run-detail">
         <div class="chips">
           <span class="chip mono" data-testid="debug-run-id">{{ selectedRun.runId }}</span>
           <span class="badge" data-testid="debug-status">{{ selectedRun.status }}</span>
@@ -319,7 +319,7 @@ defineExpose({ startDebug, replaySelected, cancelRun, loadRuns });
           </div>
         </div>
       </div>
-      <div class="panel" data-testid="debug-runs">
+      <div class="subpanel" data-testid="debug-runs">
         <div class="panel-head">
           <h4>我的调试运行</h4>
           <span class="muted small">{{ runs.length }} 条</span>
