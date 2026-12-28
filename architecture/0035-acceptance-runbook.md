@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.266）
+# 验收运行手册与当前状态（v0.267）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -222,6 +222,7 @@
 | 当前树 PostgreSQL 备份/恢复演练（v0.264） | 通过（2026-12-28） | `verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：**329/0/0/0 skipped**，pg_dump/pg_restore，schema 版本 12、13 表行数一致；容器已清理 |
 | Chat 发送结束清理 AbortController（v0.265） | 通过（2026-12-28） | Chat `sendMessage` finally 在仍持有当前 controller 时清空并 `abort()`；发送完成测试断言请求 signal.aborted=true；Node 25/25、tsc 0；Edge exit 0 |
 | Chat controller 清理后 Chrome 回归（v0.266） | 通过（2026-12-28） | 当前 v0.265 SDK 与 0.259 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖发送结束 abort 清理后的合法路径 |
+| v0.266 当前树 package 与双浏览器复验（v0.267） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.266 JAR（58,621,376 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -251,7 +252,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.266.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.267.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1334,6 +1335,11 @@ Chat `sendMessage` 的 finally 只清 `_abort=null`，不 abort controller。v0.
 ## 222. Chat controller 清理后 Chrome 回归（已验证，v0.266）
 
 v0.265 修改 `<agentx-chat>` `sendMessage` finally，在仍持有当前 controller 时清空并 abort，已通过 Node 与 Edge 复验；本轮用当前 v0.265 SDK/验收页与 0.259.0 JAR，以 `-BrowserPath` 指定 Chrome 159.0.8154.113 运行完整真实无头 smoke（显式将 Playwright 自带 Node v22.13.1 置于 PATH，避免默认 Node 14 无 node:test），无源码/测试/配置改动。日志 `target/browser-acceptance-v0266-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_475a83b2c74e4be890528345d6bdff41`、`chatRun=run_46038e671c3a4de191ca31c1412ee64e`、`iframeRun=run_eb0fa66ba83e4c5997bc66591183059a`，exit 0。与 Edge v0.265 复验 `target/browser-acceptance-v0265-full.log` 共同覆盖双浏览器。无 Java/SDK/测试改动：Node 沿用 v0.265 **25/25**/tsc 0；Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**。
+## 223. v0.266 当前树 package 与双浏览器复验（已验证，v0.267）
+
+v0.265 为 `<agentx-chat>` sendMessage finally 增加 controller 清理/abort（并已有 Node/Edge/Chrome 复验）。本轮在 v0.266 当前树运行 `mvn -s target\local-build-settings.xml package`：默认测试汇总 **329 run / 0 failures / 0 errors / 4 skipped**，BUILD SUCCESS，生成 `agentx-server/target/agentx-server-0.266.0-SNAPSHOT.jar`（58,621,376 bytes）；日志 `target/maven-package-v0267.log`。
+
+以该 0.266 JAR 运行当前 v0.266 SDK/验收页真实无头浏览器（Playwright Node v22.13.1 置于 PATH）：Edge `target/browser-acceptance-v0267-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_255eda42268c43679776a0e843e67a68`、`chatRun=run_e8884b3333b94794abe9db480cc1cd14`、`iframeRun=run_b0961cb8171643e283f7b9c486eb339a`，exit 0；Chrome `target/browser-acceptance-v0267-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_920fc09aca1d4a26a959a3287bb56625`、`chatRun=run_fe50148ea32d4631ace71d270b380dbf`、`iframeRun=run_25e0ab5c74aa45cdb20d83aa8de6626f`，exit 0。本轮不改代码/测试；Node 沿用 v0.265 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

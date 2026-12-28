@@ -482,6 +482,8 @@
 
 - Chat controller清理后Chrome回归（v0.266）：v0.265改<agentx-chat> sendMessage finally在仍持有当前controller时清空并abort，已通过Node与Edge复验；本轮用当前v0.265 SDK/验收页与0.259.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（显式将Playwright自带Node v22.13.1置于PATH，避免默认Node14无node:test），无源码/测试/配置改动。日志target/browser-acceptance-v0266-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_475a83b2c74e4be890528345d6bdff41、chatRun=run_46038e671c3a4de191ca31c1412ee64e、iframeRun=run_eb0fa66ba83e4c5997bc66591183059a，exit0。与Edge v0.265复验target/browser-acceptance-v0265-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.265 25/25/tsc0；Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
 
+- v0.266当前树package与双浏览器复验（v0.267）：v0.265为<agentx-chat> sendMessage finally增加controller清理/abort并已有Node/Edge/Chrome复验；本轮在v0.266当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.266.0-SNAPSHOT.jar（58621376 bytes，日志target/maven-package-v0267.log）。以该新JAR跑当前v0.266 SDK/验收页真实无头（Playwright Node v22.13.1置于PATH）：Edge target/browser-acceptance-v0267-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_255eda42268c43679776a0e843e67a68、chatRun=run_e8884b3333b94794abe9db480cc1cd14、iframeRun=run_b0961cb8171643e283f7b9c486eb339a）；Chrome target/browser-acceptance-v0267-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_920fc09aca1d4a26a959a3287bb56625、chatRun=run_fe50148ea32d4631ace71d270b380dbf、iframeRun=run_25e0ab5c74aa45cdb20d83aa8de6626f），均exit0。本轮不改代码/测试；Node沿用v0.265 25/25/tsc0；PG沿用v0.263/264 329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell
