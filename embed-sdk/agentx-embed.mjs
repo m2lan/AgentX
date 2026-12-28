@@ -117,11 +117,14 @@ export class AgentXEmbedClient {
    * Lists sessions owned by the embed token's exact tenant/workspace/agent/
    * externalUserId scope, with the server's opaque keyset next cursor.
    */
-  async listSessions({ limit, cursor, title } = {}) {
+  async listSessions({ limit, cursor, title, updatedAfter } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     if (title !== undefined && title !== null) query.set('title', title);
+    if (updatedAfter !== undefined && updatedAfter !== null) {
+      query.set('updatedAfter', updatedAfter);
+    }
     const suffix = query.size > 0 ? `?${query}` : '';
     const { body, headers } = await this.requestWithMeta('GET', `/v1/sessions${suffix}`);
     return {

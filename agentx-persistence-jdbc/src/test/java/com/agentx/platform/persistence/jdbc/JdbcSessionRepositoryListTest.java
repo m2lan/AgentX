@@ -65,6 +65,16 @@ class JdbcSessionRepositoryListTest {
             titled.get(0).updatedAt(), titled.get(0).sessionId(), 10, "report");
         assertEquals(List.of("sess_a"),
             titledNext.stream().map(AgentSession::sessionId).toList());
+        List<AgentSession> recent = repository.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 10, null, base.plusSeconds(1));
+        assertEquals(List.of("sess_c"),
+            recent.stream().map(AgentSession::sessionId).toList());
+        List<AgentSession> recentTitled = repository.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 10, "REPORT", base.plusMillis(500));
+        assertEquals(List.of("sess_b"),
+            recentTitled.stream().map(AgentSession::sessionId).toList());
         add(repository, "sess_f", "alice", "agent-1",
             base.plusSeconds(5), "100%_! literal");
         add(repository, "sess_g", "alice", "agent-1",

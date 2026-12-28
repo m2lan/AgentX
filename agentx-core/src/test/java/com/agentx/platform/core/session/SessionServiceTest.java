@@ -117,6 +117,16 @@ class SessionServiceTest {
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,
                 () -> service.list(alice, 10, null, "x".repeat(101))).code());
+        SessionPage recent = service.list(
+            alice, 10, null, null, base.plusSeconds(1));
+        assertEquals(List.of("sess_c"),
+            recent.items().stream().map(AgentSession::sessionId).toList());
+        assertTrue(service.list(
+            alice, 10, null, "report", base.plusSeconds(1)).items().isEmpty());
+        SessionPage recentTitled = service.list(
+            alice, 10, null, "REPORT", base.plusMillis(500));
+        assertEquals(List.of("sess_b"),
+            recentTitled.items().stream().map(AgentSession::sessionId).toList());
 
         AgentSession renamed = service.rename(alice, "sess_a", "  Renamed  ");
         assertEquals("Renamed", renamed.title());

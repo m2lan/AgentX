@@ -1,6 +1,7 @@
 package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.core.session.SessionPage;
@@ -18,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.ResponseEntity;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 @RestController
@@ -76,14 +80,26 @@ public class SessionController {
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @RequestParam(name = "limit", required = false) Integer limit,
         @RequestParam(name = "cursor", required = false) String cursor,
-        @RequestParam(name = "title", required = false) String title
+        @RequestParam(name = "title", required = false) String title,
+        @RequestParam(name = "updatedAfter", required = false) String updatedAfter
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        SessionPage page = sessions.list(principal, limit, cursor, title);
+        SessionPage page = sessions.list(
+            principal, limit, cursor, title,
+            updatedAfter == null ? null : parseInstant(updatedAfter));
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
         }
         return response.body(page.items().stream().map(ApiViews::session).toList());
+    }
+
+    private static Instant parseInstant(String value) {
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException exception) {
+            throw PlatformException.invalid(
+                "updatedAfter must be an ISO-8601 timestamp with offset");
+        }
     }
 }

@@ -123,6 +123,20 @@ public final class SessionService {
         String cursor,
         String requestedTitle
     ) {
+        return list(principal, requestedLimit, cursor, requestedTitle, null);
+    }
+
+    /**
+     * Lists the caller's sessions with the existing title and keyset filters,
+     * optionally restricted to sessions updated strictly after an instant.
+     */
+    public SessionPage list(
+        Principal principal,
+        Integer requestedLimit,
+        String cursor,
+        String requestedTitle,
+        Instant updatedAfter
+    ) {
         Objects.requireNonNull(principal, "principal");
         int limit = requestedLimit == null ? DEFAULT_PAGE_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_PAGE_LIMIT) {
@@ -147,7 +161,8 @@ public final class SessionService {
             after == null ? null : after.updatedAt(),
             after == null ? null : after.sessionId(),
             limit + 1,
-            titleContains
+            titleContains,
+            updatedAfter
         );
         boolean hasMore = found.size() > limit;
         List<AgentSession> page = hasMore ? found.subList(0, limit) : found;

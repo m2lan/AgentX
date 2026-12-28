@@ -51,4 +51,28 @@ public interface SessionRepository {
         }
         throw new UnsupportedOperationException("Session title filtering is not supported");
     }
+
+    /**
+     * Same owned keyset read, optionally narrowed by the existing title
+     * substring and a strict lower bound on updatedAt before limiting.
+     */
+    default List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains,
+        Instant updatedAfter
+    ) {
+        if (updatedAfter == null) {
+            return listOwned(
+                tenantId, workspaceId, externalUserId, agentId,
+                beforeUpdatedAt, beforeSessionId, limit, titleContains);
+        }
+        throw new UnsupportedOperationException(
+            "Session updatedAfter filtering is not supported");
+    }
 }

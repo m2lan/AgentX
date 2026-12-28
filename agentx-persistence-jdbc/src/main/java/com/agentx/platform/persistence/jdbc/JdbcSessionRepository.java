@@ -111,6 +111,23 @@ public final class JdbcSessionRepository implements SessionRepository {
         int limit,
         String titleContains
     ) {
+        return listOwned(
+            tenantId, workspaceId, externalUserId, agentId,
+            beforeUpdatedAt, beforeSessionId, limit, titleContains, null);
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains,
+        Instant updatedAfter
+    ) {
         StringBuilder sql = new StringBuilder(
             """
                 SELECT session_id, tenant_id, workspace_id, external_user_id, agent_id,
@@ -131,6 +148,10 @@ public final class JdbcSessionRepository implements SessionRepository {
                 .replace("%", "!%")
                 .replace("_", "!_");
             arguments.add("%" + escaped + "%");
+        }
+        if (updatedAfter != null) {
+            sql.append(" AND updated_at > ?");
+            arguments.add(JdbcValues.timestamp(updatedAfter));
         }
         if (beforeUpdatedAt != null) {
             long before = JdbcValues.timestamp(beforeUpdatedAt);

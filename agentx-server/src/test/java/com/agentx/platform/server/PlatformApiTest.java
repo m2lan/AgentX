@@ -89,6 +89,9 @@ class PlatformApiTest {
         assertTrue(send("GET", "/v1/sessions/" + sessionId, aliceToken, null, null)
             .body().contains("\"title\":\"Renamed follow-up\""));
         assertEquals(400, send(
+            "GET", "/v1/sessions?updatedAfter=not-a-time", aliceToken, null, null)
+            .statusCode());
+        assertEquals(400, send(
             "POST", "/v1/sessions/" + sessionId + "/rename", aliceToken, null,
             "{\"title\":\"   \"}").statusCode());
 

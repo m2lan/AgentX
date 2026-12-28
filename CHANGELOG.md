@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.168 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.169 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -167,3 +167,4 @@
 - **v0.166**：对 0.165 JAR 重跑 Node 第二宿主嵌入 SDK 端到端验收。
 - **v0.167**：审批列表支持可选 `toolName` 精确过滤，可与 status 组合（核心/Controller/SDK 同步）。
 - **v0.168**：真实无头浏览器 smoke 验证审批 status+toolName 组合与空白 toolName 400。
+- **v0.169**：会话列表支持可选 `updatedAfter` 严格时间下界过滤，可与 title/cursor 组合；SDK 同步。

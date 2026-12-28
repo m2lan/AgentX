@@ -286,6 +286,8 @@
 
 - 真实浏览器审批 toolName 过滤验收（v0.168）：browser-host.html在 approvals 后调用 listApprovals({status:'pending',toolName:'create_refund'}) 断言空；toolName:'   '捕获error.status/code断言400/invalid_request；报告approvalToolNameFiltered=true。仅验证空审批与参数校验，有数据过滤由JDBC覆盖；0.167 JAR实跑通过（sdkRun=run_3c427460405746f4a3bc4421bb9db9d0，chatRun=run_3eedeb2f01e84449aa48ba4a9abc15cd，iframeRun=run_1a6d7163a42b4324aa1a9e6b7643e3e3），日志target/browser-acceptance-v0168.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.167生产代码，55501）、Node23沿用。
 
+- 会话列表 updatedAfter 过滤（v0.169）：GET /v1/sessions 新增可选 updatedAfter，带偏移ISO-8601 instant，OffsetDateTime.parse→Instant，非法400 invalid_request；严格 updatedAt > updatedAfter。SessionRepository新增九参listOwned(...,limit,titleContains,updatedAfter)默认null委托八参/非null不支持；InMemory与JDBC在title之后、keyset/LIMIT前过滤，JDBC AND updated_at > ?（JdbcValues.timestamp），仍四字段owner scope。SessionService新增list(principal,limit,cursor,title,Instant)，旧重载委托。SDK listSessions({updatedAfter})非null追加query，d.mts updatedAfter?:string。测试扩SessionServiceTest/JdbcSessionRepositoryListTest严格after+title、PlatformApiTest畸形400、SDK query encoding；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55502）。
+
 ## 验证
 
 ```powershell
