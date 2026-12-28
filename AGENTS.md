@@ -368,6 +368,8 @@
 
 - 真实浏览器 approvals 空页与非法 cursor 验收（v0.209）：browser-host.html在既有listApprovals空数组断言后调client.listApprovalsPage(started.runId,{limit:1})断言items空数组/nextCursor===null；调listApprovalsPage(started.runId,{limit:1,cursor:'not-a-cursor'})捕获断言400 invalid_request；报告新增approvalsPageCursor=true。仅验收无生产/API/DB改动；0.208 JAR实跑exit0，完整输出target/browser-acceptance-v0209-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_10b84dc8ffc744c6ab92321a53144a51、lastSequence=7、approvalLimitFiltered=true、approvalsPageCursor=true）；target/browser-acceptance-v0209.log仅末30行片段。无Java改动，Maven沿用v0.208 326/322/4 skipped、Node/tsc沿用v0.207 23/0、PG v0.208重跑326/326（55517）保持。
 
+- 审批投票 cursor 编解码边界测试（v0.210）：新增ApprovalVoteCursorTest：用ApprovalVoteCursor(2026-12-24T08:00:00Z,"voter:with:colons-ä") encode→decode相等；decode拒绝"%%%"、空串、错误版本v2:1000:dq、仅两段v1:1000；构造拒绝null decidedAt、空approver、161字符approver（上限160）。仅测试/文档无生产改动；新增2个JUnit测试方法使默认Maven基线328 run/324 pass/4 skipped（maven-test-v0210.log），PG16端口55518全量328/328（postgres-acceptance-v0210.log，容器清理）；Node/tsc沿用v0.207 23/0。
+
 ## 验证
 
 ```powershell

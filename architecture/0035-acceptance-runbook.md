@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.209）
+# 验收运行手册与当前状态（v0.210）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -165,6 +165,7 @@
 | 审批投票历史 cursor 分页（v0.207） | 通过（2026-12-28） | votes GET 新增 `cursor`，`limit` 截断时 `X-AgentX-Approval-Vote-Next-Cursor` 为最后 `(decidedAt,approverExternalUserId)` keyset，无截断无头并加入 CORS exposedHeaders；沿用 run/approval 归属与可见性；SDK `listApprovalVotesPage`；Maven 326/322，Node 23；PostgreSQL 16（55515）**326/326** 全绿 |
 | 审批投票 cursor HTTP 路由验收（v0.208） | 通过（2026-12-28） | `ToolApprovalApiTest` 追加第三审批并 quorum 写 voter-a/voter-b 两票；真实 HTTP votes `limit=1` 第一页+头、cursor 第二页+无头、非法 cursor 400；仅测试无生产改动；Maven 326/322；PostgreSQL 16 重跑（55517）**326/326** |
 | 真实浏览器 approvals 空页与非法 cursor 验收（v0.209） | 通过（2026-12-28） | 0.208 JAR 实跑 exit 0：Echo run `listApprovalsPage({limit:1})` 返回空 items 且 nextCursor null，非法 cursor 400 `invalid_request`；新增 `approvalsPageCursor=true`；完整证据 `target/browser-acceptance-v0209-full.log`，无代码改动 |
+| 审批投票 cursor 编解码边界测试（v0.210） | 通过（2026-12-28） | 新增 `ApprovalVoteCursorTest` 两个测试：含冒号/非 ASCII 的 round-trip；非法 base64/版本/段数/null/空/超长 approver 拒绝；仅测试无生产改动；Maven 基线 **328 run / 324 pass / 4 skipped**，PostgreSQL 16（55518）**328/328** |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -194,7 +195,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.209.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.210.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -998,6 +999,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 
 `embed-sdk/acceptance/browser-host.html` 在既有 listApprovals 空数组断言后调用 `client.listApprovalsPage(started.runId,{limit:1})`，断言 `items` 为空数组且 `nextCursor===null`；再调 `listApprovalsPage(started.runId,{limit:1,cursor:'not-a-cursor'})` 捕获并断言 400 `invalid_request`；报告新增 `approvalsPageCursor=true`。仅验收无生产/API/DB 改动；临时服务/SQLite/loopback/CORS/profile finally 清理。
 0.208 JAR 实跑 `./scripts/verify-browser-embed-acceptance.ps1` exit 0，完整输出 `target/browser-acceptance-v0209-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`sdkRun=run_10b84dc8ffc744c6ab92321a53144a51`、`lastSequence=7`、`approvalLimitFiltered=true`、`approvalsPageCursor=true`。`target/browser-acceptance-v0209.log` 仅脚本保留的末 30 行片段，完整证据以 `-full.log` 为准。无 Java 改动：Maven 沿用 v0.208 **326/322/4 skipped**；Node/tsc 沿用 v0.207 **23/23**、tsc 0；PostgreSQL 16 v0.208 重跑 **326/326**（端口 55517）保持。
+
+## 166. 审批投票 cursor 编解码边界测试（已验证，v0.210）
+
+新增 `ApprovalVoteCursorTest`：`new ApprovalVoteCursor(2026-12-24T08:00:00Z,"voter:with:colons-ä")` encode→decode 相等；decode 拒绝 `"%%%"`、空串、错误版本 `v2:1000:dq`、仅两段 `v1:1000`；构造拒绝 null `decidedAt`、空 approver、161 字符 approver（上限 160）。仅测试/文档，无生产/API/DB 改动；新增 2 个 JUnit 测试方法，使默认 Maven 与 PostgreSQL 全量基线从 326 升为 **328**：默认 Maven **328 run / 324 pass / 0 failures / 0 errors / 4 skipped**（`target/maven-test-v0210.log`），Node/tsc 沿用 v0.207 **23/23**、tsc 0；真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55518` **328 run / 328 pass / 0 skipped**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0210.log`。
 
 ## 解除阻塞后需要补的记录
 
