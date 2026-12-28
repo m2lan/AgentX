@@ -369,6 +369,42 @@ public final class InMemoryRunStore implements RunStore {
             .toList();
     }
 
+    @Override
+    public synchronized List<AgentRun> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        return runs.values().stream()
+            .filter(run -> run.tenantId().equals(tenantId)
+                && run.workspaceId().equals(workspaceId)
+                && run.externalUserId().equals(externalUserId)
+                && run.agentId().equals(agentId))
+            .filter(run -> status == null || run.status() == status)
+            .filter(run -> createdAfter == null
+                || run.createdAt().isAfter(createdAfter))
+            .filter(run -> createdBefore == null
+                || run.createdAt().isBefore(createdBefore))
+            .filter(run -> beforeCreatedAt == null
+                || run.createdAt().isBefore(beforeCreatedAt)
+                || (run.createdAt().equals(beforeCreatedAt)
+                    && run.runId().compareTo(beforeRunId) < 0))
+            .sorted(Comparator.comparing(AgentRun::createdAt)
+                .thenComparing(AgentRun::runId).reversed())
+            .limit(limit)
+            .toList();
+    }
+
     private void appendEvent(String runId, String type, Instant occurredAt, String text, String error) {
         appendEvent(runId, type, occurredAt, text, error, null);
     }

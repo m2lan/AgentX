@@ -191,4 +191,24 @@ public interface RunStore {
         throw new UnsupportedOperationException(
             "Run createdAt range filtering is not supported");
     }
+
+    /**
+     * Lists runs owned by one exact tenant/workspace/user/agent principal,
+     * newest first with optional status/createdAt range and keyset position.
+     */
+    default List<AgentRun> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
+        throw new UnsupportedOperationException(
+            "Owned run listing is not supported");
+    }
 }

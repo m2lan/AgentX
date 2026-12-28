@@ -145,6 +145,13 @@ export class AgentXEmbedClient {
     createdAfter?: string;
     createdBefore?: string;
   }): Promise<{ items: RunView[]; nextCursor: string | null }>;
+  listOwnedRuns(options?: {
+    limit?: number;
+    cursor?: string;
+    status?: RunView['status'];
+    createdAfter?: string;
+    createdBefore?: string;
+  }): Promise<{ items: RunView[]; nextCursor: string | null }>;
   startRun(
     sessionId: string,
     message: string,

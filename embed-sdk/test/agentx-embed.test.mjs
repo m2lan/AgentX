@@ -199,7 +199,15 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
     });
     assert.deepEqual(second.items.map((item) => item.runId), ['run_2']);
     assert.equal(second.nextCursor, 'run-next');
-    assert.equal(seen.length, 2);
+    const owned = await client.listOwnedRuns({
+      limit: 10,
+      status: 'succeeded',
+      createdAfter: '2026-12-01T00:00:00Z',
+      createdBefore: '2026-12-31T00:00:00Z',
+    });
+    assert.deepEqual(owned.items.map((item) => item.runId), ['run_1']);
+    assert.equal(owned.nextCursor, null);
+    assert.equal(seen.length, 3);
     assert.equal(seen[0].method, 'GET');
     assert.equal(seen[0].path, '/v1/sessions/sess_1/runs');
     assert.equal(seen[0].search,
@@ -207,6 +215,11 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
     assert.equal(seen[0].authorization, 'Bearer embed-token');
     assert.equal(seen[1].path, '/v1/sessions/sess_1/runs');
     assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space&status=succeeded');
+    assert.equal(seen[2].method, 'GET');
+    assert.equal(seen[2].path, '/v1/runs');
+    assert.equal(seen[2].search,
+      '?limit=10&status=succeeded&createdAfter=2026-12-01T00%3A00%3A00Z&createdBefore=2026-12-31T00%3A00%3A00Z');
+    assert.equal(seen[2].authorization, 'Bearer embed-token');
   });
 });
 

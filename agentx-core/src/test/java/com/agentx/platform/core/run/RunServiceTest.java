@@ -168,6 +168,38 @@ class RunServiceTest {
         assertEquals(List.of("run_b"),
             olderSucceeded.items().stream().map(AgentRun::runId).toList());
         assertNull(olderSucceeded.nextCursor());
+        AgentSession bobSession = sessionService.create(BOB, "bob", null);
+        runStore.create(new AgentRun(
+            "run_bob", bobSession.sessionId(), BOB.tenantId(), BOB.workspaceId(),
+            BOB.externalUserId(), BOB.agentId(), "secret", RunStatus.QUEUED,
+            null, null, base.plusSeconds(11), null));
+        RunPage ownedFirst = service.listOwnedRuns(ALICE, 2, null, null);
+        assertEquals(List.of("run_e", "run_d"),
+            ownedFirst.items().stream().map(AgentRun::runId).toList());
+        assertNotNull(ownedFirst.nextCursor());
+        RunPage ownedSecond = service.listOwnedRuns(
+            ALICE, 2, ownedFirst.nextCursor(), null);
+        assertEquals(List.of("run_c", "run_b"),
+            ownedSecond.items().stream().map(AgentRun::runId).toList());
+        assertNotNull(ownedSecond.nextCursor());
+        RunPage ownedThird = service.listOwnedRuns(
+            ALICE, 2, ownedSecond.nextCursor(), null);
+        assertEquals(List.of("run_a"),
+            ownedThird.items().stream().map(AgentRun::runId).toList());
+        assertNull(ownedThird.nextCursor());
+        RunPage ownedSucceeded = service.listOwnedRuns(
+            ALICE, 10, null, "succeeded", base.plusSeconds(2), base.plusSeconds(20));
+        assertEquals(List.of("run_e"),
+            ownedSucceeded.items().stream().map(AgentRun::runId).toList());
+        RunPage ownedBefore = service.listOwnedRuns(
+            ALICE, 10, null, null, null, base.plusSeconds(2));
+        assertEquals(List.of("run_b", "run_a"),
+            ownedBefore.items().stream().map(AgentRun::runId).toList());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.listOwnedRuns(ALICE, 0, null, null)).code());
+        assertThrows(PlatformException.class,
+            () -> service.listOwnedRuns(ALICE, 2, "not-a-cursor", null));
         assertEquals(List.of(), service.listRuns(
             ALICE, session.sessionId(), 10, null, null, base.plusSeconds(10))
             .items().stream().map(AgentRun::runId).toList());

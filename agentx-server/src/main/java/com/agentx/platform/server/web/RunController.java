@@ -71,6 +71,27 @@ public class RunController {
         return ApiViews.run(runs.requireOwned(principal, runId));
     }
 
+    @GetMapping("/runs")
+    public ResponseEntity<List<RunView>> listOwned(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @RequestParam(name = "limit", required = false) Integer limit,
+        @RequestParam(name = "cursor", required = false) String cursor,
+        @RequestParam(name = "status", required = false) String status,
+        @RequestParam(name = "createdAfter", required = false) String createdAfter,
+        @RequestParam(name = "createdBefore", required = false) String createdBefore
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        RunPage page = runs.listOwnedRuns(
+            principal, limit, cursor, status,
+            createdAfter == null ? null : parseInstant(createdAfter, "createdAfter"),
+            createdBefore == null ? null : parseInstant(createdBefore, "createdBefore"));
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items().stream().map(ApiViews::run).toList());
+    }
+
     @GetMapping("/sessions/{sessionId}/runs")
     public ResponseEntity<List<RunView>> list(
         @RequestHeader(name = "Authorization", required = false) String authorization,

@@ -162,6 +162,28 @@ export class AgentXEmbedClient {
     };
   }
 
+  async listOwnedRuns({ limit, cursor, status, createdAfter, createdBefore } = {}) {
+    const query = new URLSearchParams();
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    if (status !== undefined && status !== null) query.set('status', status);
+    if (createdAfter !== undefined && createdAfter !== null) {
+      query.set('createdAfter', createdAfter);
+    }
+    if (createdBefore !== undefined && createdBefore !== null) {
+      query.set('createdBefore', createdBefore);
+    }
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta(
+      'GET',
+      `/v1/runs${suffix}`,
+    );
+    return {
+      items: body,
+      nextCursor: headers.get('X-AgentX-Run-Next-Cursor'),
+    };
+  }
+
   startRun(sessionId, message, { idempotencyKey } = {}) {
     return this.request(
       'POST',

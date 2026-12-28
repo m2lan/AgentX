@@ -82,6 +82,34 @@ class JdbcRunStoreListBySessionTest {
             "sess_a", null, null, 10, RunStatus.SUCCEEDED, base.plusSeconds(2));
         assertEquals(List.of("run_e"),
             recentSucceeded.stream().map(AgentRun::runId).toList());
+        runs.create(new AgentRun(
+            "run_bob", "sess_b", "tenant-a", "workspace-1", "bob", "agent-1",
+            "secret", RunStatus.QUEUED, null, null, base.plusSeconds(5), null));
+        List<AgentRun> ownedFirst = runs.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 2, null, null, null);
+        assertEquals(List.of("run_e", "run_d"),
+            ownedFirst.stream().map(AgentRun::runId).toList());
+        List<AgentRun> ownedSecond = runs.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            ownedFirst.get(1).createdAt(), ownedFirst.get(1).runId(),
+            2, null, null, null);
+        assertEquals(List.of("run_c", "run_b"),
+            ownedSecond.stream().map(AgentRun::runId).toList());
+        List<AgentRun> ownedThird = runs.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            ownedSecond.get(1).createdAt(), ownedSecond.get(1).runId(),
+            2, null, null, null);
+        assertEquals(List.of("run_a"),
+            ownedThird.stream().map(AgentRun::runId).toList());
+        assertEquals(List.of("run_e"), runs.listOwned(
+            "tenant-a", "workspace-1", "alice", "agent-1",
+            null, null, 10, RunStatus.SUCCEEDED,
+            base.plusSeconds(2), base.plusSeconds(20)).stream()
+            .map(AgentRun::runId).toList());
+        assertEquals(List.of(), runs.listOwned(
+            "tenant-a", "workspace-1", "nobody", "agent-1",
+            null, null, 10, null, null, null));
         assertEquals(List.of(), runs.listBySession(
             "sess_a", null, null, 10, null, base.plusSeconds(10)).stream()
             .map(AgentRun::runId).toList());

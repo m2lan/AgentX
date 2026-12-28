@@ -352,6 +352,8 @@
 
 - 嵌入体验边界与近期增量同步（v0.201）：README 当前边界嵌入体验条目和当前状态/bullet新增 v0.177/0.179 sendMessage/cancel resolve RunView、v0.180/0.198只读sessionId/runId/isSending、v0.188可选idempotencyKey；SDK v0.183/0.186/0.190 events/run approvals/votes limit与v0.195/0.196 run createdBefore/session updatedBefore严格上界；浏览器smoke已覆盖但不改变scope/授权；继续明确无完整UI皮肤/审批面板/跨浏览器矩阵/严格sandbox或CSP/完整可访问性验收。仅文档无代码改动；沿用Maven326/322/4 skipped、Node23/tsc0、PG v0.196 326/326（55511）、v0.199浏览器验收。
 
+- 跨 session 当前主体 run 列表（v0.202）：GET /v1/runs需当前embed token，返回当前token tenant/workspace/agent/externalUserId四字段拥有的跨session RunView[]，按(createdAt DESC,runId DESC) keyset；可选limit默认50 1..200、cursor(X-AgentX-Run-Next-Cursor)、status大小写不敏感、createdAfter/createdBefore严格边界ISO-8601否则400，AND且keyset/LIMIT前收窄。RunStore.listOwned(...四owner字段,beforeCreatedAt,beforeRunId,limit,status,createdAfter,createdBefore)默认抛不支持；InMemory精确四字段过滤，JdbcRunStore参数化WHERE四字段+status/时间/keyset/limit，不新增schema。RunService.listOwnedRuns(4/5/6参)复用RunCursor/limit/status校验且只从Principal取owner；RunController新增GET /v1/runs字面路由。SDK listOwnedRuns仅非null时按limit,cursor,status,createdAfter,createdBefore附query并解包X-AgentX-Run-Next-Cursor，d.mts同步。不是admin全局视图，不返回input/prompt/参数/结果；单session ownership校验不变。测试RunServiceTest跨session keyset三页+status/时间/Bob排除+非法limit/cursor；JdbcRunStoreListBySessionTest H2跨session keyset/窗口/Bob隔离；PlatformApiTest成功含runId与invalid createdBefore400；SDK query断言。默认Maven326/322/4 skipped、Node23/tsc0、PG16端口55512 326/326全绿（v0202 logs）。
+
 ## 验证
 
 ```powershell

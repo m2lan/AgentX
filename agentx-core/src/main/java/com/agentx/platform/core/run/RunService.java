@@ -472,6 +472,82 @@ public final class RunService {
         return new RunPage(page, nextCursor);
     }
 
+    /**
+     * Lists runs owned by the caller across sessions, newest first, optionally
+     * narrowed by exact status and strict createdAt bounds before keyset
+     * pagination.
+     */
+    public RunPage listOwnedRuns(
+        Principal principal,
+        Integer requestedLimit,
+        String cursor,
+        String requestedStatus
+    ) {
+        return listOwnedRuns(
+            principal, requestedLimit, cursor, requestedStatus, null, null);
+    }
+
+    /**
+     * Same cross-session owned read with an optional strict lower createdAt
+     * bound before keyset pagination.
+     */
+    public RunPage listOwnedRuns(
+        Principal principal,
+        Integer requestedLimit,
+        String cursor,
+        String requestedStatus,
+        Instant createdAfter
+    ) {
+        return listOwnedRuns(
+            principal, requestedLimit, cursor, requestedStatus, createdAfter, null);
+    }
+
+    /**
+     * Same cross-session owned read with optional strict createdAt bounds and
+     * keyset pagination. The scope comes only from the authenticated principal.
+     */
+    public RunPage listOwnedRuns(
+        Principal principal,
+        Integer requestedLimit,
+        String cursor,
+        String requestedStatus,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
+        int limit = requestedLimit == null ? DEFAULT_RUN_PAGE_LIMIT : requestedLimit;
+        if (limit < 1 || limit > MAX_RUN_PAGE_LIMIT) {
+            throw PlatformException.invalid(
+                "limit must be between 1 and " + MAX_RUN_PAGE_LIMIT);
+        }
+        RunCursor after = cursor == null ? null : RunCursor.decode(cursor);
+        RunStatus status = null;
+        if (requestedStatus != null) {
+            try {
+                status = RunStatus.valueOf(
+                    requestedStatus.strip().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException exception) {
+                throw PlatformException.invalid(
+                    "status must be one of queued, running, succeeded, failed, cancelled");
+            }
+        }
+        List<AgentRun> found = runs.listOwned(
+            principal.tenantId(),
+            principal.workspaceId(),
+            principal.externalUserId(),
+            principal.agentId(),
+            after == null ? null : after.createdAt(),
+            after == null ? null : after.runId(),
+            limit + 1,
+            status,
+            createdAfter,
+            createdBefore
+        );
+        boolean hasMore = found.size() > limit;
+        List<AgentRun> page = hasMore ? found.subList(0, limit) : found;
+        String nextCursor = hasMore ? RunCursor.encode(page.get(page.size() - 1)) : null;
+        return new RunPage(page, nextCursor);
+    }
+
     public List<RunEvent> events(Principal principal, String runId) {
         requireOwned(principal, runId);
         return runs.events(runId);

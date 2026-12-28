@@ -532,6 +532,55 @@ public final class JdbcRunStore implements RunStore {
         return jdbc.query(sql.toString(), runMapper, arguments.toArray());
     }
 
+    @Override
+    public List<AgentRun> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
+        if (limit < 1) {
+            return List.of();
+        }
+        StringBuilder sql = new StringBuilder(
+            "SELECT " + RUN_COLUMNS + " FROM agentx_run"
+                + " WHERE tenant_id = ? AND workspace_id = ?"
+                + " AND external_user_id = ? AND agent_id = ?");
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(tenantId);
+        arguments.add(workspaceId);
+        arguments.add(externalUserId);
+        arguments.add(agentId);
+        if (status != null) {
+            sql.append(" AND status = ?");
+            arguments.add(status.name());
+        }
+        if (createdAfter != null) {
+            sql.append(" AND created_at > ?");
+            arguments.add(JdbcValues.timestamp(createdAfter));
+        }
+        if (createdBefore != null) {
+            sql.append(" AND created_at < ?");
+            arguments.add(JdbcValues.timestamp(createdBefore));
+        }
+        if (beforeCreatedAt != null) {
+            long before = JdbcValues.timestamp(beforeCreatedAt);
+            sql.append(" AND (created_at < ? OR (created_at = ? AND run_id < ?))");
+            arguments.add(before);
+            arguments.add(before);
+            arguments.add(beforeRunId);
+        }
+        sql.append(" ORDER BY created_at DESC, run_id DESC LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), runMapper, arguments.toArray());
+    }
+
     private AgentRun terminalTransition(
         String runId,
         String workerId,

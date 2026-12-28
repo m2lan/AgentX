@@ -101,6 +101,9 @@ class PlatformApiTest {
             "GET", "/v1/sessions/" + sessionId + "/runs?createdBefore=not-a-time",
             aliceToken, null, null).statusCode());
         assertEquals(400, send(
+            "GET", "/v1/runs?createdBefore=not-a-time", aliceToken, null, null)
+            .statusCode());
+        assertEquals(400, send(
             "POST", "/v1/sessions/" + sessionId + "/rename", aliceToken, null,
             "{\"title\":\"   \"}").statusCode());
 
@@ -113,6 +116,10 @@ class PlatformApiTest {
         HttpResponse<String> terminal = awaitTerminal(aliceToken, runId);
         assertTrue(terminal.body().contains("\"status\":\"succeeded\""));
         assertTrue(terminal.body().contains("\"reply\":\"AgentX echo: hello\""));
+        HttpResponse<String> ownedRuns = send(
+            "GET", "/v1/runs?status=succeeded&limit=10", aliceToken, null, null);
+        assertEquals(200, ownedRuns.statusCode(), ownedRuns.body());
+        assertTrue(ownedRuns.body().contains("\"runId\":\"" + runId + "\""));
 
         HttpResponse<String> events = send("GET", "/v1/runs/" + runId + "/events", aliceToken, null, null);
         assertEquals(200, events.statusCode(), events.body());

@@ -124,6 +124,10 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 三个对象分别对应 `agentx.limits.run-starts`、`agentx.limits.tokens` 与 `agentx.limits.cost`；没有启用限额（limit 0）时仍返回窗口与当前已用值。缺失/无效 token 返回 `401 unauthenticated`。若配置了 `agentx.limits.overrides[]`，返回的 `limit` 是该主体当前生效的覆盖值（`null` 继承基础值、`0` 关闭；匹配与优先级见 README，窗口始终用基础配置）。没有查询其他主体、重置计数或查询历史窗口的 API。
 
+### GET /v1/runs（v0.202）
+
+需要当前 embed bearer token。返回当前 token 的 `tenant/workspace/agent/externalUserId` 四字段拥有的跨 session `RunView[]`，按 `(createdAt DESC, runId DESC)` 排序并做 keyset 分页；不要求 sessionId，不扩大为管理员全局视图，不返回其他主体的 run。可选 `limit` 默认 50、范围 1–200；`cursor` 只接受上一页 `X-AgentX-Run-Next-Cursor`，越界/非法 cursor 返回 `400 invalid_request`，末页可无该头（CORS 已暴露）。可选 `status=queued|running|succeeded|failed|cancelled`（大小写不敏感，其它 400），以及带时区偏移 ISO-8601 instant 的 `createdAfter`/`createdBefore`（非法 400 并指出字段；分别严格晚于/早于该时刻，可相等表示空窗口）；所有过滤在 keyset/LIMIT 前以 AND 收窄。响应体只含既有 RunView 字段，不返回额外 input/prompt/工具参数或结果。无 schema/迁移/新事件；单 session 的 `GET /v1/sessions/{sessionId}/runs` 仍按 session ownership 独立校验。
+
 ### GET /v1/runs/{runId}
 
 只对 run 所属用户返回运行视图，否则 `404`。
