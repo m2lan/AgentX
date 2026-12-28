@@ -742,6 +742,14 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
         status: response.status,
       });
     }
+    const contentType = (response.headers.get('Content-Type') || '')
+      .split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'text/event-stream') {
+      await response.body.cancel().catch(() => {});
+      throw new AgentXEmbedError('AgentX stream did not return text/event-stream', {
+        status: response.status,
+      });
+    }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();

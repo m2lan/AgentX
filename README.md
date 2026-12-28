@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.246（SDK SSE 仅消费 message 事件）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.247（SDK SSE Content-Type 校验）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -256,6 +256,7 @@
 - SDK 直接 page 方法空 cursor 头校验（v0.244）：新增 `nextCursorFromHeaders`，sessions/runs/owned runs/approvals/votes/audit/pending 的 page 返回及 export/deliver 遇到空 opaque next-cursor 头即抛既有 cursor-stalled 错误，不再把 `''` 返回给 host；Node 断言直接 `listSessions` 200 空头抛错且只 1 次请求；Edge 复验通过。
 - v0.244 当前树 package 与双浏览器复验（v0.245）：默认 Maven `package` **329 run / 0 failures / 0 errors / 4 skipped**、BUILD SUCCESS，生成 0.244.0-SNAPSHOT JAR；以该新 JAR 分别在 Edge 与 Chrome 运行真实浏览器 smoke，均 exit 0。
 - SDK SSE 仅消费 message 事件（v0.246）：`streamRun` 记录 SSE `event` 字段，只解析默认/`message` 事件；忽略 `event: heartbeat` 等命名事件（即使其 data 非 JSON），事件类型在空行后重置；Node 测试在既有流中插入非 JSON 命名心跳；Edge 复验通过。
+- SDK SSE Content-Type 校验（v0.247）：`streamRun` 在 2xx/有 body 后要求媒体类型（忽略参数与大小写）为 `text/event-stream`；否则取消未读 body 并抛固定 `AgentX stream did not return text/event-stream`，不再把 JSON 200 当空流；Node 测试覆盖 200 JSON；Edge 复验通过。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -333,7 +334,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.246.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.247.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

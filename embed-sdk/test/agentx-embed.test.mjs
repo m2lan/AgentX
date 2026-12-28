@@ -687,6 +687,18 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
     assert.equal(seenPath, '/v1/runs/run_1/events/stream?after=2&type=run.completed');
   });
 
+  await withServer((request, response) => {
+    json(response, 200, { runId: 'run_1', status: 'succeeded' });
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    await assert.rejects(async () => {
+      for await (const event of client.streamRun('run_1')) {
+        void event;
+      }
+    }, (error) => error instanceof AgentXEmbedError
+      && error.message === 'AgentX stream did not return text/event-stream');
+  });
+
   const preAborted = new AbortController();
   preAborted.abort();
   let preAbortedRequests = 0;
