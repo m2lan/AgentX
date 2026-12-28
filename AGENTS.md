@@ -480,6 +480,8 @@
 
 - Chat发送结束清理AbortController（v0.265）：Chat sendMessage finally原只清_abort=null不abort controller。v0.257起带caller signal的waitForRun超时以wait_timeout reject但不abort caller signal，因此Chat的10s wait超时后内部那次挂起getRun可能继续在途；成功结束后controller也未释放。现finally仅当this._abort===controller时清空并controller.abort()。不影响Stop/newSession/断开连接等既有abort路径；所有请求仍共用同一controller.signal，终态处理后取消尾部请求。Chat首测新增断言：发送完成、isSending=false后messageRequests[0].signal.aborted===true；Node总数仍25。环境注意：本轮pwsh默认node指向Node14（无node:test），Node测试/tsc/浏览器脚本显式用C:\Users\Administrator\AppData\Local\ms-playwright-go\1.50.1\node.exe（v22.13.1）并置于PATH。Node25/25、tsc0，日志target/node-v0265-*.log。0.259 JAR Edge真实浏览器复验exit0，target/browser-acceptance-v0265-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_4995fdaf46ef40d68edea5c97f4c7054、chatRun=run_d2b29b8b79574867afadae765b9b7d7a、iframeRun=run_a192a45db408429993d1bd8e3604f276）。无Java改动：默认Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
 
+- Chat controller清理后Chrome回归（v0.266）：v0.265改<agentx-chat> sendMessage finally在仍持有当前controller时清空并abort，已通过Node与Edge复验；本轮用当前v0.265 SDK/验收页与0.259.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（显式将Playwright自带Node v22.13.1置于PATH，避免默认Node14无node:test），无源码/测试/配置改动。日志target/browser-acceptance-v0266-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_475a83b2c74e4be890528345d6bdff41、chatRun=run_46038e671c3a4de191ca31c1412ee64e、iframeRun=run_eb0fa66ba83e4c5997bc66591183059a，exit0。与Edge v0.265复验target/browser-acceptance-v0265-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.265 25/25/tsc0；Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
