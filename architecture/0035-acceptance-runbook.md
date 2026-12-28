@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.227）
+# 验收运行手册与当前状态（v0.228）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -183,6 +183,7 @@
 | 当前树 Maven/PostgreSQL 基线重验（v0.225） | 通过（2026-12-28） | 多轮 SDK/文档改动后重跑默认 Maven **329 run / 325 pass / 4 skipped**；PostgreSQL 16（55526）**329/329**，容器清理；无源码/测试/配置改动 |
 | SDK 事件 cursor 数值合法性校验（v0.226） | 通过（2026-12-28） | `iterateEvents` 要求 nextAfter 非负安全整数且严格递增；mock 畸形 `not-a-number` 只发一次请求即抛固定错误；Node 25/25、tsc 0；0.225 JAR 浏览器复验 exit 0 |
 | listEventsPage 边界 cursor 数值校验（v0.227） | 通过（2026-12-28） | 数值校验下沉到 `listEventsPage`，直接调用者也拒绝 `not-a-number` 不返回 NaN；Node guard 测试补充直接 page 断言；Node 25/25、tsc 0；0.225 JAR 浏览器复验 exit 0 |
+| Windows Edge/Chrome 双浏览器 smoke（v0.228） | 通过（2026-12-28） | 脚本输出 `AGENTX_BROWSER_NAME`；分别显式运行 Edge 159.0.4402.78 与 Chrome 159.0.8154.113 全套 smoke，均 exit 0；仅验收脚本/输出/文档，无 SDK/服务端改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -212,7 +213,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.227.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.228.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1095,6 +1096,11 @@ v0.215–v0.224 多轮纯 SDK/测试/文档增量后重新验证当前树（Java
 
 v0.226 只在 `iterateEvents` 内校验，直接调用 `listEventsPage` 仍可能拿到 `nextAfter: NaN`。v0.227 将 `X-AgentX-Run-Event-Next-After` 的非负安全整数校验前移到 `listEventsPage`：不合法即抛既有固定 `Event pagination cursor did not advance`，不返回 NaN cursor；`iterateEvents` 保留已有 after 时 `nextAfter > cursor` 严格递增校验（移除重复整数检查）。选项/响应头/错误文案/d.mts 不变。
 Node guard 测试补充直接 `client.listEventsPage('run_1',{after:0,limit:1})` 对畸形 `not-a-number` 头抛错且只发 1 次请求；原 `iterateEvents` 断言保留并仍只发 1 次。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0227-*.log`。0.225 JAR 真实浏览器复验 exit 0，完整输出 `target/browser-acceptance-v0227-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`sdkRun=run_1c457eaacf8d41cfadb2f729efae21c9`、`chatRun=run_6cf8b84079754c53a0d507e01eece4f7`、`iframeRun=run_9be5c02943014a3aa65f4721c89277d3`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
+
+## 184. Windows Edge 与 Chrome 双浏览器 smoke（已验证，v0.228）
+
+此前默认只选第一个可用浏览器且日志只有 `browser=headless-windows`。`scripts/verify-browser-embed-acceptance.ps1` 现将 `BrowserPath` 文件名（无扩展名）写入 `AGENTX_BROWSER_NAME`，`embed-sdk/acceptance/browser-host.mjs` 输出 `browserName=<name>`（不输出路径/token）。分别以 `-BrowserPath` 显式指定本机 Edge 与 Chrome 运行完整真实无头验收（SDK session/run/SSE/events/审批、agentx-chat、iframe、pageSize=1 列表迭代），两浏览器均 exit 0。
+Microsoft Edge 159.0.4402.78：`target/browser-acceptance-v0228-edge-full.log`，`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_eb7d5984dca7474694c0e9ecb2f39c9b`、`chatRun=run_65fb30a4ffed429bb409e101244e7968`、`iframeRun=run_fc098d574388419395310dbd7da9e88f`、`lastSequence=7`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。Google Chrome 159.0.8154.113：`target/browser-acceptance-v0228-chrome-full.log`，`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_9d16783c340949bc86186bee2292117d`、`chatRun=run_21905c0e9ba948a888e1ba33a6a7aeb8`、`iframeRun=run_d6ec6fa6258141f4a5763c722d8aed84`、`lastSequence=7`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。使用 0.225 JAR、Windows 无头、临时 SQLite/CORS/profile 清理。仅验收脚本/输出/文档；无 Java/SDK 行为改动：Node 沿用 v0.227 **25/25**/tsc0、Maven 沿用 v0.225 **329/325/4 skipped**、PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。范围仍仅 Windows 桌面 Chromium 两浏览器，不代表 Firefox/Safari/移动端、严格 sandbox/CSP 或完整可访问性。
 
 ## 解除阻塞后需要补的记录
 

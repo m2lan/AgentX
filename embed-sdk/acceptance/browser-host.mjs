@@ -249,7 +249,8 @@ try {
     throw new Error('headless browser acceptance failed');
   }
   console.log(text.trim());
-  console.log(`browser=${process.platform === 'win32' ? 'headless-windows' : 'headless'}`);
+console.log(`browser=${process.platform === 'win32' ? 'headless-windows' : 'headless'}`);
+console.log(`browserName=${process.env.AGENTX_BROWSER_NAME || 'unknown'}`);
 } finally {
   if (cdpSocket && cdpSocket.readyState === 1) {
     try {

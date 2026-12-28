@@ -92,6 +92,7 @@ $env:AGENTX_ACCEPTANCE_MESSAGE = $Message
 $env:AGENTX_EXPECTED_REPLY = $ExpectedReply
 $env:AGENTX_BROWSER_PORT = "$browserPort"
 $env:AGENTX_BROWSER_PATH = $BrowserPath
+$env:AGENTX_BROWSER_NAME = [System.IO.Path]::GetFileNameWithoutExtension($BrowserPath)
 $env:AGENTX_BROWSER_TIMEOUT_MS = '60000'
 
 $server = $null
