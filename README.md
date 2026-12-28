@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.190（审批投票历史 limit 上限）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.191（PostgreSQL 16 实库验收恢复，当前 v0.190 树）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -47,7 +47,7 @@
 - 运行限流与 token 配额（v0.30）：按服务端解析的 tenant/workspace/agent/user 主体，`agentx.limits.run-starts.max` 限制每个固定窗口内新 run 的起始 attempts，`agentx.limits.tokens.max` 限制同一固定窗口内 `model.usage.totalTokens` 的累计值；超限分别返回 `429 too_many_requests`，固定文案 `Run rate limit exceeded` / `Run token quota exceeded`。计数保存在 `agentx_quota_window`（schema V6），跨实例原子累加；默认均为 0（关闭）。
 - 连接器访问策略（v0.31）：在既有 `allowed-*`/`allowed-roles` 过滤之后，`agentx.connectors.access-policy.rules[]` 可按工具名、read/write、tenant/workspace/agent/user/roles 配置只收窄的 allow/deny（deny 优先，`default-effect` 默认 allow）。策略在工具列出时与 `invoke` 前各检查一次，后者使用带 run 角色快照的 `ToolInvocationContext`；拒绝返回固定 `Tool access denied by policy`，不调用底层工具。
 - OAuth client-credentials 连接器凭据（v0.32）：`agentx.oauth.enabled=true` 的显式 client 可按 `allowed-tools` 用 `grant_type=client_credentials` 取得 Bearer access token；token 只在内存缓存、按 `expires_in` 提前刷新，仅对列出的工具经 `DelegatedCredentialProvider` 提供；管理员可通过带 `X-AgentX-Admin-Key` 的 `POST /v1/oauth/clients/{name}/revoke` 调用 `revocation-uri` 并清空缓存。这是连接器共享身份，不是按用户授权。
-- 验收脚本与真实环境状态（v0.33）：`scripts/acceptance-smoke.ps1` 用公共 HTTP API 完成一次真实服务的 token→session→run→events 验收并打印事件摘要；[验收运行手册](architecture/0035-acceptance-runbook.md) 记录本地自动化、Echo 回环 smoke 与真实 AgentScope/MCP/业务系统在线验收的步骤和当前阻塞（环境缺 `DASHSCOPE_API_KEY`、无真实 MCP/业务端点、无 Docker 引擎）。
+- 验收脚本与真实环境状态（v0.33）：`scripts/acceptance-smoke.ps1` 用公共 HTTP API 完成一次真实服务的 token→session→run→events 验收并打印事件摘要；[验收运行手册](architecture/0035-acceptance-runbook.md) 记录本地自动化、Echo 回环 smoke 与真实 AgentScope/MCP/业务系统在线验收的步骤和当前阻塞（环境缺 `DASHSCOPE_API_KEY`、无真实 MCP/业务端点；Docker 引擎已恢复）。
 - 模型成本估算（v0.34）：管理员可配置 `agentx.cost.currency` 与 `agentx.cost.models.<model>.input-per-million-tokens`/`output-per-million-tokens`；每个已配置模型在 `model.usage` 之后追加平台估算事件 `model.cost`（含模型名、币种、单价、token 数与 12 位小数的输入/输出/总估算成本）。未配置价格的模型不产生成本事件；这是可见性估算，不是账单、货币换算或费用控制。
 - 官方 MCP SDK 本地协议验收（v0.35）：`acceptance/mcp-sdk` 用官方 TypeScript SDK 启动独立的 Streamable HTTP MCP 回环服务器，`scripts/verify-mcp-sdk-acceptance.ps1` 让真实 `McpConnector` 完成 `initialize`/`tools/list`/读工具与写工具调用；`sdk_echo`/`sdk_write_note` 的读/写分类来自平台配置。该验收通过 Node/npm 显式运行，**不是**默认 `mvn test` 的一部分，也不等同于真实外部 MCP 或真实模型验收。
 - 成本配额（v0.36）：`agentx.limits.cost.max` / `agentx.limits.cost.window-hours` 按服务端主体、币种和 epoch 对齐的固定窗口累加 `model.cost.totalCost`；起始检查 `>= max` 返回 `429 Run cost quota exceeded`，每次成本事件后累计严格 `> max` 则当前 run 以同一固定错误失败（保留成本/usage 事件与部分回复）。计数存于新表 `agentx_cost_window`（schema V7），跨实例原子。
@@ -200,6 +200,7 @@
 - Web Component sendMessage 可选幂等键（v0.188）：`<agentx-chat>.sendMessage(text?,{idempotencyKey?}?)` 将可选值透传为 `POST /v1/sessions/{id}/runs` 的 `Idempotency-Key`（同 session 重试可复用已有 run）；省略时沿用 SDK 默认键；`.d.mts` 同步 options。
 - 真实浏览器聊天幂等键重放验收（v0.189）：真实浏览器以显式 `idempotencyKey` 调用 `chat.sendMessage`，完成后用同一 session/message/key 再调 `client.startRun`，断言返回同一 runId；报告新增 `chatIdempotencyReplayed=true`；0.188 JAR 实跑 exit 0。
 - 审批投票历史 limit 上限（v0.190）：`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 新增可选 `limit`（1–200，非法 400），保持 owner/approver 可见性、审批归属与 `(decidedAt, approverExternalUserId)` 顺序，过滤/授权后截取前 N 条；SDK `listApprovalVotes(runId,approvalId,{limit?})` 同步；无 schema/迁移/新事件。
+- PostgreSQL 16 实库验收恢复（v0.191）：恢复 WSL `LxssManager` 后 Docker Desktop 引擎可用，运行 `verify-postgres.ps1 -HostPort 55508` 在当前 v0.190 树通过 **326 run / 326 pass / 0 failures / 0 errors / 0 skipped**（一次性 postgres:16-alpine 已清理，日志 `target/postgres-acceptance-v0191.log`）；v0.176–v0.190 的实库空窗补齐。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -277,7 +278,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.190.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.191.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -1017,7 +1018,8 @@ mvn -pl agentx-core -am test
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
 - 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**322 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- 最后成功的 PostgreSQL 实库验收是 v0.175，在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55505`，已清理）：全量 **326 个测试，326 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.175 的 JDBC/迁移/HTTP API 验收（V1–V12，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、配额配置只读快照、运维指标快照/阈值告警评估/手动与定时告警投递及运行态/告警配置、SIEM 调度游标/升序查询/游标管理与运行态/调度配置、审批投票表、迁移校验历史、角色目录/连接器角色/访问策略 roles 校验与审批决定理由、admin key 轮换与验证环计数、嵌入签名密钥环元数据、模型成本汇总、会话/运行分页、MCP 显式/定时工具目录刷新与刷新状态/工具目录/调度配置查询、OAuth client/provider 配置只读目录与 token 缓存状态/user 连接聚合摘要、数据库健康检查、HTTP 连接器工具目录、管理员应用信息、admin 全局审计聚合、admin 聚合健康、Prometheus 版本/启动时间 uptime、admin 全局工具调用审计列表/导出、拥有者会话重命名、真实浏览器重命名 smoke、Prometheus JVM heap/线程/类加载/GC 指标、admin 全局审计时间线、会话 run 列表 status 过滤、运行事件 after 增量查询、会话列表 title 子串过滤、审批列表 status/toolName、会话 updatedAfter、run createdAfter、events type/SSE type 过滤）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 322 通过 / 4 skipped。v0.176 修复 ApiExceptionHandler 的 JSON 错误响应协商后，Docker Desktop 引擎在启动尝试后仍不可用（无运行中 Docker 进程，docker version 连接失败），未获得新的 PostgreSQL 实库结果；最后成功 PG 结果仍为 v0.175 上述 326/326。v0.176 仅改 HTTP 错误响应 Content-Type，默认 Maven 与真实浏览器已验证。
+- v0.175 的 PostgreSQL 实库验收（历史结果）：在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55505`，已清理）：全量 **326 个测试，326 通过 / 0 failures / 0 errors / 0 skipped**。v0.176 修复 ApiExceptionHandler 的 JSON 错误响应协商后，Docker Desktop 引擎在启动尝试后仍不可用（WSL `LxssManager` 已停止），未获得 v0.176–v0.190 期间的 PostgreSQL 实库结果；该期间仅改 HTTP Content-Type、查询 limit 与嵌入 SDK/组件。
+- **v0.191 恢复实库验收**：启动 WSL `LxssManager` 并启动 Docker Desktop 后，`docker version` 返回 29.6.1；在当前 v0.190 树运行 `./scripts/verify-postgres.ps1 -HostPort 55508 -MavenRepoLocal target\build-m2`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 个测试，326 通过 / 0 failures / 0 errors / 0 skipped**，`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55508/agentx_test`，日志 `target/postgres-acceptance-v0191.log`。默认无 PostgreSQL 时仍是 322 通过 / 4 skipped。
 
 ### 验收脚本与真实环境状态（v0.33）
 

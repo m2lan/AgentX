@@ -330,6 +330,8 @@
 
 - 审批投票历史 limit 上限（v0.190）：GET /v1/runs/{runId}/approvals/{approvalId}/votes新增可选limit（整数1..200否则400 invalid_request）；ToolApprovalService.votes(actor,runId,approvalId)保留委托新四参(...requestedLimit)，先requireViewableRun与原approval归属校验（404不变）再limit校验；approvals.votes读取后按既有(decidedAt,approverExternalUserId)升序返回前N条subList，不改票信息/理由/事件/权限，不新增游标/响应头/字段。ApprovalController.votes接limit；SDK listApprovalVotes(runId,approvalId,{limit})仅非null追加query，d.mts同步options。测试ToolApprovalServiceTest quorum两条票后votes(...,1)仅首票alice、0/201 INVALID_REQUEST；SDK query为?limit=1。无schema/迁移/新事件；Maven326/322/4 skipped（v0190）、Node23/tsc0；Docker engine仍不可用，PG未重跑最后成功v0.175 326/326。
 
+- PostgreSQL 16 实库验收恢复（v0.191）：此前v0.176-0.190期间Docker引擎不可用，原因是WSL LxssManager为Stopped（Docker WSL引擎依赖）；执行Start-Service LxssManager成功（wsl -l -q可见docker-desktop）后启动Docker Desktop，等docker version返回Server 29.6.1；在当前v0.190树运行verify-postgres.ps1 -HostPort 55508 -MavenRepoLocal target\build-m2 且MAVEN_ARGS=-s target\local-build-settings.xml；一次性postgres:16-alpine容器agentx-pg-verify全量Maven通过326 run/326 pass/0 failures/0 errors/0 skipped（89+53+38+15+14+117），PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55508/agentx_test；finally恢复env并docker rm -f清理容器。日志target/postgres-acceptance-v0191.log；无生产/测试代码改动；默认Maven仍v0.190 326/322/4 skipped、Node23/tsc0。恢复实库验证后Docker可用。
+
 ## 验证
 
 ```powershell

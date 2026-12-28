@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.190）
+# 验收运行手册与当前状态（v0.191）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -146,6 +146,7 @@
 | Web Component sendMessage 可选幂等键（v0.188） | 通过（2026-12-28） | chat 首测试传 `{idempotencyKey:'chat-idem-1'}`，断言 `/v1/sessions/sess_chat/runs` 请求头 `Idempotency-Key` 为该值；Node 23/tsc 0；无 Java 改动 |
 | 真实浏览器聊天幂等键重放验收（v0.189） | 通过（2026-12-28） | 0.188 JAR 实跑 exit 0：浏览器用固定键 `browser-chat-idempotency-v0189` 发送聊天，再以同 session/message/key 重放 `startRun` 返回同一 runId；新增 `chatIdempotencyReplayed=true`；仅验收无服务端改动 |
 | 审批投票历史 limit 上限（v0.190） | 通过（2026-12-28） | `ToolApprovalServiceTest` quorum 两条票后 `votes(...,1)` 仅首票 alice、0/201 为 INVALID_REQUEST；SDK `listApprovalVotes(...,{limit:1})` query `?limit=1`；Maven 326/322，Node 23；Docker 仍不可用 PG 未重跑 |
+| PostgreSQL 16 实库验收恢复（v0.191） | 通过（2026-12-28） | 恢复 WSL `LxssManager` 后启动 Docker Desktop（Server 29.6.1），当前 v0.190 树 `verify-postgres.ps1 -HostPort 55508`：全量 **326 run / 326 pass / 0 skipped**，`PostgreSQL acceptance passed`，一次性容器已清理，日志 `target/postgres-acceptance-v0191.log`；无代码改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -175,7 +176,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.190.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.191.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -892,6 +893,10 @@ Node 仍 **23/23**（`target/node-v0180-*.log`）、tsc strict NodeNext exit 0�
 
 `GET /v1/runs/{runId}/approvals/{approvalId}/votes` 新增可选 `limit`（整数 1–200，否则 400 `invalid_request`）。`ToolApprovalService.votes(actor,runId,approvalId)` 保留委托四参 `(..., Integer requestedLimit)`；先保持 `requireViewableRun` 与原 run/approval 归属校验（404 不变），再验证 limit；读取 `approvals.votes(approvalId)` 后按既有 `(decidedAt,approverExternalUserId)` 升序返回前 N 条，不改票信息/理由/事件/审批权限，不新增游标/响应头/字段。`ApprovalController.votes` 接 limit；SDK `listApprovalVotes(runId,approvalId,{limit})` 仅非 undefined/null 时附加 query，`.d.mts` 同步 options。无 schema/迁移/新事件。
 `ToolApprovalServiceTest` quorum 两条票后断言 `votes(...,1)` 仅首票 alice、limit 0/201 为 INVALID_REQUEST；SDK 测试 query 为 `?limit=1`。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0190.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0190-*.log`）。Docker Desktop 引擎仍不可用（本轮 `docker version` npipe 失败），PG 未重跑；最后成功 v0.175 **326/326**（端口 55505）。
+
+## 147. PostgreSQL 16 实库验收恢复（已验证，v0.191）
+
+此前 v0.176–v0.190 期间 Docker Desktop 引擎不可用；排查发现 WSL `LxssManager` 服务为 Stopped。执行 `Start-Service -Name LxssManager` 成功后 `wsl -l -q` 可见 `docker-desktop`，再启动 `C:\Program Files\Docker\Docker\Docker Desktop.exe`，轮询至 `docker version` 返回 Server **29.6.1**。在当前 v0.190 树（版本 bump 前）运行 `./scripts/verify-postgres.ps1 -HostPort 55508 -MavenRepoLocal target\build-m2`（`MAVEN_ARGS=-s target\local-build-settings.xml`）：脚本启动一次性 `postgres:16-alpine` 容器 `agentx-pg-verify`，设置 `AGENTX_PG_TEST_*` 跑全量 Maven，finally 恢复环境并 `docker rm -f` 清理。最终全量 **326 run / 326 pass / 0 failures / 0 errors / 0 skipped**（89+53+38+15+14+117），输出 `PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55508/agentx_test` 与 `Removing disposable container 'agentx-pg-verify'...`，日志 `target/postgres-acceptance-v0191.log`。无生产/测试代码改动、无 schema/迁移；默认无 PG Maven 仍 v0.190 **326/322/4 skipped**（`target/maven-test-v0190.log`），Node/tsc 仍 **23/23**、tsc 0。Docker 引擎现已恢复可用。
 
 ## 解除阻塞后需要补的记录
 

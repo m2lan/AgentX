@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.190 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.191 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -189,3 +189,4 @@
 - **v0.188**：`<agentx-chat>.sendMessage` 支持可选 `idempotencyKey`，透传到 startRun 的 `Idempotency-Key` 请求头。
 - **v0.189**：真实浏览器 smoke 验证聊天显式幂等键发送及同 session 同键重放返回同一 runId。
 - **v0.190**：审批投票历史支持可选 `limit`（1–200），SDK 同步。
+- **v0.191**：恢复 WSL/Docker 后在当前 v0.190 树重新通过 PostgreSQL 16 实库验收 326/326（端口 55508，一次性容器已清理）。
