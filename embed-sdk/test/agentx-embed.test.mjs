@@ -59,6 +59,20 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
   assert.deepEqual(await policyClient.listSessions(), { items: [], nextCursor: null });
   assert.equal(policyInit.cache, 'no-store');
   assert.equal(policyInit.redirect, 'error');
+  let redirectedTargetHit = false;
+  await withServer((request, response) => {
+    if (request.url === '/v1/sessions') {
+      response.writeHead(302, { Location: '/redirected-target' });
+      response.end();
+      return;
+    }
+    redirectedTargetHit = true;
+    json(response, 200, []);
+  }, async (baseUrl) => {
+    const redirectClient = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    await assert.rejects(() => redirectClient.listSessions());
+  });
+  assert.equal(redirectedTargetHit, false);
   const seen = [];
   await withServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
