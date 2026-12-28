@@ -366,6 +366,8 @@
 
 - 审批投票 cursor HTTP 路由验收（v0.208）：ToolApprovalApiTest在同一run取消前追加第三审批apr_votes_page(call_vote,合成orderId=o-vote,amount=3)，通过ToolApprovalStore.approveWithQuorum写voter-a(+1s)/voter-b(+2s)两票（第二达到门槛2）；GET votes?limit=1断言200/只含voter-a/X-AgentX-Approval-Vote-Next-Cursor非空；用cursor GET limit=1&cursor只含voter-b且无该头；cursor=not-a-cursor 400。随后approvals.complete("apr_votes_page",true,Instant.now())变EXECUTED，使既有取消/脱敏检查成立；脱敏预期终止审批数2->3。仅测试无生产/API/DB变更。默认Maven326/322/4 skipped（maven-test-v0208.log），PG16首次端口55516因Windows临时SQLite agentx-queue.db关闭被占用致既有PersistenceRestartTest清理失败（非断言），同代码重跑端口55517 326/326全绿（postgres-acceptance-v0208-rerun.log，容器清理）；Node/tsc沿用v0.207 23/0。
 
+- 真实浏览器 approvals 空页与非法 cursor 验收（v0.209）：browser-host.html在既有listApprovals空数组断言后调client.listApprovalsPage(started.runId,{limit:1})断言items空数组/nextCursor===null；调listApprovalsPage(started.runId,{limit:1,cursor:'not-a-cursor'})捕获断言400 invalid_request；报告新增approvalsPageCursor=true。仅验收无生产/API/DB改动；0.208 JAR实跑exit0，完整输出target/browser-acceptance-v0209-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_10b84dc8ffc744c6ab92321a53144a51、lastSequence=7、approvalLimitFiltered=true、approvalsPageCursor=true）；target/browser-acceptance-v0209.log仅末30行片段。无Java改动，Maven沿用v0.208 326/322/4 skipped、Node/tsc沿用v0.207 23/0、PG v0.208重跑326/326（55517）保持。
+
 ## 验证
 
 ```powershell

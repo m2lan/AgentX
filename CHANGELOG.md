@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.208 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.209 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -207,3 +207,4 @@
 - **v0.206**：run approvals 列表增加 keyset `cursor` 与 `X-AgentX-Approval-Next-Cursor`，SDK `listApprovalsPage`。
 - **v0.207**：审批投票历史增加 keyset `cursor` 与 `X-AgentX-Approval-Vote-Next-Cursor`，SDK `listApprovalVotesPage`。
 - **v0.208**：ToolApprovalApiTest 增加真实 HTTP votes cursor 分页与非法 cursor 验收。
+- **v0.209**：真实浏览器 smoke 验证 `listApprovalsPage` Echo 空页与非法 cursor 400。

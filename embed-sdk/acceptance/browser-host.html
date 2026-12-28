@@ -245,6 +245,29 @@ try {
       || !Array.isArray(toolApprovals) || toolApprovals.length !== 0) {
     throw new Error('listApprovals did not return an empty array for the echo run');
   }
+  const emptyApprovalPage = await client.listApprovalsPage(started.runId, {
+    limit: 1,
+  });
+  if (!Array.isArray(emptyApprovalPage.items)
+      || emptyApprovalPage.items.length !== 0
+      || emptyApprovalPage.nextCursor !== null) {
+    throw new Error('listApprovalsPage did not return an empty page without a cursor');
+  }
+  let invalidApprovalCursorStatus = 0;
+  let invalidApprovalCursorCode = '';
+  try {
+    await client.listApprovalsPage(started.runId, {
+      limit: 1,
+      cursor: 'not-a-cursor',
+    });
+  } catch (error) {
+    invalidApprovalCursorStatus = error?.status || 0;
+    invalidApprovalCursorCode = error?.code || '';
+  }
+  if (invalidApprovalCursorStatus !== 400
+      || invalidApprovalCursorCode !== 'invalid_request') {
+    throw new Error('listApprovalsPage did not reject an invalid cursor');
+  }
   let invalidApprovalStatus = 0;
   let invalidApprovalCode = '';
   try {
@@ -698,6 +721,7 @@ try {
     `approvalStatusFiltered=true`,
     `approvalToolNameFiltered=true`,
     `approvalLimitFiltered=true`,
+    `approvalsPageCursor=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,
