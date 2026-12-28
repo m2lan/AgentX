@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.191（PostgreSQL 16 实库验收恢复，当前 v0.190 树）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.192（PostgreSQL 备份/恢复演练在当前树重验）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -201,6 +201,7 @@
 - 真实浏览器聊天幂等键重放验收（v0.189）：真实浏览器以显式 `idempotencyKey` 调用 `chat.sendMessage`，完成后用同一 session/message/key 再调 `client.startRun`，断言返回同一 runId；报告新增 `chatIdempotencyReplayed=true`；0.188 JAR 实跑 exit 0。
 - 审批投票历史 limit 上限（v0.190）：`GET /v1/runs/{runId}/approvals/{approvalId}/votes` 新增可选 `limit`（1–200，非法 400），保持 owner/approver 可见性、审批归属与 `(decidedAt, approverExternalUserId)` 顺序，过滤/授权后截取前 N 条；SDK `listApprovalVotes(runId,approvalId,{limit?})` 同步；无 schema/迁移/新事件。
 - PostgreSQL 16 实库验收恢复（v0.191）：恢复 WSL `LxssManager` 后 Docker Desktop 引擎可用，运行 `verify-postgres.ps1 -HostPort 55508` 在当前 v0.190 树通过 **326 run / 326 pass / 0 failures / 0 errors / 0 skipped**（一次性 postgres:16-alpine 已清理，日志 `target/postgres-acceptance-v0191.log`）；v0.176–v0.190 的实库空窗补齐。
+- PostgreSQL 备份/恢复演练重验（v0.192）：一次性 PostgreSQL 16（端口 55509）先跑全量 **326/326**，再 `pg_dump -Fc` → 新库 `agentx_restore` → `pg_restore`；恢复后 schema V12、13 张 AgentX 表逐表行数一致（history=12），`POSTGRES BACKUP/RESTORE DRILL PASSED`，容器已清理；日志 `target/postgres-backup-restore-v0192.log`。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -278,7 +279,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.191.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.192.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

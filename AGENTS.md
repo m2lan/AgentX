@@ -332,6 +332,8 @@
 
 - PostgreSQL 16 实库验收恢复（v0.191）：此前v0.176-0.190期间Docker引擎不可用，原因是WSL LxssManager为Stopped（Docker WSL引擎依赖）；执行Start-Service LxssManager成功（wsl -l -q可见docker-desktop）后启动Docker Desktop，等docker version返回Server 29.6.1；在当前v0.190树运行verify-postgres.ps1 -HostPort 55508 -MavenRepoLocal target\build-m2 且MAVEN_ARGS=-s target\local-build-settings.xml；一次性postgres:16-alpine容器agentx-pg-verify全量Maven通过326 run/326 pass/0 failures/0 errors/0 skipped（89+53+38+15+14+117），PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55508/agentx_test；finally恢复env并docker rm -f清理容器。日志target/postgres-acceptance-v0191.log；无生产/测试代码改动；默认Maven仍v0.190 326/322/4 skipped、Node23/tsc0。恢复实库验证后Docker可用。
 
+- PostgreSQL 备份/恢复演练在当前树重验（v0.192）：Docker/WSL已恢复后运行verify-postgres-backup-restore.ps1 -HostPort 55509 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml（一次性postgres:16-alpine容器agentx-pg-backup，finally恢复MAVEN_ARGS并docker rm -f清理）；先verify-postgres -KeepContainer全量326 run/326 pass/0 failures/0 errors/0 skipped（89+53+38+15+14+117），pg_dump -Fc→agentx_restore→pg_restore，schema version after restore=12、13张AgentX表行数一致（schema_version1/session1/run1/run_event7/run_idempotency1/tool_approval0/quota_window0/cost_window0/oauth_authorization_state0/oauth_user_connection0/audit_siem_cursor0/tool_approval_vote0/schema_migration_history12），POSTGRES BACKUP/RESTORE DRILL PASSED，无残留容器，日志target/postgres-backup-restore-v0192.log；无代码改动，默认Maven326/322/4 skipped、Node23/tsc0。
+
 ## 验证
 
 ```powershell
