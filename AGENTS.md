@@ -406,6 +406,8 @@
 
 - Windows Edge与Chrome双浏览器smoke（v0.228）：verify-browser-embed-acceptance.ps1把BrowserPath文件名（无扩展名）写入AGENTX_BROWSER_NAME；browser-host.mjs在browser=headless-windows后输出browserName=<name>，不输出路径/token。分别以-BrowserPath显式指定本机Edge159.0.4402.78与Chrome159.0.8154.113运行完整真实无头验收（SDK session/run/SSE/events/审批、agentx-chat、iframe、pageSize=1列表迭代），均exit0。仅验收脚本/输出/文档改动，不改SDK/服务端/API/DB；仍是Windows桌面Chromium两浏览器，不代表Firefox/Safari/移动端、严格sandbox/CSP或完整可访问性。Edge证据target/browser-acceptance-v0228-edge-full.log（browserName=msedge、sdkRun=run_eb7d5984dca7474694c0e9ecb2f39c9b、chatRun=run_65fb30a4ffed429bb409e101244e7968、iframeRun=run_fc098d574388419395310dbd7da9e88f、lastSequence=7、eventsAutoPaginated=true、sessionsIterated/runsIterated/ownedRunsIterated=true）；Chrome证据target/browser-acceptance-v0228-chrome-full.log（browserName=chrome、sdkRun=run_9d16783c340949bc86186bee2292117d、chatRun=run_21905c0e9ba948a888e1ba33a6a7aeb8、iframeRun=run_d6ec6fa6258141f4a5763c722d8aed84、lastSequence=7、eventsAutoPaginated=true、sessionsIterated/runsIterated/ownedRunsIterated=true）。使用0.225 JAR、Windows无头、临时SQLite/CORS/profile清理。无Java/SDK行为改动，Node沿用v0.227 25/25、tsc0；Maven沿用v0.225 329/325/4 skipped；PG沿用v0.225 329/329。
 
+- README当前边界同步（v0.229）：CORS边界补X-AgentX-Run-Event-Next-After(v0.204)与X-AgentX-Approval-Vote-Next-Cursor(v0.207)，保持不用*/不开放admin header/credentials；嵌入边界补getApproval(v0.211)、全部自动翻页迭代器(v0.217–v0.221)、cursor循环/数值校验(v0.224/0.226/0.227)；把跨浏览器矩阵改为准确陈述：Windows Edge159+Chrome159双浏览器smoke已通过（含a11ySemantics与CDP AX tree基础检查），仍无Firefox/Safari/移动端、严格iframe sandbox/CSP、完整UI皮肤/审批面板或完整可访问性验收。仅README/文档/版本，无代码/测试/API/DB改动；沿用v0.227 Node25/25/tsc0、v0.225 Maven329/325/4 skipped、PG16 329/329(55526)及v0.228双浏览器日志。
+
 ## 验证
 
 ```powershell

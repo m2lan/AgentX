@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.228（Windows Edge 与 Chrome 双浏览器 smoke）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.229（README 当前边界同步）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -238,6 +238,7 @@
 - SDK 事件 cursor 数值合法性校验（v0.226）：`iterateEvents` 对 `nextAfter` 要求非负安全整数且严格大于当前 after，拒绝 `not-a-number` 等畸形响应头；扩展 Node guard 测试验证只发一次请求即抛固定错误；真实浏览器复验通过。
 - listEventsPage 边界 cursor 数值校验（v0.227）：将 `nextAfter` 非负安全整数校验前移到 `listEventsPage`，直接调用者也不会收到 NaN cursor；`iterateEvents` 保留严格递增校验；Node guard 测试补充直接 page 调用畸形头断言，真实浏览器复验通过。
 - Windows Edge/Chrome 双浏览器 smoke（v0.228）：验收脚本向 Node 传递 `AGENTX_BROWSER_NAME`，结果输出实际 `browserName`；分别显式运行 Edge 159.0.4402.78 与 Chrome 159.0.8154.113 的全套 SDK/chat/iframe 验收，均 exit 0；不代表 Firefox/Safari/移动端矩阵。
+- README 当前边界同步（v0.229）：修正 CORS 已暴露 header 列表（补 run event next-after 与 approval vote next-cursor）；更新嵌入 SDK 的 `getApproval`、自动翻页迭代器、cursor 循环/数值校验及 Windows Edge+Chrome 实测状态；保留仍未完成边界，无代码/API/DB 改动。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -260,7 +261,7 @@
 - **工具授权是宿主责任**：provider 必须按已认证的 tenant/workspace/user/agent 过滤工具，工具自身仍要校验资源归属。`ReadOnlyTool` / `WriteTool` 是接口约定，不是强制沙箱。
 - **写审批已有四眼与多人票数门槛，但不是顺序多级审批/条件批准**：默认由 run 所属用户的 embed token 确认；`require-independent-approver` 时 owner 即使带 `approver` 也不能自批。v0.55 的 `required-approvals` 1..10 要求不同 externalUserId 的 approver 累积投票，达到门槛才 APPROVED，任一 reject 立即 REJECTED；v0.60 支持可选决定理由（最长 500 字符，不进入公共审批事件），v0.64 支持查询投票历史；v0.22 跨 run 待审批队列支持过滤/keyset 游标，v0.26 批量决定（1–50 项、非原子，逐项复用授权），v0.29 等待时释放 worker 槽位但仍无可跨重启恢复的持久化挂起。仍没有审批人目录、权限等级、条件/自动批准、顺序多级审批链、可撤销投票、补偿对账或跨重启自动恢复。
 - **审计只覆盖工具调用生命周期事件**：`GET /v1/audit/tool-calls` 只对 `auditor` 角色开放，按 token 的 tenant/workspace/agent 返回工具事件元数据，不返回参数、结果、错误文案、模型文本或审批细节；v0.20 支持 `runId`/`externalUserId`/`toolName`/`eventType`/`from`/`to` 过滤和 `X-AgentX-Audit-Next-Cursor` keyset 游标分页；v0.21 支持同范围 CSV/JSON Lines 有界导出；v0.28 新增时间窗有界的只读聚合；v0.132/v0.133 增加 admin-key-only 全局审计列表与导出，v0.122 增加全局聚合，v0.145 增加 admin 全局 UTC hour/day 时间线（仅计数/工具名）；v0.45 支持手动 SIEM webhook，v0.53 支持可选内部调度与游标，v0.65 增加 admin 游标状态与粗粒度重置重放（下一次 tick 从最早事件至少一次重投）。仍没有通用审计平台、保留期配置、任意自定义时间桶/跨 scope 下钻聚合、死信队列或逐条重放。
-- **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`，v0.22 增加 `X-AgentX-Approval-Next-Cursor`，v0.73 增加 `X-AgentX-Session-Next-Cursor`，v0.80 增加 `X-AgentX-Run-Next-Cursor`（均不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
+- **CORS 白名单是启动时精确 origin 配置**：默认关闭；仅允许 `agentx.cors.allowed-origins` 中的 http(s) 精确 origin，不支持通配符/子域/路径，需重启生效。`/v1/**` 的预检只允许 Authorization、Content-Type、Idempotency-Key、Accept、Last-Event-ID；不开放 `X-AgentX-Admin-Key`、不使用 credentials；v0.20 起响应头只额外暴露 `X-AgentX-Audit-Next-Cursor`，v0.22 增加 `X-AgentX-Approval-Next-Cursor`，v0.73 增加 `X-AgentX-Session-Next-Cursor`，v0.80 增加 `X-AgentX-Run-Next-Cursor`，v0.204 增加 `X-AgentX-Run-Event-Next-After`，v0.207 增加 `X-AgentX-Approval-Vote-Next-Cursor`（均不使用 `*`）；CORS 不是授权，所有认证与 scope 校验仍照常执行。
 - **写工具幂等与补偿未实现**：审批只保证“先确认再调用”，不保证外部写入可重试/可撤销；宿主工具自身必须实现幂等。审批通过后已开始的写操作不能被取消、租约过期或进程崩溃回滚；崩溃可能留下 `approved` 但结果未知的记录。
 - **PostgreSQL 备份/恢复演练已完成（v0.47），但迁移回滚仍未做**：一次性 PostgreSQL 16 容器上已实跑 `pg_dump -Fc` → `pg_restore` 到新数据库并比对 schema 版本与全部 AgentX 表行数（`scripts/verify-postgres-backup-restore.ps1`）；v0.56 已有迁移脚本 SHA-256 校验；仍无迁移回滚（down migration）、生产级定时备份策略和长时间高并发 soak 测试。
 - **迁移没有回滚，v0.56 起有校验和**：启动迁移器只支持向前的加法步骤和单一版本记录；v0.47 已做 PostgreSQL 备份/恢复演练，v0.56 在 V11 历史表中记录/校验脚本 SHA-256，但没有 down migration 或零停机迁移。v0.2 及更早的 timestamp schema 不会自动转换，需要导出并重建（v0.1 只有内存存储）。
@@ -268,7 +269,7 @@
 - **取消是协作式的，不回滚外部已发出的写**：取消后约一个 `cancel-check-interval`（默认 250ms）内取消模型订阅、中断工具线程并取消 HTTP 交换；但跨实例检测依赖数据库读取可见性，已经开始的外部写调用不会被撤销，模型若忽略中断也不能保证毫秒级强杀。非 HTTP 宿主自定义 `WriteTool` 若自行吞掉 `InterruptedException` 仍需自行配合中断。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
 - **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；v0.23 可从 OpenAPI 3.0/3.1 JSON 的只读 `openapi` 列表导入显式命名的 GET 操作（仅 path/query 标量，无 requestBody），v0.24 可从独立的 `openapi-write` 列表导入显式命名的 POST/PUT/PATCH/DELETE 操作（仅 path/query 标量与 `application/json` 对象 body 的顶层标量属性）。两个列表都不导入 header/cookie 参数、外部 `$ref` 或 operation-level server，也不读取 spec 的 security schemes。v0.25 增加受控 MCP 客户端：仅支持管理员配置的 Streamable HTTP 端点、启动时 `tools/list` 快照、显式 `allowed-tools` 白名单与 `read-only-tools` 分类；只有 `type: text` 内容或 `structuredContent` 会返回，忽略服务器 `readOnlyHint`。v0.27 可用 `credential-header` + `DelegatedCredentialProvider` 为 MCP 工具调用按用户解析凭据；v0.87 支持 admin 手动刷新 MCP 工具目录，v0.88 支持可选定时刷新；v0.32/v0.38 分别提供 OAuth client-credentials 与按用户授权码连接。启动发现仍依赖静态引导 header；仍没有 stdio/SSE 服务器推送传输、MCP 通知式动态工具发现（刷新仅手动/定时）、MCP sampling/roots/elicitation、GraphQL、SAML/OIDC 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
-- **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型；v0.177/0.179 的 `sendMessage`/`cancel` 成功时 resolve 最终/取消后的 `RunView`，v0.180/0.198 暴露只读 `sessionId`/`runId`/`isSending`，v0.188 `sendMessage` 支持可选 `idempotencyKey`。SDK 侧 v0.183/0.186/0.190 支持 events/run approvals/votes 的 `limit`，v0.195/0.196 支持 run `createdBefore` 与 session `updatedBefore` 严格上界（均可与既有过滤/游标组合）；浏览器 smoke 已覆盖这些路径，但不改变服务端 scope/授权。仍没有完整 UI 皮肤、审批面板、跨浏览器矩阵、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
+- **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型；v0.177/0.179 的 `sendMessage`/`cancel` 成功时 resolve 最终/取消后的 `RunView`，v0.180/0.198 暴露只读 `sessionId`/`runId`/`isSending`，v0.188 `sendMessage` 支持可选 `idempotencyKey`。SDK 侧 v0.183/0.186/0.190 支持 events/run approvals/votes 的 `limit`，v0.195/0.196 支持 run `createdBefore` 与 session `updatedBefore` 严格上界（均可与既有过滤/游标组合），v0.211 增加 `getApproval`，v0.217–v0.221 增加 events/approvals/votes/sessions/runs/ownedRuns/pending/audit 自动翻页 async iterator，v0.224/0.226/0.227 增加 opaque cursor 循环检测与事件数值 cursor 校验；v0.228 重新用 Windows Edge 159 与 Chrome 159 通过当前树双浏览器 smoke（含 `a11ySemantics` 与 CDP AX tree 基础检查），但不代表 Firefox/Safari/移动端矩阵。仍没有完整 UI 皮肤、审批面板、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
 - **仍没有 OIDC/SSO、完整权限角色管理与计费**：已有 v0.30/v0.36/v0.44 配额/限流/成本配额、v0.17 `allowed-roles` 连接器角色门、v0.58 角色目录与 `GET /v1/admin/roles`、v0.55 审批票数门槛；仍没有 OIDC/SSO、审批人目录、完整 RBAC/策略编辑或真实账单/计费系统。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
 
@@ -315,7 +316,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.228.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.229.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
