@@ -121,6 +121,37 @@ try {
   if (invalidEventTypeStatus !== 400 || invalidEventTypeCode !== 'invalid_request') {
     throw new Error('listEvents did not reject a blank type filter');
   }
+  const limitedDeltaEvents = await client.listEvents(started.runId, {
+    type: 'message.delta',
+    limit: 1,
+  });
+  if (!Array.isArray(limitedDeltaEvents)
+      || limitedDeltaEvents.length !== 1
+      || limitedDeltaEvents[0].type !== 'message.delta') {
+    throw new Error('listEvents limit did not return exactly one delta');
+  }
+  const remainingDeltaEvents = await client.listEvents(started.runId, {
+    type: 'message.delta',
+    after: limitedDeltaEvents[0].sequence,
+  });
+  if (!Array.isArray(remainingDeltaEvents)
+      || remainingDeltaEvents.length !== counts['message.delta'] - 1
+      || remainingDeltaEvents.some((event) =>
+        event.type !== 'message.delta'
+        || event.sequence <= limitedDeltaEvents[0].sequence)) {
+    throw new Error('listEvents limit page did not continue after the first sequence');
+  }
+  let invalidEventLimitStatus = 0;
+  let invalidEventLimitCode = '';
+  try {
+    await client.listEvents(started.runId, { limit: 0 });
+  } catch (error) {
+    invalidEventLimitStatus = error?.status || 0;
+    invalidEventLimitCode = error?.code || '';
+  }
+  if (invalidEventLimitStatus !== 400 || invalidEventLimitCode !== 'invalid_request') {
+    throw new Error('listEvents did not reject a zero limit');
+  }
   const typedStreamEvents = [];
   for await (const event of client.streamRun(started.runId, {
     after: 0,
@@ -532,6 +563,7 @@ try {
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
     `eventsTypeFiltered=true`,
+    `eventsLimitFiltered=true`,
     `streamEventsTypeFiltered=true`,
     `streamEventsTypeUnknownClosed=true`,
     `sseErrorNegotiation=true`,

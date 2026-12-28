@@ -316,6 +316,8 @@
 
 - 运行事件列表 limit 上限（v0.183）：GET /v1/runs/{runId}/events新增可选limit（整数1..500否则400 invalid_request）；RunService.eventsAfter新增五参(..., requestedType, Integer requestedLimit)，旧重载委托null；先requireOwned+type校验（不变），再limit校验；runs.eventsAfter读取后type过滤再按sequence升序截取前N条，不新增响应头/字段；调用方可用最后一条sequence作下次after。RunController.events接limit，after/type/limit均null仍原events；SDK listEvents({after,type,limit})依次非null追加query，d.mts limit?:number。测试扩RunServiceTest type+limit首条与0/501 invalid、PlatformApiTest after=2&type=message.delta&limit=1仅seq3不含4与limit0为400、SDK query；无schema/迁移/新事件。Maven326/322/4 skipped（v0183）、Node23/tsc0；PG未重跑Docker engine不可用，最后成功v0.175 326/326。
 
+- 真实浏览器事件 limit 续页验收（v0.184）：browser-host.html在 events type检查后调用listEvents({type:'message.delta',limit:1})断言恰好1条delta；再以该sequence作after+同type调用listEvents，断言返回counts['message.delta']-1条、全delta且sequence严格更大；listEvents({limit:0})捕获error.status/code断言400/invalid_request；报告eventsLimitFiltered=true。仅公共查询无新事件/字段/权限；0.183 JAR实跑exit0（iframeRun=run_e198c8647abf4da7b08f02d7c2869f61，日志未保留sdkRun/chatRun行，target/browser-acceptance-v0184.log），eventsLimitFiltered=true/eventsTypeFiltered=true/chatIdentityGetters=true。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell
