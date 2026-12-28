@@ -506,6 +506,8 @@
 
 - API no-store后PostgreSQL备份/恢复演练复验（v0.278）：v0.270新增API no-store interceptor后，v0.273已重跑PG16实库全量验收；本轮再运行真实pg_dump -Fc→新建agentx_restore→pg_restore的一次性容器恢复演练，确认13张AgentX表数据与schema版本在当前树可恢复。命令 .\scripts\verify-postgres-backup-restore.ps1 -HostPort 55530 -MavenRepoLocal 'target\build-m2' -MavenSettings 'target\local-build-settings.xml'→exit0，日志target/postgres-backup-restore-v0278.log：全量实库329 run/0 failures/0 errors/0 skipped、PostgreSQL acceptance passed、pg_dump completed、pg_restore completed、schema version after restore=12、13个AgentX表行数一致（schema_version=1 session=1 run=1 run_event=7 run_idempotency=1 其余审批/配额/成本/OAuth/SIEM/vote=0 migration_history=12）、POSTGRES BACKUP/RESTORE DRILL PASSED。一次性agentx-pg-backup/agentx-pg-verify容器已清理，docker ps无残留。这是恢复演练，不是down migration/PITR/生产定时备份/回滚验证/零停机；不修改旧迁移/生产代码/测试计数。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认SQLite Maven沿用v0.275当前树329/325/4 skipped；浏览器沿用v0.277当前0.274 JAR双浏览器日志。
 
+- 官方MCP SDK本地协议验收再次复验（v0.279）：v0.261后经过API no-store/浏览器/SDK测试加固，默认Maven测试仍不包含类名不匹配*Test的OfficialMcpSdkAcceptance。本轮在当前v0.278树显式运行该独立官方MCP SDK回环对端验收，确认握手、分页tools/list、只读/写分类、tools/call无回归。命令 .\scripts\verify-mcp-sdk-acceptance.ps1 -MavenSettings target\local-build-settings.xml -MavenRepoLocal target\build-m2（Playwright自带Node v22.13.1置于PATH）→exit0，日志target/mcp-sdk-v0279.log：Maven reactor到agentx-connector-mcp BUILD SUCCESS、Running com.agentx.platform.connector.mcp.OfficialMcpSdkAcceptance、Tests run 1 fail0 err0 skip0、最终OFFICIAL MCP SDK ACCEPTANCE PASSED。脚本自启动/关闭Node回环服务器；该类不计入默认Maven329，不是外部MCP生产服务器/真实模型验收，也不解除外部MCP阻塞。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认Maven沿用v0.275当前树329/325/4 skipped；PG16沿用v0.278当前树329/329/0 skipped；浏览器沿用v0.277当前0.274 JAR双浏览器日志。
+
 ## 验证
 
 ```powershell
