@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.263 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.264 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -262,3 +262,4 @@
 - **v0.261**：官方 MCP SDK 本地协议验收在当前树复验通过（1/1）。
 - **v0.262**：SDK `.d.mts` JSDoc 同步 baseUrl/token 校验与 waitForRun 超时/信号语义。
 - **v0.263**：当前树 PostgreSQL 16 实库全量复验 329/329，容器清理。
+- **v0.264**：当前树 PostgreSQL 备份/恢复演练通过，schema v12 与 13 张表行数一致。

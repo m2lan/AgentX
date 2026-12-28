@@ -476,6 +476,8 @@
 
 - 当前树PostgreSQL 16实库复验（v0.263）：v0.241后当前树有大量嵌入SDK/文档/POM推进，本轮在v0.262当前树运行.\scripts\verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal 'target\build-m2'，退出0，默认与PostgreSQL profile合计329 run/0 failures/0 errors/0 skipped；输出PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55527/agentx_test、Maven reactor BUILD SUCCESS（0.262.0-SNAPSHOT）。脚本finally删除一次性agentx-pg-verify容器，复查docker ps无该容器残留。日志target/postgres-acceptance-v0263.log。本轮不改代码/测试；Node SDK沿用v0.262 25/25/tsc0；默认SQLite Maven沿用v0.260当前v0.259树329/325/4 skipped（4个PG profile跳过在实库运行时全部执行）；浏览器沿用v0.260当前树新JAR双浏览器日志。该复验是PostgreSQL16一次性容器，不是生产数据库/长时高并发/回滚/零停机验收。
 
+- 当前树PostgreSQL备份/恢复演练（v0.264）：v0.263已在当前树完成PG16实库全量验收；本轮运行.\scripts\verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal 'target\build-m2' -MavenSettings 'target\local-build-settings.xml'→exit0，日志target/postgres-backup-restore-v0264.log：全量实库329 run/0 failures/0 errors/0 skipped、PostgreSQL acceptance passed、pg_dump completed、pg_restore completed、schema version after restore=12、13个AgentX表行数一致（schema_version=1 session=1 run=1 run_event=7 run_idempotency=1 其余审批/配额/成本/OAuth/SIEM/vote=0 migration_history=12）、POSTGRES BACKUP/RESTORE DRILL PASSED。一次性agentx-pg-backup/agentx-pg-verify容器已清理，docker ps无残留。这是恢复演练，不是down migration/PITR/生产定时备份/回滚验证/零停机；不改旧迁移/生产代码/测试计数。本轮不改代码/测试；Node沿用v0.262 25/25/tsc0；默认SQLite Maven沿用v0.260当前v0.259树329/325/4 skipped；浏览器沿用v0.260当前树新JAR双浏览器日志。
+
 ## 验证
 
 ```powershell
