@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.268）
+# 验收运行手册与当前状态（v0.269）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -224,6 +224,7 @@
 | Chat controller 清理后 Chrome 回归（v0.266） | 通过（2026-12-28） | 当前 v0.265 SDK 与 0.259 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖发送结束 abort 清理后的合法路径 |
 | v0.266 当前树 package 与双浏览器复验（v0.267） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.266 JAR（58,621,376 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | SDK 禁用响应缓存与重定向（v0.268） | 通过（2026-12-28） | `requestWithMeta`/`streamRun` fetch init 显式 `cache: no-store`、`redirect: error`；测试断言 init；Node 25/25、tsc 0；Node 第二宿主 exit 0；Edge exit 0 |
+| SDK fetch 加固后 Chrome 回归（v0.269） | 通过（2026-12-28） | 当前 v0.268 SDK 与 0.266 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 `cache: no-store`/`redirect: error` 合法路径 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -253,7 +254,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.268.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.269.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1346,6 +1347,9 @@ v0.265 为 `<agentx-chat>` sendMessage finally 增加 controller 清理/abort（
 AgentX SDK 浏览器 GET 响应包含会话/运行等敏感数据；服务端多数 JSON API 未显式设置 Cache-Control（仅审计导出等设了 no-store），Fetch 默认 HTTP 缓存策略可能依赖响应头/启发式缓存；默认 `redirect: follow` 也会让带 Bearer 的请求自动跟随 3xx。为使 SDK fail-safe，`requestWithMeta` 与 `streamRun` 的 fetch init 显式设置 `cache: "no-store"`（不读写浏览器 HTTP 缓存）与 `redirect: "error"`（重定向由 fetch 拒绝，不跟随；网络/重定向错误仍作为 fetch 抛出的错误传播）。Node 首个 SDK 测试增加自定义 fetch 捕获 init，调用 `listSessions()` 并断言 `cache==="no-store"`、`redirect==="error"`；无服务端/API/DB 改动。
 
 Node **25/25**、tsc strict NodeNext exit 0；日志 `target/node-v0268-*.log`（Node v22.13.1）。0.266 JAR Edge 真实验收 exit 0，`target/browser-acceptance-v0268-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_29a79f7bf167420d921bcacf48f1798d`、`chatRun=run_0c749b2f1a26438c88b32223f3c71339`、`iframeRun=run_0b346161b91e438b87af54667255a1eb`；Node 第二宿主验收 exit 0，`target/node-host-v0268.log`：`run=run_45a0ee57931141188a14feb40a517c8c`、`terminal=run.completed`、`lastSequence=7`、`listLimits=true`。无 Java 改动：默认 Maven 沿用 v0.267 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**。
+## 225. SDK fetch 加固后 Chrome 回归（已验证，v0.269）
+
+v0.268 为 SDK 普通 fetch 与 SSE fetch 显式设置 `cache:'no-store'`、`redirect:'error'`，已通过 Node 单测/Node 第二宿主与 Edge 复验；本轮用当前 v0.268 SDK/验收页与 0.266.0 JAR，以 `-BrowserPath` 指定 Chrome 159.0.8154.113 运行完整真实无头 smoke（Playwright 自带 Node v22.13.1 置于 PATH），无源码/测试/配置改动。日志 `target/browser-acceptance-v0269-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_e9a42124b23b49e69fccdcf082a07beb`、`chatRun=run_faa83aa4f70141698cd19a663271f605`、`iframeRun=run_b6a87fd727f74999b703bd236ca99003`，exit 0。与 Edge v0.268 复验 `target/browser-acceptance-v0268-full.log` 共同覆盖双浏览器。无 Java/SDK/测试改动：Node 沿用 v0.268 **25/25**/tsc 0；Maven 沿用 v0.267 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

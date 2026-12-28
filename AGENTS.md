@@ -486,6 +486,8 @@
 
 - SDK禁用响应缓存与重定向（v0.268）：AgentX SDK浏览器GET响应含会话/运行敏感数据，服务端多数JSON API未显式Cache-Control（仅审计导出等no-store），Fetch默认缓存策略可能依赖响应头/启发式；默认redirect:follow会让带Bearer请求自动跟3xx。为使SDK本身fail-safe，requestWithMeta与streamRun的fetch init显式cache:'no-store'（不读写浏览器HTTP缓存）与redirect:'error'（重定向由fetch拒绝不跟随，网络/重定向错误仍作为fetch抛出的错误传播）。Node首个SDK测试增加自定义fetch捕获init，调用listSessions断言cache==='no-store'、redirect==='error'；无服务端/API/DB改动。Node第二宿主与Edge浏览器smoke确认Node/浏览器fetch接受标准RequestInit选项且合法路径通过。Node25/25、tsc0，日志target/node-v0268-*.log（Node v22.13.1）。0.266 JAR Edge真实验收exit0，target/browser-acceptance-v0268-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_29a79f7bf167420d921bcacf48f1798d、chatRun=run_0c749b2f1a26438c88b32223f3c71339、iframeRun=run_0b346161b91e438b87af54667255a1eb）；Node第二宿主exit0，target/node-host-v0268.log（run=run_45a0ee57931141188a14feb40a517c8c、terminal=run.completed、lastSequence=7、listLimits=true）。无Java改动：默认Maven沿用v0.267当前树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
 
+- SDK fetch加固后Chrome回归（v0.269）：v0.268为SDK普通fetch与SSE fetch显式设置cache:'no-store'、redirect:'error'，已通过Node单测/Node第二宿主与Edge复验；本轮用当前v0.268 SDK/验收页与0.266.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（Playwright自带Node v22.13.1置于PATH），无源码/测试/配置改动。日志target/browser-acceptance-v0269-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_e9a42124b23b49e69fccdcf082a07beb、chatRun=run_faa83aa4f70141698cd19a663271f605、iframeRun=run_b6a87fd727f74999b703bd236ca99003，exit0。与Edge v0.268复验target/browser-acceptance-v0268-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.268 25/25/tsc0；Maven沿用v0.267当前树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
