@@ -173,7 +173,14 @@ export class AgentXEmbedClient {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
     toolName?: string;
     limit?: number;
+    cursor?: string;
   }): Promise<ToolApprovalView[]>;
+  listApprovalsPage(runId: string, options?: {
+    status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
+    toolName?: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<{ items: ToolApprovalView[]; nextCursor: string | null }>;
   listApprovalVotes(
     runId: string,
     approvalId: string,

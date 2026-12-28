@@ -235,6 +235,21 @@ public final class ToolApprovalService implements ToolApprovalGate {
         String requestedToolName,
         Integer requestedLimit
     ) {
+        return listPage(runId, requestedStatus, requestedToolName, requestedLimit, null).items();
+    }
+
+    /**
+     * Lists a run's approvals after pending-cancellation normalization and
+     * optional status/tool filters, optionally starting strictly after an
+     * opaque (createdAt, approvalId) keyset cursor and capped to a page size.
+     */
+    public ToolApprovalPage listPage(
+        String runId,
+        String requestedStatus,
+        String requestedToolName,
+        Integer requestedLimit,
+        String cursor
+    ) {
         ToolApprovalStatus status = null;
         if (requestedStatus != null) {
             try {
@@ -256,6 +271,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
         if (requestedLimit != null && (requestedLimit < 1 || requestedLimit > 200)) {
             throw PlatformException.invalid("limit must be between 1 and 200");
         }
+        PendingApprovalCursor after = cursor == null ? null : decodePendingCursor(cursor);
         AgentRun run = runs.findById(runId)
             .orElseThrow(() -> PlatformException.notFound("Run not found"));
         if (run.status() != RunStatus.RUNNING) {
@@ -267,19 +283,23 @@ public final class ToolApprovalService implements ToolApprovalGate {
             }
         }
         List<ToolApproval> found = approvals.findByRun(runId);
-        if (status == null && toolName == null && requestedLimit == null) {
-            return found;
-        }
         ToolApprovalStatus filter = status;
         String toolFilter = toolName;
         List<ToolApproval> filtered = found.stream()
             .filter(approval -> filter == null || approval.status() == filter)
             .filter(approval -> toolFilter == null || toolFilter.equals(approval.toolName()))
+            .filter(approval -> after == null
+                || approval.createdAt().isAfter(after.createdAt())
+                || (approval.createdAt().equals(after.createdAt())
+                    && approval.approvalId().compareTo(after.approvalId()) > 0))
             .toList();
         if (requestedLimit != null && filtered.size() > requestedLimit) {
-            return filtered.subList(0, requestedLimit);
+            List<ToolApproval> page = filtered.subList(0, requestedLimit);
+            ToolApproval last = page.get(page.size() - 1);
+            return new ToolApprovalPage(
+                page, new PendingApprovalCursor(last.createdAt(), last.approvalId()).encode());
         }
-        return filtered;
+        return new ToolApprovalPage(filtered, null);
     }
 
     /**
@@ -324,6 +344,22 @@ public final class ToolApprovalService implements ToolApprovalGate {
     ) {
         requireViewableRun(actor, runId);
         return list(runId, requestedStatus, requestedToolName, requestedLimit);
+    }
+
+    /**
+     * Same viewable-run authorization and filtering as {@link #list(Principal,String,String,String,Integer)},
+     * with a keyset cursor and optional next cursor returned.
+     */
+    public ToolApprovalPage listPage(
+        Principal actor,
+        String runId,
+        String requestedStatus,
+        String requestedToolName,
+        Integer requestedLimit,
+        String cursor
+    ) {
+        requireViewableRun(actor, runId);
+        return listPage(runId, requestedStatus, requestedToolName, requestedLimit, cursor);
     }
 
     /**

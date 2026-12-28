@@ -112,6 +112,18 @@ class ToolApprovalApiTest {
         assertEquals(200, limitedApprovals.statusCode(), limitedApprovals.body());
         assertTrue(limitedApprovals.body().contains("\"approvalId\":\"apr_api_1\""));
         assertTrue(!limitedApprovals.body().contains("\"approvalId\":\"apr_api_2\""));
+        String approvalCursor = limitedApprovals.headers()
+            .firstValue("X-AgentX-Approval-Next-Cursor").orElse(null);
+        assertTrue(approvalCursor != null);
+        HttpResponse<String> secondApprovalPage = send(
+            "GET", runPath + "?limit=1&cursor=" + approvalCursor, aliceToken);
+        assertEquals(200, secondApprovalPage.statusCode(), secondApprovalPage.body());
+        assertTrue(secondApprovalPage.body().contains("\"approvalId\":\"apr_api_2\""));
+        assertTrue(!secondApprovalPage.body().contains("\"approvalId\":\"apr_api_1\""));
+        assertTrue(secondApprovalPage.headers()
+            .firstValue("X-AgentX-Approval-Next-Cursor").isEmpty());
+        assertEquals(400, send(
+            "GET", runPath + "?limit=1&cursor=not-a-cursor", aliceToken).statusCode());
         assertEquals(400, send("GET", runPath + "?limit=0", aliceToken).statusCode());
         assertEquals(400, send("GET", runPath + "?limit=201", aliceToken).statusCode());
 

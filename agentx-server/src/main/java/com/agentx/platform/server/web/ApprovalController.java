@@ -3,6 +3,7 @@ package com.agentx.platform.server.web;
 import com.agentx.platform.core.approval.ApprovalBatchResult;
 import com.agentx.platform.core.approval.ApprovalDecision;
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ToolApprovalPage;
 import com.agentx.platform.core.approval.ToolApprovalService;
 import com.agentx.platform.core.approval.PendingApprovalPage;
 import com.agentx.platform.core.approval.PendingApprovalQuery;
@@ -55,16 +56,22 @@ public class ApprovalController {
     }
 
     @GetMapping("/runs/{runId}/approvals")
-    public List<ToolApprovalView> list(
+    public ResponseEntity<List<ToolApprovalView>> list(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
         @RequestParam(name = "status", required = false) String status,
         @RequestParam(name = "toolName", required = false) String toolName,
-        @RequestParam(name = "limit", required = false) Integer limit
+        @RequestParam(name = "limit", required = false) Integer limit,
+        @RequestParam(name = "cursor", required = false) String cursor
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.list(principal, runId, status, toolName, limit).stream()
-            .map(this::view).toList();
+        ToolApprovalPage page = approvals.listPage(
+            principal, runId, status, toolName, limit, cursor);
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items().stream().map(this::view).toList());
     }
 
     @GetMapping("/runs/{runId}/approvals/{approvalId}/votes")

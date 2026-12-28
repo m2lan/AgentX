@@ -582,9 +582,15 @@ test('approval helpers use the public approval endpoints and pending cursor head
       body,
     });
     if (url.pathname === '/v1/runs/run_1/approvals') {
-      json(response, 200, [{
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...(url.searchParams.get('limit') === '1'
+          ? { 'X-AgentX-Approval-Next-Cursor': 'cur_run' }
+          : {}),
+      });
+      response.end(JSON.stringify([{
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
-      }]);
+      }]));
     } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1/votes') {
       json(response, 200, [{
         approverExternalUserId: 'approver-1',
@@ -656,5 +662,19 @@ test('approval helpers use the public approval endpoints and pending cursor head
     });
     assert.equal(filteredApprovals[0].approvalId, 'apr_1');
     assert.equal(seen.at(-1).search, '?status=pending&toolName=create_refund&limit=1');
+    const approvalPage = await client.listApprovalsPage('run_1', {
+      status: 'pending',
+      toolName: 'create_refund',
+      limit: 1,
+      cursor: 'cur_0',
+    });
+    assert.deepEqual(approvalPage, {
+      items: [{
+        approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
+      }],
+      nextCursor: 'cur_run',
+    });
+    assert.equal(seen.at(-1).search,
+      '?status=pending&toolName=create_refund&limit=1&cursor=cur_0');
   });
 });

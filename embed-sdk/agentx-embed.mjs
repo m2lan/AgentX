@@ -234,16 +234,34 @@ export class AgentXEmbedClient {
     };
   }
 
-  listApprovals(runId, { status, toolName, limit } = {}) {
+  listApprovals(runId, { status, toolName, limit, cursor } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
     if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     const suffix = query.size > 0 ? `?${query}` : '';
     return this.request(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals${suffix}`,
     );
+  }
+
+  async listApprovalsPage(runId, { status, toolName, limit, cursor } = {}) {
+    const query = new URLSearchParams();
+    if (status !== undefined && status !== null) query.set('status', status);
+    if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta(
+      'GET',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals${suffix}`,
+    );
+    return {
+      items: body,
+      nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
+    };
   }
 
   listApprovalVotes(runId, approvalId, { limit } = {}) {
