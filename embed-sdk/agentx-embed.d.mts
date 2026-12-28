@@ -187,6 +187,12 @@ export class AgentXEmbedClient {
     cursor?: string;
   }): Promise<{ items: ToolApprovalView[]; nextCursor: string | null }>;
   getApproval(runId: string, approvalId: string): Promise<ToolApprovalView>;
+  iterateApprovals(runId: string, options?: {
+    status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
+    toolName?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<ToolApprovalView, void, void>;
   listApprovalVotes(
     runId: string,
     approvalId: string,
@@ -197,6 +203,11 @@ export class AgentXEmbedClient {
     approvalId: string,
     options?: { limit?: number; cursor?: string }
   ): Promise<{ items: ApprovalVoteView[]; nextCursor: string | null }>;
+  iterateApprovalVotes(
+    runId: string,
+    approvalId: string,
+    options?: { cursor?: string; pageSize?: number }
+  ): AsyncGenerator<ApprovalVoteView, void, void>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
   listUserConnections(): Promise<OAuthUserConnectionView[]>;
   startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;

@@ -613,27 +613,49 @@ test('approval helpers use the public approval endpoints and pending cursor head
       body,
     });
     if (url.pathname === '/v1/runs/run_1/approvals') {
-      response.writeHead(200, {
-        'Content-Type': 'application/json',
-        ...(url.searchParams.get('limit') === '1'
-          ? { 'X-AgentX-Approval-Next-Cursor': 'cur_run' }
-          : {}),
-      });
-      response.end(JSON.stringify([{
+      const twoPerPage = url.searchParams.get('limit') === '2';
+      const firstApproval = {
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
-      }]));
-    } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1/votes') {
+      };
+      let items = [firstApproval];
+      let headers = url.searchParams.get('limit') === '1'
+        ? { 'X-AgentX-Approval-Next-Cursor': 'cur_run' }
+        : {};
+      if (twoPerPage && url.searchParams.get('cursor') !== 'cur_run_2') {
+        items = [firstApproval, { ...firstApproval, approvalId: 'apr_2' }];
+        headers = { 'X-AgentX-Approval-Next-Cursor': 'cur_run_2' };
+      } else if (twoPerPage) {
+        items = [{ ...firstApproval, approvalId: 'apr_3' }];
+        headers = {};
+      }
       response.writeHead(200, {
         'Content-Type': 'application/json',
-        ...(url.searchParams.get('limit') === '1'
-          ? { 'X-AgentX-Approval-Vote-Next-Cursor': 'vote_next' }
-          : {}),
+        ...headers,
       });
-      response.end(JSON.stringify([{
+      response.end(JSON.stringify(items));
+    } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1/votes') {
+      const twoPerPage = url.searchParams.get('limit') === '2';
+      const firstVote = {
         approverExternalUserId: 'approver-1',
         decidedAt: '2026-12-26T00:00:00Z',
         reason: 'looks good',
-      }]));
+      };
+      let items = [firstVote];
+      let headers = url.searchParams.get('limit') === '1'
+        ? { 'X-AgentX-Approval-Vote-Next-Cursor': 'vote_next' }
+        : {};
+      if (twoPerPage && url.searchParams.get('cursor') !== 'vote_next_2') {
+        items = [firstVote, { ...firstVote, approverExternalUserId: 'approver-2' }];
+        headers = { 'X-AgentX-Approval-Vote-Next-Cursor': 'vote_next_2' };
+      } else if (twoPerPage) {
+        items = [{ ...firstVote, approverExternalUserId: 'approver-3' }];
+        headers = {};
+      }
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...headers,
+      });
+      response.end(JSON.stringify(items));
     } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1') {
       json(response, 200, {
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
@@ -736,5 +758,43 @@ test('approval helpers use the public approval endpoints and pending cursor head
     assert.equal(seen.at(-1).method, 'GET');
     assert.equal(seen.at(-1).path, '/v1/runs/run_1/approvals/apr_1');
     assert.equal(seen.at(-1).authorization, 'Bearer embed-token');
+    const iteratedApprovals = [];
+    for await (const approval of client.iterateApprovals('run_1', {
+      status: 'pending',
+      pageSize: 2,
+    })) {
+      iteratedApprovals.push(approval.approvalId);
+    }
+    assert.deepEqual(iteratedApprovals, ['apr_1', 'apr_2', 'apr_3']);
+    assert.deepEqual(
+      seen.slice(-2).map((entry) => ({ path: entry.path, search: entry.search })),
+      [
+        { path: '/v1/runs/run_1/approvals', search: '?status=pending&limit=2' },
+        {
+          path: '/v1/runs/run_1/approvals',
+          search: '?status=pending&limit=2&cursor=cur_run_2',
+        },
+      ],
+    );
+    const iteratedVotes = [];
+    for await (const vote of client.iterateApprovalVotes('run_1', 'apr_1', {
+      pageSize: 2,
+    })) {
+      iteratedVotes.push(vote.approverExternalUserId);
+    }
+    assert.deepEqual(iteratedVotes, ['approver-1', 'approver-2', 'approver-3']);
+    assert.deepEqual(
+      seen.slice(-2).map((entry) => ({ path: entry.path, search: entry.search })),
+      [
+        {
+          path: '/v1/runs/run_1/approvals/apr_1/votes',
+          search: '?limit=2',
+        },
+        {
+          path: '/v1/runs/run_1/approvals/apr_1/votes',
+          search: '?limit=2&cursor=vote_next_2',
+        },
+      ],
+    );
   });
 });

@@ -288,6 +288,24 @@ export class AgentXEmbedClient {
     );
   }
 
+  async *iterateApprovals(runId, { status, toolName, cursor, pageSize = 100 } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listApprovalsPage(runId, {
+        status,
+        toolName,
+        limit: pageSize,
+        cursor: next,
+      });
+      for (const approval of page.items) yield approval;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Approval pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
+  }
+
   listApprovalVotes(runId, approvalId, { limit, cursor } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
@@ -312,6 +330,22 @@ export class AgentXEmbedClient {
       items: body,
       nextCursor: headers.get('X-AgentX-Approval-Vote-Next-Cursor'),
     };
+  }
+
+  async *iterateApprovalVotes(runId, approvalId, { cursor, pageSize = 100 } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listApprovalVotesPage(runId, approvalId, {
+        limit: pageSize,
+        cursor: next,
+      });
+      for (const vote of page.items) yield vote;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Approval vote pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
   }
 
   getCurrentLimits() {

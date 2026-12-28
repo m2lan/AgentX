@@ -386,6 +386,8 @@
 
 - 真实浏览器 iterateEvents 自动翻页验收（v0.218）：browser-host.html在listEventsPage断言后使用for await (const event of client.iterateEvents(started.runId,{pageSize:2}))收集全部事件，断言长度/sequence/type逐项等于完整listEvents结果；报告新增eventsAutoPaginated=true。仅验收无生产/API/DB改动；0.217 JAR实跑exit0，完整输出target/browser-acceptance-v0218-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_0d718247fa7b4d279d65969d26dee72e、chatRun=run_1e3000de7aa7431db290764c2a9d00c7、iframeRun=run_9a0e1b33e0ff40159fb6869137cbbef1、lastSequence=7、eventsPageCursor=true、eventsAutoPaginated=true）；target/browser-acceptance-v0218.log仅末30行片段。无Java改动，Maven沿用v0.214 329/325/4 skipped、Node/tsc沿用v0.217 23/0、PG沿用v0.216 329/329（55525）。
 
+- 嵌入 SDK 审批与审批投票自动翻页迭代器（v0.219）：AgentXEmbedClient新增async *iterateApprovals(runId,{status,toolName,cursor,pageSize=100}={})循环listApprovalsPage(runId,{status,toolName,limit:pageSize,cursor:next})逐条yield，nextCursor===null return；已有cursor且nextCursor===cursor抛"Approval pagination cursor did not advance"。新增async *iterateApprovalVotes(runId,approvalId,{cursor,pageSize=100}={})循环listApprovalVotesPage(...,{limit:pageSize,cursor:next})；未前进抛"Approval vote pagination cursor did not advance"。都不重试/不缓存token/不绕过服务端校验；d.mts声明AsyncGenerator<ToolApprovalView,...>/AsyncGenerator<ApprovalVoteView,...>；README同步；无服务端/API/schema改动。Node扩展现有approvals mock（SDK10/总23）：审批pageSize2首屏apr_1/apr_2+cur_run_2，二屏apr_3无头，断言id与query；投票pageSize2首屏approver-1/2+vote_next_2，二屏approver-3无头，断言id与query。Node23/23、tsc0；日志target/node-v0219-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell
