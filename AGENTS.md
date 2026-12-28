@@ -446,6 +446,8 @@
 
 - Node第二宿主SDK验收复验（v0.248）：v0.230–v0.247改SDK AbortSignal/游标/SSE事件过滤与Content-Type后，用当前v0.247 SDK与0.244.0 JAR运行scripts\verify-embed-sdk-acceptance.ps1 -ServerJar ...，输出EMBED SDK NODE HOST ACCEPTANCE PASSED、exit0；日志target/node-host-v0248.log：run=run_2dbe879479564058b6e8ba32d5950f23、terminal=run.completed、events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk。脚本自启停临时Echo服务/临时SQLite/token并finally清理；本轮不改代码/测试。Node SDK沿用v0.247 25/25/tsc0；Maven v0.245当前树329/325/4 skipped；PG v0.241当前树329/329/0 skipped；浏览器沿用v0.247 Edge日志。该验收是Node无头API验收，不代表真实外部MCP/业务系统、浏览器iframe沙箱或可访问性。
 
+- Chrome SSE校验回归（v0.249）：v0.246–v0.247增加SSE命名事件过滤/Content-Type校验后仅Edge真实浏览器复验；本轮用当前v0.248 SDK/验收页与0.244.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志target/browser-acceptance-v0249-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_804e335d35b34aff9a465a26d57d918e、chatRun=run_7a3b8f6376ff4d698ba0acbd9a5e33d9、iframeRun=run_067a5264bea0476ba5039db4a554955b，exit0。与Edge v0.247复验target/browser-acceptance-v0247-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.247 25/25/tsc0；Maven沿用v0.245当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；Node第二宿主沿用v0.248日志。
+
 ## 验证
 
 ```powershell
