@@ -311,6 +311,23 @@ try {
   if (!Array.isArray(updatedBefore.items) || updatedBefore.items.length !== 0) {
     throw new Error('listSessions updatedAfter did not exclude older sessions');
   }
+  const updatedWindow = await client.listSessions({
+    limit: 50,
+    updatedAfter: new Date(Date.now() - 300_000).toISOString(),
+    updatedBefore: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  if (!Array.isArray(updatedWindow.items)
+      || !updatedWindow.items.some((item) => item.sessionId === session.sessionId)) {
+    throw new Error('listSessions updatedBefore did not include the recent session');
+  }
+  const pastSessions = await client.listSessions({
+    limit: 50,
+    updatedBefore: new Date(Date.now() - 300_000).toISOString(),
+  });
+  if (!Array.isArray(pastSessions.items)
+      || pastSessions.items.some((item) => item.sessionId === session.sessionId)) {
+    throw new Error('listSessions updatedBefore did not exclude the recent session');
+  }
   let invalidUpdatedAfterStatus = 0;
   let invalidUpdatedAfterCode = '';
   try {
@@ -321,6 +338,17 @@ try {
   }
   if (invalidUpdatedAfterStatus !== 400 || invalidUpdatedAfterCode !== 'invalid_request') {
     throw new Error('listSessions did not reject an invalid updatedAfter filter');
+  }
+  let invalidUpdatedBeforeStatus = 0;
+  let invalidUpdatedBeforeCode = '';
+  try {
+    await client.listSessions({ limit: 50, updatedBefore: 'not-a-time' });
+  } catch (error) {
+    invalidUpdatedBeforeStatus = error?.status || 0;
+    invalidUpdatedBeforeCode = error?.code || '';
+  }
+  if (invalidUpdatedBeforeStatus !== 400 || invalidUpdatedBeforeCode !== 'invalid_request') {
+    throw new Error('listSessions did not reject an invalid updatedBefore filter');
   }
   const sdkRenamed = await client.renameSession(
     session.sessionId, '  browser sdk renamed  ');
@@ -368,6 +396,24 @@ try {
   if (!Array.isArray(futureRuns.items) || futureRuns.items.length !== 0) {
     throw new Error('listRuns createdAfter did not exclude older runs');
   }
+  const recentRunsWithBefore = await client.listRuns(session.sessionId, {
+    limit: 50,
+    status: 'succeeded',
+    createdAfter: new Date(Date.now() - 300_000).toISOString(),
+    createdBefore: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  if (!Array.isArray(recentRunsWithBefore.items)
+      || !recentRunsWithBefore.items.some((item) => item.runId === started.runId)) {
+    throw new Error('listRuns createdBefore did not include the recent run');
+  }
+  const pastRuns = await client.listRuns(session.sessionId, {
+    limit: 50,
+    createdBefore: new Date(Date.now() - 300_000).toISOString(),
+  });
+  if (!Array.isArray(pastRuns.items)
+      || pastRuns.items.some((item) => item.runId === started.runId)) {
+    throw new Error('listRuns createdBefore did not exclude the recent run');
+  }
   let invalidCreatedAfterStatus = 0;
   let invalidCreatedAfterCode = '';
   try {
@@ -378,6 +424,17 @@ try {
   }
   if (invalidCreatedAfterStatus !== 400 || invalidCreatedAfterCode !== 'invalid_request') {
     throw new Error('listRuns did not reject an invalid createdAfter filter');
+  }
+  let invalidCreatedBeforeStatus = 0;
+  let invalidCreatedBeforeCode = '';
+  try {
+    await client.listRuns(session.sessionId, { limit: 50, createdBefore: 'not-a-time' });
+  } catch (error) {
+    invalidCreatedBeforeStatus = error?.status || 0;
+    invalidCreatedBeforeCode = error?.code || '';
+  }
+  if (invalidCreatedBeforeStatus !== 400 || invalidCreatedBeforeCode !== 'invalid_request') {
+    throw new Error('listRuns did not reject an invalid createdBefore filter');
   }
 
   const chat = document.createElement('agentx-chat');
@@ -596,9 +653,11 @@ try {
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,
     `sessionsUpdatedAfterFiltered=true`,
+    `sessionsUpdatedBeforeFiltered=true`,
     `runsListed=true`,
     `runsStatusFiltered=true`,
     `runsCreatedAfterFiltered=true`,
+    `runsCreatedBeforeFiltered=true`,
     `sdkRenamed=true`,
     `chatRenamed=true`,
     `chatSendReturnedRun=true`,

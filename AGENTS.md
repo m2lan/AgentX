@@ -342,6 +342,8 @@
 
 - session 列表 updatedBefore 严格上界（v0.196）：GET /v1/sessions新增可选updatedBefore（带偏移ISO-8601 instant否则400并指出字段）；SessionRepository.listOwned新增十参重载(...titleContains,Instant updatedAfter,Instant updatedBefore)，旧九参与兼容委托null；InMemory按updatedAt.isBefore严格过滤、JdbcSessionRepository参数化SQL updated_at<?；与五字段scope/title/updatedAfter/keyset/limit继续AND，校验不变；SessionService.list新增六参重载旧五参委托；SessionController.parseInstant(value,field)覆盖两字段；SDK listSessions新增updatedBefore非null时追加在updatedAfter后，d.mts同步。测试SessionServiceTest updatedBefore=base+1s严格排除等时sess_b只留sess_a、title=REPORT+updatedBefore=base+2s返回sess_b/sess_a，PlatformApiTest invalid updatedBefore 400，SDK query含编码的updatedAfter后updatedBefore；无schema/迁移/新事件。默认Maven326/322/4 skipped、Node23/tsc0、PostgreSQL16端口55511 326/326全绿（v0196 logs）。
 
+- 真实浏览器时间上界过滤验收（v0.197）：browser-host.html在session updatedAfter检查后新增listSessions({updatedAfter:now-5m,updatedBefore:now+1h,limit:50})须含刚创建session；listSessions({updatedBefore:now-5m,limit:50})不含；invalid updatedBefore='not-a-time'捕获400/invalid_request。run createdAfter块后新增listRuns({status:'succeeded',createdAfter:now-5m,createdBefore:now+1h,limit:50})须含started.runId；listRuns({createdBefore:now-5m,limit:50})不含；invalid createdBefore='not-a-time'捕获400/invalid_request。报告新增sessionsUpdatedBeforeFiltered=true、runsCreatedBeforeFiltered=true。仅验收无生产改动；0.196 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0197.log，全相关检查true、lastSequence=7、theme=#111827）。无Java改动，Maven沿用v0.196 326/322/4 skipped、Node/tsc23/0、PG v0.196 326/326（55511）保持。
+
 ## 验证
 
 ```powershell
