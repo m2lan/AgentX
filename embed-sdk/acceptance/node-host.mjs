@@ -86,11 +86,20 @@ if (!Array.isArray(events) || !events.some((event) => event.type === 'run.comple
 if (!events.some((event) => event.sequence === lastSequence)) {
   throw new Error('SSE last sequence was not present in listEvents');
 }
+const limitedEvents = await client.listEvents(started.runId, { limit: 1 });
+if (!Array.isArray(limitedEvents) || limitedEvents.length !== 1) {
+  throw new Error('listEvents limit did not return one event');
+}
+const limitedApprovals = await client.listApprovals(started.runId, { limit: 1 });
+if (!Array.isArray(limitedApprovals) || limitedApprovals.length !== 0) {
+  throw new Error('listApprovals limit did not preserve the empty Echo approval list');
+}
 
 console.log(`session=${session.sessionId}`);
 console.log(`run=${started.runId}`);
 console.log(`terminal=${terminalEvent.type}`);
 console.log(`events=${JSON.stringify(counts)}`);
 console.log(`lastSequence=${lastSequence}`);
+console.log('listLimits=true');
 console.log(`reply=${finalRun.reply}`);
 console.log('EMBED SDK NODE HOST ACCEPTANCE PASSED');
