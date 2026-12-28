@@ -96,6 +96,8 @@ export class AgentXEmbedClient {
       method,
       headers: this.authHeaders(headers),
       signal,
+      cache: 'no-store',
+      redirect: 'error',
     };
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
@@ -733,6 +735,8 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
     const response = await this.fetch(url, {
       headers: this.authHeaders({ Accept: 'text/event-stream' }),
       signal,
+      cache: 'no-store',
+      redirect: 'error',
     });
     if (!response.ok) {
       const text = await response.text();

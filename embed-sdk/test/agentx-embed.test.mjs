@@ -44,6 +44,21 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
   assert.throws(() => new AgentXEmbedClient({
     baseUrl: 'https://agentx.example', token: 'abc\ndef',
   }), /token must not contain line breaks/);
+  let policyInit = null;
+  const policyClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      policyInit = init;
+      return new Response('[]', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  assert.deepEqual(await policyClient.listSessions(), { items: [], nextCursor: null });
+  assert.equal(policyInit.cache, 'no-store');
+  assert.equal(policyInit.redirect, 'error');
   const seen = [];
   await withServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');

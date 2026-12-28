@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.267 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.268 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -266,3 +266,4 @@
 - **v0.265**：`<agentx-chat>` sendMessage finally 清理并 abort 当前 controller。
 - **v0.266**：Chat controller 清理后 Chrome 浏览器完整 smoke 再次通过。
 - **v0.267**：v0.266 当前树 package 测试 329（4 skipped），新 JAR 在 Edge 与 Chrome 浏览器 smoke 均通过。
+- **v0.268**：SDK 普通/SSE fetch 禁用 HTTP 缓存并拒绝自动跟随重定向。
