@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.261 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.262 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -260,3 +260,4 @@
 - **v0.259**：`waitForRun` 超时修复后 Chrome 真实浏览器 smoke 再次通过。
 - **v0.260**：v0.259 当前树 package 测试 329（4 skipped），新 JAR 在 Edge 与 Chrome 浏览器 smoke 均通过。
 - **v0.261**：官方 MCP SDK 本地协议验收在当前树复验通过（1/1）。
+- **v0.262**：SDK `.d.mts` JSDoc 同步 baseUrl/token 校验与 waitForRun 超时/信号语义。

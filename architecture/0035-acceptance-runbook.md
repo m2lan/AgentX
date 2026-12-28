@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.261）
+# 验收运行手册与当前状态（v0.262）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -217,6 +217,7 @@
 | waitForRun 超时修复后 Chrome 回归（v0.259） | 通过（2026-12-28） | 当前 v0.258 SDK 与 0.254 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 waitForRun deadline/挂起 fetch 修复后的合法路径 |
 | v0.259 当前树 package 与双浏览器复验（v0.260） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.259 JAR（58,621,377 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 官方 MCP SDK 本地协议验收复验（v0.261） | 通过（2026-12-28） | 当前树运行 `verify-mcp-sdk-acceptance.ps1`：`OfficialMcpSdkAcceptance` 1/1、BUILD SUCCESS、`OFFICIAL MCP SDK ACCEPTANCE PASSED`，exit 0；本地回环对端非外部 MCP |
+| SDK 类型声明 JSDoc 同步（v0.262） | 通过（2026-12-28） | `.d.mts` 补充 baseUrl/token 校验边界与 waitForRun 超时/信号语义；仅类型注释与文档版本改动；Node 25/25、tsc 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -246,7 +247,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.261.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.262.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1305,6 +1306,12 @@ v0.257 为 `waitForRun` 增加按剩余 deadline 约束单次 getRun 的超时�
 v0.260 当前树主要完成嵌入式 SDK/浏览器与测试加固；默认 Maven 测试不含类名不匹配 `*Test` 的 `OfficialMcpSdkAcceptance`。本轮显式运行 `verify-mcp-sdk-acceptance.ps1 -MavenSettings target\local-build-settings.xml -MavenRepoLocal target\build-m2` 复验当前树通过官方 MCP SDK 独立回环对端的握手、分页 tools/list、只读/写分类与 tools/call，防回归。日志 `target/mcp-sdk-v0261.log`：Maven reactor 到 `agentx-connector-mcp` BUILD SUCCESS，`Running com.agentx.platform.connector.mcp.OfficialMcpSdkAcceptance`，`Tests run: 1, Failures: 0, Errors: 0, Skipped: 0`，最终输出 `OFFICIAL MCP SDK ACCEPTANCE PASSED`，exit 0。脚本自行启动/关闭 Node 回环服务器；该类不计入默认 Maven 329，不是外部 MCP 生产服务器/真实模型验收，也不新增对外部 MCP 的阻塞解除。
 
 本轮不改代码/测试。Node SDK 沿用 v0.257 **25/25**/tsc 0；默认 Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**；浏览器沿用 v0.260 当前树新 JAR 双浏览器日志。
+## 218. SDK 类型声明 JSDoc 时机/边界同步（已验证，v0.262）
+
+v0.250–v0.257 已更新嵌入 SDK 的 baseUrl/token 构造校验和 `waitForRun` 超时行为，但 `.d.mts` 只有函数签名，没有这些边界提示。本轮仅补充类型声明 JSDoc，不改运行时：`AgentXEmbedClientOptions.baseUrl` 为绝对 http(s) URL，必须省略 URL userinfo、query 和 fragment，允许 path 前缀；`token` 为短时 embed bearer token，必须非空白且不含 CR/LF；`waitForRun` 的 `timeoutMs` 也约束挂起的单次 getRun，无 caller signal 时在 deadline 中止挂起轮询，有 caller signal 时每次 getRun 收到同一个原 signal，超时以 `wait_timeout` reject 但不 abort 该 caller signal。
+
+仅 `.d.mts` 注释与版本/文档改动，无 `.mjs` 行为变化。Node **25/25**、tsc strict NodeNext exit 0；日志 `target/node-v0262-*.log`。浏览器沿用 v0.260 当前树新 JAR 双浏览器日志（`target/browser-acceptance-v0260*.log`）；Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
+
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

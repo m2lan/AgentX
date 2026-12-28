@@ -472,6 +472,8 @@
 
 - 官方MCP SDK本地协议验收复验（v0.261）：v0.260当前树主要完成嵌入式SDK/浏览器与测试加固，默认Maven测试不含类名不匹配*Test的OfficialMcpSdkAcceptance。本轮显式运行scripts\verify-mcp-sdk-acceptance.ps1 -MavenSettings target\local-build-settings.xml -MavenRepoLocal target\build-m2复验当前树通过官方MCP SDK独立回环对端的握手/分页tools list/只读写分类/tools call，防回归。日志target/mcp-sdk-v0261.log：Maven reactor到agentx-connector-mcp BUILD SUCCESS、Running Officials...、Tests run 1 fail0 err0 skip0、最终OFFICIAL MCP SDK ACCEPTANCE PASSED、exit0。脚本自启动/关闭Node回环服务器；该类不计入默认Maven329，不是外部MCP生产服务器/真实模型验收，也不新增对外部MCP的阻塞解除。本轮不改代码/测试。Node SDK沿用v0.257 25/25/tsc0；默认Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；浏览器沿用v0.260当前树新JAR双浏览器日志。
 
+- SDK类型声明JSDoc时机/边界同步（v0.262）：v0.250–v0.257已更新嵌入SDK的baseUrl/token构造校验和waitForRun超时行为，但.d.mts只有函数签名没有这些边界提示。本轮仅补充类型声明JSDoc不改运行时：AgentXEmbedClientOptions.baseUrl绝对http(s) URL，必须省略URL userinfo/query/fragment，允许path前缀；token短时embed bearer token，必须非空白且不含CR/LF；waitForRun的timeoutMs也约束挂起的单次getRun，无caller signal时在deadline中止挂起轮询，有caller signal时每次getRun收到同一个原signal，超时以wait_timeout reject但不abort该caller signal。仅.d.mts注释+版本文档改动无.mjs行为变化。Node25/25、tsc0，日志target/node-v0262-*.log。浏览器沿用v0.260当前树新JAR双浏览器日志；Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell

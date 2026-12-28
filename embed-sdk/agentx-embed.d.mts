@@ -118,7 +118,9 @@ export interface OAuthAuthorizationStartView {
 }
 
 export interface AgentXEmbedClientOptions {
+  /** Absolute http(s) URL; must omit URL userinfo, query, and fragment. Path prefixes are allowed. */
   baseUrl: string;
+  /** Short-lived embed bearer token; must be non-blank and contain no CR/LF. */
   token: string;
   fetch?: typeof fetch;
 }
@@ -341,6 +343,12 @@ export class AgentXEmbedClient {
     runId: string,
     options?: { after?: number; signal?: AbortSignal; type?: string }
   ): AsyncGenerator<RunEvent, void, void>;
+  /**
+   * Polls until the run is terminal. `timeoutMs` also bounds a hanging getRun.
+   * Without a caller signal the pending poll is aborted at the deadline.
+   * With a caller signal, the exact same signal is passed to every getRun and
+   * a timeout rejects with `wait_timeout` without aborting that caller signal.
+   */
   waitForRun(
     runId: string,
     options?: { intervalMs?: number; timeoutMs?: number; signal?: AbortSignal }
