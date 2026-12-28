@@ -67,7 +67,7 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 ```
 
 - 属性：`base-url`、`token` 必填；`title`、`placeholder`、`session-title` 可选。`session-id`（v0.75）可选：trim 后非空时首条消息直接对该会话 `startRun`、不调用 `createSession`，适合从 `listSessions` 选中的会话续接；`newSession()` 会清除该属性并回到新建。发送中不接受 session-id 切换。`theme="light|dark|auto"`（v0.59）可选，默认 light；auto 跟随 `prefers-color-scheme`。全部颜色走 `--agentx-chat-*` CSS 变量，保留 `part` 挂点（root/header/title/new-session/messages/form/input/send/cancel/status）。
-- 方法：`sendMessage(text?)`（成功时 resolve 最终 `RunView`，失败/取消/错误/忽略重复发送时为 `null`；`agentx-run-complete` 事件仍照常触发）、`cancel()`（调用 `POST /v1/runs/{id}/cancel` 后等待终态事件）、`newSession()`（清空 DOM 与 session）。
+- 方法：`sendMessage(text?)`（成功时 resolve 最终 `RunView`，失败/取消/错误/忽略重复发送时为 `null`；`agentx-run-complete` 事件仍照常触发）、`cancel()`（调用 `POST /v1/runs/{id}/cancel` 后 resolve 服务端返回的 `RunView`，无活跃 run/错误时为 `null`；SSE 终态事件仍照常触发）、`newSession()`（清空 DOM 与 session）。
 - 键盘：消息 textarea 带 `aria-keyshortcuts="Escape"`，发送中按 `Escape` 调用既有 `cancel()`；Enter 发送、Shift+Enter 换行保持原样。不改变服务端取消/权限/SSE 语义。
 - 事件：`agentx-event`（每个 RunEvent）、`agentx-run-started`、`agentx-run-complete`、`agentx-run-terminal`、`agentx-approval-requested`、`agentx-error`；均为 `CustomEvent`，`composed/bubbles`，detail 为对应公开视图/安全消息。
 - 所有用户与模型输出用 `textContent` 写入 bubble；静态 shadow template 不含动态内容。无自动轮询重连、无 iframe、无审批面板/UI 皮肤；`qa`/可访问性仍需浏览器级验收。`jsdom` 只是开发测试依赖（devDependency），SDK 运行时无第三方依赖。
@@ -126,6 +126,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.176：真实无头浏览器 smoke 验证 `streamRun({type:'message.delta'})` 回放与空白 type 的 400 `invalid_request`（服务端固定 JSON 错误协商），输出 `streamEventsTypeFiltered=true`。
 - v0.177：`<agentx-chat>.sendMessage(text?)` 成功 resolve 最终 `RunView`，失败/取消/错误/重复发送 resolve `null`；事件与 DOM 行为不变，`.d.mts` 同步；真实浏览器验证 `chatSendReturnedRun=true`。
 - v0.178：真实无头浏览器 smoke 验证未知 streamRun type 无 data 并正常结束、无效 token 的 SSE 请求收到 401 `unauthenticated`，输出 `streamEventsTypeUnknownClosed=true`、`sseErrorNegotiation=true`。
+- v0.179：`<agentx-chat>.cancel()` 返回 `POST /v1/runs/{id}/cancel` 的 `RunView`；无活跃 run 或请求错误返回 `null`，`.d.mts` 同步 `Promise<RunView | null>`。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -147,7 +148,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.178.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.179.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

@@ -306,6 +306,8 @@
 
 - 浏览器 SSE 未知 type 与 401 错误协商验收（v0.178）：browser-host.html 在空白type后 streamRun({after:0,type:'no.such-browser-event'}) 遍历断言0事件且正常结束；new AgentXEmbedClient({baseUrl,token:'not-a-valid-browser-token'}).streamRun(runId,{after:0,type:'run.completed'}) 捕获error断言status=401/code=unauthenticated；报告streamEventsTypeUnknownClosed=true、sseErrorNegotiation=true。仅验收无生产改动；0.175 JAR（含v0.176修复）exit0，sdkRun=run_e49ac41494a244c8922711f7b7f1a169，chatRun=run_0d0519d924124eeb9031571af389031e，iframeRun=run_85ed2d3a967a4926bae7de3727b9ca09，日志target/browser-acceptance-v0178.log（无PASSED标题但exit0且全部结果true）。Maven/PG沿用前值：Maven326/322/4 skipped，Node23/tsc0，PG最后成功v0.175 326/326（55505；Docker engine仍不可用）。
 
+- Web Component cancel 返回服务端 RunView（v0.179）：AgentXChatElement.cancel 无client/runId/sending返回null；调用client.cancelRun后保存并return服务端RunView（仍statusText Cancelling…）；异常dispatchError后return null。SSE终态/取消按钮/Escape/DOM不变。agentx-chat.d.mts cancel():Promise<RunView|null>，embed README同步。chat Escape test mock cancelRun返回{runId:'run_chat',status:'cancelled'}，验证Escape调用一次后await element.cancel() deepEqual且调用两次。Node23/tsc0（node-v0179 logs），无Java改动，Maven/PG沿用v0.176前值（PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell

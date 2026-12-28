@@ -243,12 +243,14 @@ export class AgentXChatElement extends BaseElement {
   }
 
   async cancel() {
-    if (!this._client || !this._runId || !this._sending) return;
+    if (!this._client || !this._runId || !this._sending) return null;
     try {
-      await this._client.cancelRun(this._runId);
+      const cancelled = await this._client.cancelRun(this._runId);
       this._statusText('Cancelling…');
+      return cancelled;
     } catch (error) {
       this._dispatchError(error);
+      return null;
     }
   }
 

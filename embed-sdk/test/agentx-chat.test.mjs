@@ -273,9 +273,15 @@ test('Escape cancels a sending run and is advertised on the message input', asyn
   const textarea = element.shadowRoot.querySelector('textarea');
   assert.equal(textarea.getAttribute('aria-keyshortcuts'), 'Escape');
   const cancelled = [];
+  const cancellation = { runId: 'run_chat', status: 'cancelled' };
   element._sending = true;
   element._runId = 'run_chat';
-  element._client = { cancelRun: async (runId) => { cancelled.push(runId); } };
+  element._client = {
+    cancelRun: async (runId) => {
+      cancelled.push(runId);
+      return cancellation;
+    },
+  };
 
   const event = new dom.window.KeyboardEvent('keydown', {
     key: 'Escape', bubbles: true, cancelable: true,
@@ -285,6 +291,8 @@ test('Escape cancels a sending run and is advertised on the message input', asyn
   assert.equal(event.defaultPrevented, true);
   assert.deepEqual(cancelled, ['run_chat']);
   assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Cancelling…');
+  assert.deepEqual(await element.cancel(), cancellation);
+  assert.deepEqual(cancelled, ['run_chat', 'run_chat']);
   element.remove();
 });
 

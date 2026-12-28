@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.178 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.179 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -177,3 +177,4 @@
 - **v0.176**：修复带 `Accept: text/event-stream` 的错误响应被协商为 500；真实浏览器 smoke 验证 SSE type 过滤与空白 type 400。
 - **v0.177**：`<agentx-chat>.sendMessage` 成功时返回最终 `RunView`，浏览器 smoke 验证事件详情与返回值一致。
 - **v0.178**：真实浏览器 smoke 验证未知 SSE type 正常关闭与无效 token 的 401 JSON 错误协商。
+- **v0.179**：`<agentx-chat>.cancel()` 成功时返回服务端取消操作的 `RunView`。
