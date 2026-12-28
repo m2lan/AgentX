@@ -444,6 +444,8 @@
 
 - SDK SSE Content-Type校验（v0.247）：streamRun在response.ok/body检查后取Content-Type媒体类型部分（;前trim小写），必须等于text/event-stream（允许charset参数与大小写差异）；否则response.body.cancel()释放未读body（忽略cancel错误），抛AgentXEmbedError('AgentX stream did not return text/event-stream',{status:response.status})，不回显Content-Type/body。非2xx仍原安全错误；正常SSE/命名事件过滤/abort不变。Node既有streamRun测试追加withServer（总25不变）：200 JSON断言固定错误。Node25/25、tsc0，日志target/node-v0247-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0247-full.log（browserName=msedge、sdkRun=run_b9d2aa88786c4829a283d12c48104ced、chatRun=run_5595e02e1a2d4dff9e52287e10ec759b、iframeRun=run_9f0f64a0e1024d5993a04d5093b75541）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
 
+- Node第二宿主SDK验收复验（v0.248）：v0.230–v0.247改SDK AbortSignal/游标/SSE事件过滤与Content-Type后，用当前v0.247 SDK与0.244.0 JAR运行scripts\verify-embed-sdk-acceptance.ps1 -ServerJar ...，输出EMBED SDK NODE HOST ACCEPTANCE PASSED、exit0；日志target/node-host-v0248.log：run=run_2dbe879479564058b6e8ba32d5950f23、terminal=run.completed、events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk。脚本自启停临时Echo服务/临时SQLite/token并finally清理；本轮不改代码/测试。Node SDK沿用v0.247 25/25/tsc0；Maven v0.245当前树329/325/4 skipped；PG v0.241当前树329/329/0 skipped；浏览器沿用v0.247 Edge日志。该验收是Node无头API验收，不代表真实外部MCP/业务系统、浏览器iframe沙箱或可访问性。
+
 ## 验证
 
 ```powershell

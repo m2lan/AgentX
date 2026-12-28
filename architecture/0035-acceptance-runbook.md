@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.247）
+# 验收运行手册与当前状态（v0.248）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -203,6 +203,7 @@
 | v0.244 当前树 package 与双浏览器复验（v0.245） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.244 JAR（58,621,362 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | SDK SSE 仅消费 message 事件（v0.246） | 通过（2026-12-28） | `streamRun` 记录 SSE event 类型，只 yield 默认/`message` 事件，忽略命名心跳；Node 流插入 `event: heartbeat/data: not-json` 仍通过；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | SDK SSE Content-Type 校验（v0.247） | 通过（2026-12-28） | `streamRun` 成功响应必须为 `text/event-stream`（忽略参数/大小写），否则取消 body 并抛固定 `AgentX stream did not return text/event-stream`；Node 200 JSON 断言通过；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| Node 第二宿主 SDK 验收复验（v0.248） | 通过（2026-12-28） | 当前 v0.247 SDK 与 0.244 JAR 运行 `verify-embed-sdk-acceptance.ps1`，`EMBED SDK NODE HOST ACCEPTANCE PASSED`、`run.completed`、`lastSequence=7`、`listLimits=true`，exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -232,7 +233,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.247.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.248.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1217,6 +1218,14 @@ Node guard 测试（总 25 不变）在空 sessions 头的 mock 下追加直接 
 
 `streamRun` 对非 2xx 做安全映射，但 2xx 未校验 Content-Type；200 `application/json` 会在 EOF 前没有 SSE 空行而静默 yield 0 事件，调用方可能误以为空流。现确认 `response.ok` 与 `response.body` 后，取 `Content-Type` 的媒体类型部分（`;` 前、trim、小写），必须等于 `text/event-stream`（允许参数和大小写差异）；否则调用 `response.body.cancel()` 释放未读 body（忽略 cancel 错误），抛 `AgentXEmbedError('AgentX stream did not return text/event-stream', {status: response.status})`，不回显 Content-Type/body。非 2xx 仍走原安全错误映射，正常 SSE/命名事件过滤/abort 不变。
 既有 streamRun Node 测试追加 withServer（总 25 不变）：返回 200 JSON，消费 streamRun 断言抛固定 `AgentX stream did not return text/event-stream`。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0247-*.log`。0.244 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0247-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_b9d2aa88786c4829a283d12c48104ced`、`chatRun=run_5595e02e1a2d4dff9e52287e10ec759b`、`iframeRun=run_9f0f64a0e1024d5993a04d5093b75541`。无 Java 改动：默认 Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**。
+
+## 204. Node 第二宿主 SDK 验收复验（已验证，v0.248）
+
+v0.230–v0.247 修改 SDK AbortSignal/游标/SSE 事件过滤与 Content-Type 后再跑真实 Node 第二宿主完整路径。使用当前 v0.247 SDK 与 0.244.0 JAR 运行：
+```powershell
+.\scripts\verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.244.0-SNAPSHOT.jar
+```
+日志 `target/node-host-v0248.log`，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`、exit 0：`run=run_2dbe879479564058b6e8ba32d5950f23`、`terminal=run.completed`、`events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`、`lastSequence=7`、`listLimits=true`、`reply=AgentX echo: hello embed sdk`。脚本自启停临时 Echo 服务/临时 SQLite/token 并 finally 清理；本轮不改代码/测试。Node SDK 沿用 v0.247 **25/25**/tsc 0；Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 沿用 v0.241 **329/329、0 skipped**。该验收是 Node 无头 API 验收，不代表真实外部 MCP/业务系统、浏览器 iframe 沙箱或可访问性。
 
 ## 解除阻塞后需要补的记录
 
