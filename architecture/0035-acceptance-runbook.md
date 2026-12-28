@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.270）
+# 验收运行手册与当前状态（v0.271）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -226,6 +226,7 @@
 | SDK 禁用响应缓存与重定向（v0.268） | 通过（2026-12-28） | `requestWithMeta`/`streamRun` fetch init 显式 `cache: no-store`、`redirect: error`；测试断言 init；Node 25/25、tsc 0；Node 第二宿主 exit 0；Edge exit 0 |
 | SDK fetch 加固后 Chrome 回归（v0.269） | 通过（2026-12-28） | 当前 v0.268 SDK 与 0.266 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 `cache: no-store`/`redirect: error` 合法路径 |
 | 服务端 API 响应统一 no-store（v0.270） | 通过（2026-12-28） | WebMvc interceptor 对 `/v1/**` 设置 `Cache-Control: no-store`；CORS 审计响应真实 HTTP 测试断言；Maven 当前树 **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.269 JAR（58,623,476 bytes） |
+| API no-store 策略后双浏览器回归（v0.271） | 通过（2026-12-28） | 含 no-store interceptor 的 0.269 JAR 与当前 v0.270 SDK/验收页在 Edge、Chrome 完整真实 smoke，均 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -255,7 +256,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.270.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.271.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1356,6 +1357,9 @@ v0.268 为 SDK 普通 fetch 与 SSE fetch 显式设置 `cache:'no-store'`、`red
 v0.268 在 SDK 侧设置 fetch `cache:'no-store'`；但服务端 `/v1/**` 的多数 JSON 响应此前未显式设置 Cache-Control，非 SDK 客户端或缓存层仍可能按默认规则处理敏感会话/运行/审批读取。现于 `WebCorsConfiguration` 新增独立 `WebMvcConfigurer`，注册只作用于 `/v1/**` 的 `HandlerInterceptor`，在 `preHandle` 设置 `Cache-Control: no-store`；流式 SSE 在响应提交前同样设置该头。保持既有 CORS 白名单/暴露头/鉴权/业务语义不变，不影响非 `/v1` 路径；导出等已设置 no-store 的控制器结果保持一致。`CorsApiTest.exposesOnlyTheCursorResponseHeadersToAllowedOrigins` 的 `/v1/audit/tool-calls` 真实 HTTP 响应新增断言 `Cache-Control` 含 `no-store`。
 
 `mvn -s target\local-build-settings.xml package`：**329 run / 0 failures / 0 errors / 4 skipped**，BUILD SUCCESS，生成 `agentx-server/target/agentx-server-0.269.0-SNAPSHOT.jar`（58,623,476 bytes）；日志 `target/maven-package-v0270.log`。本轮不改嵌入 SDK；Node 沿用 v0.268 **25/25**/tsc 0、Node 第二宿主与 Edge/Chrome 日志；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**。
+## 227. API no-store 策略后双浏览器回归（已验证，v0.271）
+
+v0.270 为 `/v1/**` 增加 `Cache-Control: no-store` interceptor 并通过 Maven H2 测试；本轮以包含该改动的 0.269.0 JAR（`target/maven-package-v0270.log` 产物）和当前 v0.270 SDK/验收页确认真实浏览器完整 smoke 通过，检查流式 SSE 与普通请求路径未受响应头策略影响（Playwright Node v22.13.1 置于 PATH）。Edge `target/browser-acceptance-v0271-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_c00fb9ff603a4c1eab474eccf866bd00`、`chatRun=run_c8a1dd2ebba24d638e019ace380ded9f`、`iframeRun=run_d91d2f966f8c49bd901d0111d833e78a`，exit 0；Chrome `target/browser-acceptance-v0271-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_5ba640d8496a46c9a60b280c596862f7`、`chatRun=run_4110a93aa7f84794a468cd8262f6bced`、`iframeRun=run_21f9db7445434d3d99f311cda72af80a`，exit 0。本轮不改代码/测试；Node 沿用 v0.268 **25/25**/tsc 0；Maven 沿用 v0.270 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.263/264 **329/329、0 skipped**。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

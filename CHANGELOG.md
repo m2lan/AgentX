@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.270 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.271 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -269,3 +269,4 @@
 - **v0.268**：SDK 普通/SSE fetch 禁用 HTTP 缓存并拒绝自动跟随重定向。
 - **v0.269**：SDK fetch 加固后 Chrome 浏览器完整 smoke 再次通过。
 - **v0.270**：服务端 `/v1/**` 响应统一 `Cache-Control: no-store`，CORS 审计响应测试断言。
+- **v0.271**：含 no-store interceptor 的 0.269 JAR 在 Edge 与 Chrome 完整 smoke 均通过。

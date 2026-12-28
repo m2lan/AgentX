@@ -490,6 +490,8 @@
 
 - 服务端API响应统一no-store（v0.270）：v0.268在SDK侧设置fetch cache:'no-store'，但服务端/v1/**的多数JSON响应此前未显式Cache-Control，非SDK客户端或缓存层仍可能按默认规则处理敏感会话/运行/审批读取。现在WebCorsConfiguration新增独立WebMvcConfigurer，注册只作用于/v1/**的HandlerInterceptor，在preHandle设置Cache-Control: no-store；流式SSE在响应提交前同样设置该头。保持既有CORS白名单/暴露头/鉴权/业务语义不变，不影响非/v1路径；导出等已设no-store的控制器结果保持一致。CorsApiTest.exposesOnlyTheCursorResponseHeadersToAllowedOrigins的/v1/audit/tool-calls真实HTTP响应新增断言Cache-Control含no-store。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.269.0-SNAPSHOT.jar（58623476 bytes，日志target/maven-package-v0270.log）。本轮不改嵌入SDK；Node沿用v0.268 25/25/tsc0、Node第二宿主与Edge/Chrome日志；PG沿用v0.263/264 329/329/0 skipped。
 
+- API no-store策略后双浏览器回归（v0.271）：v0.270为/v1/**增加Cache-Control:no-store interceptor并通过Maven H2测试；本轮以含该改动的0.269.0 JAR（maven-package-v0270产物）和当前v0.270 SDK/验收页确认真实浏览器完整smoke通过（流式SSE与普通请求路径未受响应头策略影响），Playwright Node v22.13.1置于PATH。Edge target/browser-acceptance-v0271-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_c00fb9ff603a4c1eab474eccf866bd00、chatRun=run_c8a1dd2ebba24d638e019ace380ded9f、iframeRun=run_d91d2f966f8c49bd901d0111d833e78a）；Chrome target/browser-acceptance-v0271-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_5ba640d8496a46c9a60b280c596862f7、chatRun=run_4110a93aa7f84794a468cd8262f6bced、iframeRun=run_21f9db7445434d3d99f311cda72af80a），均exit0。本轮不改代码/测试；Node沿用v0.268 25/25/tsc0；Maven沿用v0.270当前树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
