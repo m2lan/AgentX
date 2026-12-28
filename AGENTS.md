@@ -462,6 +462,8 @@
 
 - 仅userinfo密码的baseUrl回归测试（v0.256）：SDK与iframe配置的credentials检查用username非空或authority部分含@，为覆盖username为空、仅携带userinfo密码的URL，扩展现有测试（总25不变）：agentx-embed.test.mjs首测新增https://:pw@agentx.example→baseUrl must not include credentials的assert.throws；iframe-config.test.mjs unsafe base-url清单新增https://:pw@agentx.example.com→/must not include credentials/并继续断言不回显token。无运行时/服务端改动，行为沿用v0.250/v0.251的authority @检查。Node25/25、tsc0，日志target/node-v0256-*.log。无运行时改动，浏览器沿用v0.255当前树新JAR的Edge target/browser-acceptance-v0255-full.log与Chrome target/browser-acceptance-v0255-chrome-full.log；Maven沿用v0.255当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped。
 
+- waitForRun超时中止挂起轮询（v0.257）：原只在await getRun返回后检查deadline，挂起fetch永不超时。现每轮先算剩余deadline，到期直接抛既有AgentXEmbedError('AgentX run wait timed out',{code:'wait_timeout'})不再发下一请求。未提供caller signal：每次getRun用内部AbortController.signal，按剩余deadline设timer；到点abort该次轮询并映射固定wait_timeout，finally清timer；终态仍优先返回。提供caller signal：为保持sendMessage等所有请求共用一个controller.signal的既有契约与v0.230信号透传，getRun仍收同一个原signal，用Promise.race与原signal和剩余deadline timer竞争，超时抛wait_timeout但不abort caller signal；调用方可继续abort自己的signal，挂起fetch超时后可能继续至caller abort/settle（仅本地等待超时，不撤服务端已接受动作）；finally清timer，不自动重试。Node测试（总25不变）在waitForRun用例新增：无signal挂起fetch20ms后wait_timeout且fetch signal.aborted=true；带caller signal挂起fetch同样wait_timeout，但getRun收同一signal对象且未因超时aborted；既有signal透传断言保留。Node25/25、tsc0，日志target/node-v0257-*.log。0.254 JAR Edge复验exit0，target/browser-acceptance-v0257-full.log（browserName=msedge、sdkRun=run_5b0def1838334956829d1b3f1e2c6a66、chatRun=run_95a408f444eb45aaa40042fe779b5d76、iframeRun=run_833956d16a554d4aa09b816bd8b09a13）。无Java改动，Maven沿用v0.255当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell

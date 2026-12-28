@@ -183,6 +183,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.251：iframe `parseFrameConfig` 的 `base-url` 同样拒绝 URL userinfo、query 与 fragment（允许路径前缀）；固定 `AgentXFrameConfigError`，不回显 token 或 URL 中的值。
 - v0.252：SDK 与 iframe 配置拒绝空白 token 和包含 CR/LF 的 token；`token` 不得被用来注入额外 HTTP 头，错误文案不回显 token。
 - v0.256：测试锁定仅含 userinfo 密码的 baseUrl（username 为空）也被 SDK 与 iframe 配置拒绝；运行时行为同 v0.251。
+- v0.257：`waitForRun` 的 `timeoutMs` 现在也约束单次 `getRun` 挂起；无 caller signal 时会在 deadline 中止该次 fetch 并抛 `wait_timeout`，有 caller signal 时保持原 signal 传递且超时仅 reject 等待（不 abort caller signal）。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -204,7 +205,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.256.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.257.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

@@ -821,7 +821,47 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
     }
     const deadline = Date.now() + timeoutMs;
     while (true) {
-      const run = await this.getRun(runId, { signal });
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new AgentXEmbedError('AgentX run wait timed out', { code: 'wait_timeout' });
+      }
+      const timeoutError = new AgentXEmbedError(
+        'AgentX run wait timed out', { code: 'wait_timeout' });
+      let run;
+      if (signal) {
+        // Preserve the caller's exact signal for every request. A timeout is
+        // only a local wait deadline here and must not abort that signal.
+        let timer = null;
+        const timeout = Number.isFinite(remaining)
+          ? new Promise((_, reject) => {
+              timer = setTimeout(() => reject(timeoutError), remaining);
+            })
+          : null;
+        try {
+          run = await (timeout
+            ? Promise.race([this.getRun(runId, { signal }), timeout])
+            : this.getRun(runId, { signal }));
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+        }
+      } else {
+        const controller = new AbortController();
+        let timedOut = false;
+        const timer = Number.isFinite(remaining)
+          ? setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, remaining)
+          : null;
+        try {
+          run = await this.getRun(runId, { signal: controller.signal });
+        } catch (error) {
+          if (timedOut) throw timeoutError;
+          throw error;
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+        }
+      }
       if (TERMINAL_STATUSES.has(run?.status)) return run;
       if (Date.now() >= deadline) {
         throw new AgentXEmbedError('AgentX run wait timed out', { code: 'wait_timeout' });

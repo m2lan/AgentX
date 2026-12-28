@@ -963,6 +963,51 @@ test('waitForRun polls until a terminal status and honours the timeout', async (
   assert.equal(seenSignal, controller.signal);
   controller.abort();
   await assert.rejects(pending, (error) => error?.name === 'AbortError');
+
+  let hangingSignal = null;
+  const hangingClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      hangingSignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('fetch was not aborted')), 500);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    },
+  });
+  await assert.rejects(
+    hangingClient.waitForRun('run_1', { intervalMs: 1, timeoutMs: 20 }),
+    (error) => error instanceof AgentXEmbedError && error.code === 'wait_timeout',
+  );
+  assert.equal(hangingSignal.aborted, true);
+
+  const signalTimeoutController = new AbortController();
+  let signalTimeoutSignal = null;
+  const signalTimeoutClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      signalTimeoutSignal = init.signal;
+      return new Promise((resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    },
+  });
+  await assert.rejects(
+    signalTimeoutClient.waitForRun('run_1', {
+      intervalMs: 1, timeoutMs: 20, signal: signalTimeoutController.signal,
+    }),
+    (error) => error instanceof AgentXEmbedError && error.code === 'wait_timeout',
+  );
+  assert.equal(signalTimeoutSignal, signalTimeoutController.signal);
+  assert.equal(signalTimeoutController.signal.aborted, false);
+  signalTimeoutController.abort();
 });
 
 test('approval helpers use the public approval endpoints and pending cursor header', async () => {
