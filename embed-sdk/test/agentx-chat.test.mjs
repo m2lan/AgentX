@@ -129,6 +129,8 @@ test('Web Component creates a session, streams text into a bubble and emits even
 
   const pending = element.sendMessage('hello', { idempotencyKey: 'chat-idem-1' });
   assert.equal(element.isSending, true);
+  assert.equal(element.runId, null);
+  assert.equal(element.shadowRoot.querySelector('.cancel').disabled, true);
   const [run, returnedRun] = await Promise.all([completed, pending]);
   assert.deepEqual(returnedRun, run);
   assert.equal(element.isSending, false);
@@ -292,14 +294,21 @@ test('Escape cancels a sending run and is advertised on the message input', asyn
   assert.equal(textarea.getAttribute('aria-keyshortcuts'), 'Escape');
   const cancelled = [];
   const cancellation = { runId: 'run_chat', status: 'cancelled' };
+  const cancelButton = element.shadowRoot.querySelector('.cancel');
   element._sending = true;
-  element._runId = 'run_chat';
+  element._runId = null;
   element._client = {
     cancelRun: async (runId) => {
       cancelled.push(runId);
       return cancellation;
     },
   };
+  element._setBusy(true);
+  assert.equal(cancelButton.disabled, true);
+  assert.equal(await element.cancel(), null);
+  element._runId = 'run_chat';
+  element._setBusy(true);
+  assert.equal(cancelButton.disabled, false);
 
   const event = new dom.window.KeyboardEvent('keydown', {
     key: 'Escape', bubbles: true, cancelable: true,

@@ -206,7 +206,7 @@ export class AgentXChatElement extends BaseElement {
   _setBusy(busy) {
     this._send.disabled = busy;
     this._cancel.hidden = !busy;
-    this._cancel.disabled = !busy;
+    this._cancel.disabled = !busy || !this._runId;
     this._textarea.setAttribute('aria-busy', busy ? 'true' : 'false');
     this._chat.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
@@ -292,6 +292,7 @@ export class AgentXChatElement extends BaseElement {
     const message = (text ?? this._textarea.value).trim();
     if (!message || this._sending) return null;
     const client = this._ensureClient();
+    this._runId = null;
     this._textarea.value = '';
     this._sending = true;
     this._setBusy(true);
@@ -319,6 +320,7 @@ export class AgentXChatElement extends BaseElement {
         signal: controller.signal,
       });
       this._runId = started.runId;
+      this._cancel.disabled = false;
       this._dispatch('agentx-run-started', {
         runId: started.runId,
         sessionId: this._sessionId,

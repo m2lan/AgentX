@@ -424,6 +424,8 @@
 
 - Chat初始请求AbortSignal传播（v0.237）：agentx-chat.mjs的sendMessage在client.createSession({title,signal:controller.signal})和client.startRun(...,{idempotencyKey,signal:controller.signal})传同一controller.signal；与既有streamRun/waitForRun一致，一次发送的全部网络请求共用同一取消信号。不改变重试/自动取消/服务端运行取消/显式cancel()语义；abort只是本地fetch取消信号不能撤销服务端已接受动作。chat Node测试fake transport记录init.signal；既有首次发送用例追加断言（总25不变）：createSession.signal是AbortSignal，且除后来rename请求外全部消息请求signal严格等于createSession的signal（≥4次）。Node25/25、tsc0，日志target/node-v0237-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0237-full.log（browserName=msedge、sdkRun=run_44ed5487b8a24037971b32880fdab5ea、chatRun=run_a075fa4193f444c4924f0055a483ad5f、iframeRun=run_fcee7f0d734d47f29a28a131b117a0d8）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped，PG沿用v0.225 329/329。
 
+- Chat Stop按钮与runId生命周期修复（v0.238）：sendMessage通过非空/非发送中检查后、新发送前this._runId=null（公开runId getter启动新消息阶段返回null，startRun返回后设置新runId）；_setBusy(busy)令this._cancel.disabled=!busy||!this._runId；startRun成功设_runId后立刻_cancel.disabled=false，Stop只在当前runId已知且发送中可用，防止无作用或误取消旧run。不改变显式cancel()调用语义或服务端状态机，不增加自动取消/重试。chat Node测试扩展（总25不变）：首次发送后立即断言runId===null且Stop disabled；Escape取消用例先_runId=null/_setBusy(true)断言disabled且cancel()null，再设置runId+_setBusy(true)断言enabled后继续既有断言。Node25/25、tsc0，日志target/node-v0238-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0238-full.log（browserName=msedge、sdkRun=run_bb77209061124322bc2611dabab42cf2、chatRun=run_9516cc2b1c7541a8a0580f7d8f2ca198、iframeRun=run_c4fbdbd64cdf4e21924b0287dd92d83c）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell
