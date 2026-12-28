@@ -19,6 +19,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,6 +92,15 @@ class ToolApprovalApiTest {
         assertTrue(detail.body().contains("\"approvalId\":\"apr_api_1\""), detail.body());
         assertTrue(detail.body().contains("\"status\":\"pending\""), detail.body());
         assertTrue(detail.body().contains("\"amount\":42"), detail.body());
+        String reviewerToken = tokens.issue(
+            "tenant-approval", "workspace-1", "carol", "agent-1", 60,
+            List.of("approver")).value();
+        HttpResponse<String> reviewerDetail = send(
+            "GET", runPath + "/apr_api_1", reviewerToken);
+        assertEquals(200, reviewerDetail.statusCode(), reviewerDetail.body());
+        assertTrue(reviewerDetail.body().contains("\"approvalId\":\"apr_api_1\""),
+            reviewerDetail.body());
+        assertTrue(reviewerDetail.body().contains("\"amount\":42"), reviewerDetail.body());
         assertEquals(404, send("GET", runPath + "/apr_api_1", bobToken).statusCode());
         assertEquals(404, send("GET", runPath + "/apr_unknown", aliceToken).statusCode());
 

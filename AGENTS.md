@@ -380,6 +380,8 @@
 
 - 真实浏览器单个审批详情缺失 404 验收（v0.215）：browser-host.html在approvals page/invalid cursor断言后调client.getApproval(started.runId,'apr_missing_browser')捕获断言error.status 404/error.code not_found；报告新增approvalDetailMissing404=true。仅验收无生产/API/DB改动；0.214 JAR实跑exit0，完整输出target/browser-acceptance-v0215-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_9050a03be1cf4d49879061eaeebb93ec、chatRun=run_628074003064430a92176ebd05869ebd、iframeRun=run_ec829ca392be48669ff0110a51f5e49e、lastSequence=7、approvalsPageCursor=true、approvalDetailMissing404=true）；target/browser-acceptance-v0215.log仅末30行片段。无Java改动，Maven沿用v0.214 329/325/4 skipped、Node/tsc沿用v0.207 23/0、PG v0.214 329/329（55524）保持。
 
+- 同 scope approver 审批详情读取验收（v0.216）：扩展ToolApprovalApiTest：tokens.issue("tenant-approval","workspace-1","carol","agent-1",60,List.of("approver"))得到同scope approver token；GET /v1/runs/{runId}/approvals/apr_api_1断言200、approvalId正确并返回arguments(amount=42)；保留bob(无approver)详情404。仅测试无生产/API/DB改动。默认Maven329/325/4 skipped（maven-test-v0216.log），Node/tsc沿用v0.207 23/0，PG16端口55525 329/329（postgres-acceptance-v0216.log，容器清理）。
+
 ## 验证
 
 ```powershell
