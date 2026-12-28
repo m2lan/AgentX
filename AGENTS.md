@@ -500,6 +500,8 @@
 
 - v0.274当前树package复验（v0.275）：在v0.270–v0.274的API no-store interceptor、测试补充与POM版本推进后，再次对当前v0.274树执行默认Maven package，确认重新生成带no-store策略的0.274 JAR并通过默认测试。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.274.0-SNAPSHOT.jar（58623468 bytes，日志target/maven-package-v0275.log）。本轮不改代码/测试；Node沿用v0.274 25/25/tsc0；PG沿用v0.273当前树329/329/0 skipped；浏览器沿用v0.271 no-store双浏览器日志（0.269 JAR与当前SDK）；4个skipped是既有PG profile跳过不能消除。
 
+- no-store当前JAR Node第二宿主复验（v0.276）：v0.275已用当前v0.274树重新package生成包含API no-store interceptor的0.274.0 JAR。本轮用该JAR与当前v0.274 SDK/Node第二宿主验收脚本（Node v22.13.1置于PATH）验证createSession→startRun→streamRun(SSE)→waitForRun→listEvents全链路；SSE与普通请求同时受服务端no-store与新SDK fetch选项影响。verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.274.0-SNAPSHOT.jar→exit0，日志target/node-host-v0276.log：run=run_935140e0282b47e69c0785b54cd5703f、terminal=run.completed、events run.queued1/run.started1/message.delta4/run.completed1、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk、EMBED SDK NODE HOST ACCEPTANCE PASSED。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；Maven沿用v0.275当前树329/325/4 skipped；PG沿用v0.273当前树329/329/0 skipped；浏览器沿用v0.271 no-store双浏览器日志。这是Node第二技术栈无头API验收，不是真实外部MCP/业务系统验收。
+
 ## 验证
 
 ```powershell
