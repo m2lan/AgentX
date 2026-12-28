@@ -178,7 +178,7 @@ export class AgentXEmbedClient {
     message: string,
     options?: { idempotencyKey?: string }
   ): Promise<RunView>;
-  getRun(runId: string): Promise<RunView>;
+  getRun(runId: string, options?: { signal?: AbortSignal }): Promise<RunView>;
   cancelRun(runId: string): Promise<RunView>;
   listEvents(runId: string, options?: {
     after?: number;

@@ -259,8 +259,8 @@ export class AgentXEmbedClient {
     );
   }
 
-  getRun(runId) {
-    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}`);
+  getRun(runId, { signal } = {}) {
+    return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}`, { signal });
   }
 
   cancelRun(runId) {
@@ -710,7 +710,7 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
     }
     const deadline = Date.now() + timeoutMs;
     while (true) {
-      const run = await this.getRun(runId);
+      const run = await this.getRun(runId, { signal });
       if (TERMINAL_STATUSES.has(run?.status)) return run;
       if (Date.now() >= deadline) {
         throw new AgentXEmbedError('AgentX run wait timed out', { code: 'wait_timeout' });

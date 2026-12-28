@@ -717,6 +717,32 @@ test('waitForRun polls until a terminal status and honours the timeout', async (
       (error) => error instanceof AgentXEmbedError && error.code === 'wait_timeout',
     );
   });
+
+  const controller = new AbortController();
+  let seenSignal = null;
+  const client = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      seenSignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('fetch was not aborted')), 500);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    },
+  });
+  const pending = client.waitForRun('run_1', {
+    intervalMs: 1,
+    timeoutMs: 1000,
+    signal: controller.signal,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(seenSignal, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, (error) => error?.name === 'AbortError');
 });
 
 test('approval helpers use the public approval endpoints and pending cursor header', async () => {

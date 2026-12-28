@@ -408,6 +408,8 @@
 
 - README当前边界同步（v0.229）：CORS边界补X-AgentX-Run-Event-Next-After(v0.204)与X-AgentX-Approval-Vote-Next-Cursor(v0.207)，保持不用*/不开放admin header/credentials；嵌入边界补getApproval(v0.211)、全部自动翻页迭代器(v0.217–v0.221)、cursor循环/数值校验(v0.224/0.226/0.227)；把跨浏览器矩阵改为准确陈述：Windows Edge159+Chrome159双浏览器smoke已通过（含a11ySemantics与CDP AX tree基础检查），仍无Firefox/Safari/移动端、严格iframe sandbox/CSP、完整UI皮肤/审批面板或完整可访问性验收。仅README/文档/版本，无代码/测试/API/DB改动；沿用v0.227 Node25/25/tsc0、v0.225 Maven329/325/4 skipped、PG16 329/329(55526)及v0.228双浏览器日志。
 
+- waitForRun向getRun传递AbortSignal（v0.230）：getRun(runId,{signal}={})将signal传入request→fetch，返回RunView/错误行为不变；waitForRun每次轮询this.getRun(runId,{signal})与轮询间delay共用同一signal，超时wait_timeout不变；d.mts同步getRun(runId:string,options?:{signal?:AbortSignal}):Promise<RunView>。Node扩展现有waitForRun用例（总25不变）：自定义fetch记录init.signal并等待abort；断言等于controller.signal，controller.abort()后waitForRun以error.name==='AbortError'拒绝。Node25/25、tsc0，日志target/node-v0230-*.log。0.225 JAR Edge真实浏览器复验exit0，target/browser-acceptance-v0230-full.log（browserName=msedge、sdkRun=run_43452dd363254c2c897502dc6b78b90d、chatRun=run_266e2619263949399de188ab6cf17309、iframeRun=run_0804d751f5e045d39fc3774b87f4417a）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell
