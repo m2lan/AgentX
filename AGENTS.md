@@ -322,6 +322,8 @@
 
 - run 审批列表 limit 上限（v0.186）：GET /v1/runs/{runId}/approvals新增可选limit（整数1..200否则400 invalid_request）；ToolApprovalService.list(runId,status,toolName)保留委托新四参(runId,status,toolName,Integer limit)，有授权版新增五参(actor,runId,status,toolName,limit)且旧四参委托null；保持requireViewableRun、非RUNNING PENDING→CANCELLED归一化、status/toolName校验与AND过滤；limit校验在副作用前；归一化后过滤并按存储原创建顺序返回前N条subList，不新增游标/响应头/字段/权限/新事件。ApprovalController.list接limit；SDK listApprovals({status,toolName,limit})按status→toolName→limit非null追query，d.mts limit?:number。测试ToolApprovalApiTest两审批后limit=1仅apr_api_1不含apr_api_2、0/201为400，SDK query= ?status=pending&toolName=create_refund&limit=1。无schema/迁移/新事件；Maven326/322/4 skipped（v0186）、Node23/tsc0；Docker engine仍不可用，PG未重跑最后成功v0.175 326/326。
 
+- 真实浏览器审批列表 limit 验收（v0.187）：browser-host.html在审批toolName非法检查后调用client.listApprovals(runId,{limit:1})断言仍为空数组（Echo无审批）；listApprovals({limit:0})捕获error断言status=400/code=invalid_request；报告新增approvalLimitFiltered=true。仅公开查询无新服务端行为/字段/事件；0.186 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0187.log，approvalLimitFiltered=true/approvalStatusFiltered=true/approvalToolNameFiltered=true/eventsLimitFiltered=true/chatIdentityGetters=true）。截断由v0.186 Maven ToolApprovalApiTest覆盖。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell

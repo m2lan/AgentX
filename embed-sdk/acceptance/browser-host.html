@@ -246,6 +246,21 @@ try {
   if (invalidToolNameStatus !== 400 || invalidToolNameCode !== 'invalid_request') {
     throw new Error('listApprovals did not reject a blank toolName filter');
   }
+  const limitedApprovals = await client.listApprovals(started.runId, { limit: 1 });
+  if (!Array.isArray(limitedApprovals) || limitedApprovals.length !== 0) {
+    throw new Error('listApprovals limit did not preserve the empty echo approval list');
+  }
+  let invalidApprovalLimitStatus = 0;
+  let invalidApprovalLimitCode = '';
+  try {
+    await client.listApprovals(started.runId, { limit: 0 });
+  } catch (error) {
+    invalidApprovalLimitStatus = error?.status || 0;
+    invalidApprovalLimitCode = error?.code || '';
+  }
+  if (invalidApprovalLimitStatus !== 400 || invalidApprovalLimitCode !== 'invalid_request') {
+    throw new Error('listApprovals did not reject a zero limit');
+  }
   const sessions = await client.listSessions({ limit: 50 });
   if (!Array.isArray(sessions.items)
       || !sessions.items.some((item) => item.sessionId === session.sessionId)) {
@@ -569,6 +584,7 @@ try {
     `sseErrorNegotiation=true`,
     `approvalStatusFiltered=true`,
     `approvalToolNameFiltered=true`,
+    `approvalLimitFiltered=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,
