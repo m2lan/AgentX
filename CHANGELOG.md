@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.257 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.258 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -256,3 +256,4 @@
 - **v0.255**：v0.254 当前树 package 测试 329（4 skipped），新 JAR 在 Edge 与 Chrome 浏览器 smoke 均通过。
 - **v0.256**：SDK/iframe-config 回归测试覆盖仅 userinfo 密码的 baseUrl（username 为空）。
 - **v0.257**：`waitForRun` 按剩余 deadline 约束单次 getRun，挂起 fetch 超时抛 `wait_timeout`。
+- **v0.258**：`waitForRun` 超时修复后 Node 第二宿主 SDK 验收再次通过。

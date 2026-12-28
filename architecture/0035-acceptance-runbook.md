@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.257）
+# 验收运行手册与当前状态（v0.258）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -213,6 +213,7 @@
 | v0.254 当前树 package 与双浏览器复验（v0.255） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.254 JAR（58,621,369 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 仅 URL 密码字段的 baseUrl 回归测试（v0.256） | 通过（2026-12-28） | SDK 与 iframe-config 测试新增 `https://:pw@host`（username 为空）credentials 拒绝断言，锁定 authority `@` 检查；仅测试改动，Node 25/25、tsc 0 |
 | waitForRun 超时中止挂起轮询（v0.257） | 通过（2026-12-28） | 按剩余 deadline 约束单次 getRun；无 signal 用内部 AbortController 中止挂起 fetch 并抛 wait_timeout，有 signal 保留原 signal 并 race timeout（不 abort caller signal）；Node 25/25、tsc 0；Edge exit 0 |
+| waitForRun 超时修复后 Node 第二宿主复验（v0.258） | 通过（2026-12-28） | 当前 v0.257 SDK 与 0.254 JAR 运行 `verify-embed-sdk-acceptance.ps1`，`EMBED SDK NODE HOST ACCEPTANCE PASSED`、`run.completed`、`lastSequence=7`、`listLimits=true`，exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -242,7 +243,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.257.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.258.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1281,6 +1282,10 @@ Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0256-*.log`�
 `waitForRun(runId,{timeoutMs})` 原来只在 `await getRun` 返回后检查 deadline；单次 fetch 挂起时超时不生效。现每轮先算剩余 deadline，到期直接抛既有 `AgentXEmbedError('AgentX run wait timed out',{code:'wait_timeout'})` 并不再发下一次请求。未提供 caller signal：每次 `getRun` 使用内部 `AbortController.signal`，按剩余 deadline 设定 timer，到点 abort 该次轮询并映射固定 wait_timeout，finally 清 timer；终态仍优先返回。提供 caller signal：为保持 Chat 所有请求共用同一 signal 的既有契约与 v0.230 信号透传，`getRun` 仍收到同一个原 signal，用 `Promise.race` 与剩余 deadline timer 竞争，超时抛 wait_timeout 但不 abort caller signal；调用方可继续 abort 自己的 signal，挂起底层 fetch 超时后可能继续至 caller abort/settle（仅本地等待超时，不撤服务端已接受动作）；finally 清 timer，不自动重试。
 
 Node 测试（总 25 不变）在 `waitForRun` 用例新增：无 signal 的挂起 fetch 20ms 后 `wait_timeout` 且 fetch signal.aborted=true；带 caller signal 的挂起 fetch 同样 `wait_timeout`，getRun 收到的 signal 与 caller signal 同一对象且未因超时 aborted；既有 signal 透传断言保留。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0257-*.log`。0.254 JAR Edge 真实浏览器 smoke 复验 exit 0，`target/browser-acceptance-v0257-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_5b0def1838334956829d1b3f1e2c6a66`、`chatRun=run_95a408f444eb45aaa40042fe779b5d76`、`iframeRun=run_833956d16a554d4aa09b816bd8b09a13`。无 Java 改动：默认 Maven 沿用 v0.255 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
+
+## 214. waitForRun 超时修复后 Node 第二宿主复验（已验证，v0.258）
+
+v0.257 修改了 `waitForRun` 的 deadline 与挂起 fetch 处理：无 caller signal 时超时会 abort 内部轮询，有 caller signal 时保留原 signal 并 race timeout。本轮用当前 v0.257 SDK 与 0.254.0 JAR 再次运行 `verify-embed-sdk-acceptance.ps1`，确认完整 `createSession→startRun→streamRun→waitForRun→listEvents` 路径仍通过。日志 `target/node-host-v0258.log`，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`、exit 0：`run=run_86b8a776248a4c1bb04383cfe5fe0c3b`、`terminal=run.completed`、`events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`、`lastSequence=7`、`listLimits=true`、`reply=AgentX echo: hello embed sdk`。脚本自启停临时 Echo 服务/临时 SQLite/token 并 finally 清理；本轮不改代码/测试。Node SDK 沿用 v0.257 **25/25**/tsc 0；Maven 沿用 v0.255 当前树 **329/325/4 skipped**；PostgreSQL 沿用 v0.241 **329/329、0 skipped**；浏览器沿用 v0.257 Edge 日志。该验收是 Node 无头 API 验收，不代表真实外部 MCP/业务系统、浏览器 iframe 沙箱或可访问性。
 
 ## 解除阻塞后需要补的记录
 
