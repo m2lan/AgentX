@@ -374,6 +374,8 @@
 
 - 审批详情 PENDING 归一化修复（v0.212）：ToolApprovalService从list抽取private normalizePendingForNonRunning(AgentRun run)：非RUNNING则对findByRun每PENDING调用approvals.cancel(id,clock.instant())，RUNNING不变；list和get都先用run（get经requireViewableRun）再调用helper再读数；get继续按approvalId/runId归属过滤，未知/越权404。不改decide投票/quorum/审批事件/参数保留；无schema/迁移/事件/路由。测试ToolApprovalApiTest在cancel run后、调用list归一化前先GET /apr_api_2，断言200/status cancelled/非pending；既有list/脱敏断言通过。默认Maven328/324/4 skipped（maven-test-v0212.log）、Node/tsc沿用v0.207 23/0、PG重跑端口55521 328/328（postgres-acceptance-v0212-rerun.log，容器清理）；首次55520与v0.208相同既有PersistenceRestartTest临时SQLite清理占用（非本次断言）。
 
+- worker 关闭等待 dispatcher 终止修复（v0.213）：多次PostgreSQL全量因既有PersistenceRestartTest的Windows临时SQLite agentx-queue.db仍被占用而cleanup失败；RunWorker.stop原只dispatcher.shutdownNow并等executors。现在dispatcher.shutdownNow+executors.shutdown后先dispatcher.awaitTermination(5,SECONDS)，超时再shutdownNow，然后原有executors.awaitTermination(5,SECONDS)/超时shutdownNow；InterruptedException仍重设中断并shutdownNow。仅关闭顺序/等待改动，不改轮询/租约/并发/取消/API/schema/事件。默认Maven328/324/4 skipped（maven-test-v0213.log）；Node/tsc沿用v0.207 23/0；PostgreSQL16连续两轮端口55522/55523均328/328全绿（postgres-acceptance-v0213.log、postgres-acceptance-v0213-rerun.log，容器清理）。
+
 ## 验证
 
 ```powershell

@@ -102,6 +102,9 @@ public class RunWorker {
         dispatcher.shutdownNow();
         executors.shutdown();
         try {
+            if (!dispatcher.awaitTermination(5, TimeUnit.SECONDS)) {
+                dispatcher.shutdownNow();
+            }
             if (!executors.awaitTermination(5, TimeUnit.SECONDS)) {
                 executors.shutdownNow();
             }
