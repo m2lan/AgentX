@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.245 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.246 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -244,3 +244,4 @@
 - **v0.243**：SDK 事件 cursor 头仅接受全 ASCII 数字，再校验非负 safe integer。
 - **v0.244**：SDK 直接 page/list 方法对空 opaque next-cursor 头立即抛既有错误。
 - **v0.245**：当前 v0.244 树 package 并测试 329（4 skipped），新 JAR 在 Edge 与 Chrome 浏览器 smoke 均通过。
+- **v0.246**：`streamRun` 只 yield 默认/message SSE 事件，忽略命名心跳等其它事件。

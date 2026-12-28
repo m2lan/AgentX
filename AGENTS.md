@@ -440,6 +440,8 @@
 
 - v0.244当前树package与双浏览器复验（v0.245）：在v0.244当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.244.0-SNAPSHOT.jar（58621362 bytes，日志target/maven-package-v0245.log）。以该0.244新JAR跑当前v0.244 SDK/验收页真实无头：Edge target/browser-acceptance-v0245-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_701f0f65a0c4414a8b26089fea5344f4、chatRun=run_14c3cb8659274eb8b1f065beed605086、iframeRun=run_1b50d326a60a42ae821b3877396db109）；Chrome target/browser-acceptance-v0245-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_2639304dc98f481699de77e3e3a17fe1、chatRun=run_7579efa1f78e4575aaf27eae8190092b、iframeRun=run_ea5df35b796f40f48bf9cc88211353a5）。不改代码/测试；Node沿用v0.244 25/25/tsc0；PG沿用v0.241当前树329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
 
+- SDK SSE仅消费message事件（v0.246）：streamRun记录SSE event字段；空行分发时事件类型既非缺省也非message则丢弃该event的data（不JSON.parse不yield，非JSON data不报错）；分发后（含无data空事件）事件类型重置为空恢复默认message。保留data多行拼接/跳过注释/CRLF/流式UTF8/错误协商/abort。既有streamRun Node用例（总25不变）在keep-alive后插入event: heartbeat/data: not-json空事件，仍只收到3个默认事件；无服务端/API改动。Node25/25、tsc0，日志target/node-v0246-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0246-full.log（browserName=msedge、sdkRun=run_adcc8f21e6024c0f8234fdde0291b3d4、chatRun=run_92c29815474647c48dea7920f9922d86、iframeRun=run_ec4c927d06d24bbcba5f2be54313d459）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
+
 ## 验证
 
 ```powershell

@@ -608,6 +608,7 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
       'Cache-Control': 'no-cache',
     });
     response.write(': keep-alive\n\n');
+    response.write('event: heartbeat\ndata: not-json\n\n');
     response.write('id: 1\ndata: {"sequence":1,"type":"run.started"}\n\n');
     response.write('id: 2\ndata: {"sequence":2,');
     await new Promise((resolve) => setTimeout(resolve, 10));

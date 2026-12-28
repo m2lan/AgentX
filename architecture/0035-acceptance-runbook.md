@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.245）
+# 验收运行手册与当前状态（v0.246）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -201,6 +201,7 @@
 | SDK 事件 cursor ASCII 数字格式校验（v0.243） | 通过（2026-12-28） | `listEventsPage` 仅接受全 ASCII 数字的事件 next-after 头，再校验非负 safe integer；遍历 7 种坏头 page/iterator 各只 1 请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | SDK 直接 page 方法空 cursor 头校验（v0.244） | 通过（2026-12-28） | `nextCursorFromHeaders` 让 sessions/runs/owned/approvals/votes/audit/pending page 及 export/deliver 对空 opaque next-cursor 头抛既有 cursor-stalled 错误；Node 直接 `listSessions` 断言 1 请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | v0.244 当前树 package 与双浏览器复验（v0.245） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.244 JAR（58,621,362 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
+| SDK SSE 仅消费 message 事件（v0.246） | 通过（2026-12-28） | `streamRun` 记录 SSE event 类型，只 yield 默认/`message` 事件，忽略命名心跳；Node 流插入 `event: heartbeat/data: not-json` 仍通过；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -230,7 +231,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.245.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.246.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1205,6 +1206,11 @@ Node guard 测试（总 25 不变）在空 sessions 头的 mock 下追加直接 
 - Edge `target/browser-acceptance-v0245-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_701f0f65a0c4414a8b26089fea5344f4`、`chatRun=run_14c3cb8659274eb8b1f065beed605086`、`iframeRun=run_1b50d326a60a42ae821b3877396db109`，exit 0。
 - Chrome `target/browser-acceptance-v0245-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_2639304dc98f481699de77e3e3a17fe1`、`chatRun=run_7579efa1f78e4575aaf27eae8190092b`、`iframeRun=run_ea5df35b796f40f48bf9cc88211353a5`，exit 0。
 本轮不改代码/测试；Node 沿用 v0.244 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
+
+## 202. SDK SSE 仅消费 message 事件（已验证，v0.246）
+
+文档要求 `streamRun` 只解析默认 `message` SSE 事件，但旧解析器只收集 `data` 行，不记录 `event` 字段；命名事件（如 `event: heartbeat` 带非 JSON data）仍被 `JSON.parse` 并 yield 或抛 invalid JSON。现解析器保存当前 `event` 类型，空行分发时若类型既非缺省也非 `message` 则丢弃该事件 data（不 JSON.parse、不 yield、非 JSON 也不报错）；分发后（含无 data 的空事件）事件类型重置为空。保留 data 多行拼接、注释/CRLF、UTF-8 流式解码、错误协商与 abort 行为。
+既有 streamRun Node 用例（总 25 不变）在 keep-alive 后插入 `event: heartbeat\ndata: not-json\n\n`，仍只收到 3 个默认事件。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0246-*.log`。0.244 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0246-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_adcc8f21e6024c0f8234fdde0291b3d4`、`chatRun=run_92c29815474647c48dea7920f9922d86`、`iframeRun=run_ec4c927d06d24bbcba5f2be54313d459`。无 Java 改动：默认 Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**。
 
 ## 解除阻塞后需要补的记录
 

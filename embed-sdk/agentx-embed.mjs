@@ -747,6 +747,7 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
     const decoder = new TextDecoder();
     let buffer = '';
     let data = [];
+    let eventType = '';
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -758,9 +759,12 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
           buffer = buffer.slice(newline + 1);
           if (line.endsWith('\r')) line = line.slice(0, -1);
           if (line === '') {
+            const namedEvent = eventType;
+            eventType = '';
             if (data.length > 0) {
               const payload = data.join('\n');
               data = [];
+              if (namedEvent && namedEvent !== 'message') continue;
               let event;
               try {
                 event = JSON.parse(payload);
@@ -777,6 +781,7 @@ async *streamRun(runId, { after = 0, signal, type } = {}) {
           let fieldValue = colon < 0 ? '' : line.slice(colon + 1);
           if (fieldValue.startsWith(' ')) fieldValue = fieldValue.slice(1);
           if (field === 'data') data.push(fieldValue);
+          if (field === 'event') eventType = fieldValue;
         }
       }
     } finally {
