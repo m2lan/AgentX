@@ -2,6 +2,10 @@
 
 Vue 3 + TypeScript + Vite 的独立试点前端，由 AgentX 服务端从 `agentx.console.static-dir` 提供静态产物。控制台默认关闭，不是完整 RBAC/SSO 后台。
 
+## UI 组件
+
+页面使用 Vue 3 单文件组件、原生表单控件与自写 CSS 设计系统（`src/styles.css`），**没有引入 Element Plus 或其他第三方 UI 组件库**。通用交互在 `App.vue`、`DebugPanel.vue` 与 `views/*.vue` 中实现；这样产物体积更小，视觉和可访问性行为也完全可控。整体采用浅色背景、低对比边框、圆角卡片和宽松留白，强调清爽、大气、简约。
+
 ## 开发与检查
 
 要求 Node 22+。
