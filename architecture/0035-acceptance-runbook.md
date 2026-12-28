@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.262）
+# 验收运行手册与当前状态（v0.263）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -218,6 +218,7 @@
 | v0.259 当前树 package 与双浏览器复验（v0.260） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.259 JAR（58,621,377 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 官方 MCP SDK 本地协议验收复验（v0.261） | 通过（2026-12-28） | 当前树运行 `verify-mcp-sdk-acceptance.ps1`：`OfficialMcpSdkAcceptance` 1/1、BUILD SUCCESS、`OFFICIAL MCP SDK ACCEPTANCE PASSED`，exit 0；本地回环对端非外部 MCP |
 | SDK 类型声明 JSDoc 同步（v0.262） | 通过（2026-12-28） | `.d.mts` 补充 baseUrl/token 校验边界与 waitForRun 超时/信号语义；仅类型注释与文档版本改动；Node 25/25、tsc 0 |
+| 当前树 PostgreSQL 16 实库复验（v0.263） | 通过（2026-12-28） | `verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal target\build-m2` 在 v0.262 当前树：**329/0/0/0 skipped**，`PostgreSQL acceptance passed`，`agentx-pg-verify` 容器已清理；日志 `target/postgres-acceptance-v0263.log` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -247,7 +248,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.262.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.263.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1312,6 +1313,11 @@ v0.250–v0.257 已更新嵌入 SDK 的 baseUrl/token 构造校验和 `waitForRu
 
 仅 `.d.mts` 注释与版本/文档改动，无 `.mjs` 行为变化。Node **25/25**、tsc strict NodeNext exit 0；日志 `target/node-v0262-*.log`。浏览器沿用 v0.260 当前树新 JAR 双浏览器日志（`target/browser-acceptance-v0260*.log`）；Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
 
+## 219. 当前树 PostgreSQL 16 实库复验（已验证，v0.263）
+
+v0.241 后当前树有大量嵌入 SDK/文档与 POM 版本推进，本轮在 v0.262 当前树运行 `verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal target\build-m2`：退出 0，默认与 PostgreSQL profile 合计 **329 run / 0 failures / 0 errors / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55527/agentx_test`，Maven reactor BUILD SUCCESS（0.262.0-SNAPSHOT）。脚本 finally 删除一次性 `agentx-pg-verify` 容器；复查 `docker ps` 无该容器残留。日志 `target/postgres-acceptance-v0263.log`。
+
+本轮不改代码/测试；Node SDK 沿用 v0.262 **25/25**/tsc 0；默认 SQLite Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**（4 个 PG profile 跳过在实库运行时全部执行）；浏览器沿用 v0.260 当前树新 JAR 双浏览器日志。该复验是 PostgreSQL 16 一次性容器，不是生产数据库/长时高并发/回滚/零停机验收。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

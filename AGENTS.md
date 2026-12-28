@@ -474,6 +474,8 @@
 
 - SDK类型声明JSDoc时机/边界同步（v0.262）：v0.250–v0.257已更新嵌入SDK的baseUrl/token构造校验和waitForRun超时行为，但.d.mts只有函数签名没有这些边界提示。本轮仅补充类型声明JSDoc不改运行时：AgentXEmbedClientOptions.baseUrl绝对http(s) URL，必须省略URL userinfo/query/fragment，允许path前缀；token短时embed bearer token，必须非空白且不含CR/LF；waitForRun的timeoutMs也约束挂起的单次getRun，无caller signal时在deadline中止挂起轮询，有caller signal时每次getRun收到同一个原signal，超时以wait_timeout reject但不abort该caller signal。仅.d.mts注释+版本文档改动无.mjs行为变化。Node25/25、tsc0，日志target/node-v0262-*.log。浏览器沿用v0.260当前树新JAR双浏览器日志；Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped。
 
+- 当前树PostgreSQL 16实库复验（v0.263）：v0.241后当前树有大量嵌入SDK/文档/POM推进，本轮在v0.262当前树运行.\scripts\verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal 'target\build-m2'，退出0，默认与PostgreSQL profile合计329 run/0 failures/0 errors/0 skipped；输出PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55527/agentx_test、Maven reactor BUILD SUCCESS（0.262.0-SNAPSHOT）。脚本finally删除一次性agentx-pg-verify容器，复查docker ps无该容器残留。日志target/postgres-acceptance-v0263.log。本轮不改代码/测试；Node SDK沿用v0.262 25/25/tsc0；默认SQLite Maven沿用v0.260当前v0.259树329/325/4 skipped（4个PG profile跳过在实库运行时全部执行）；浏览器沿用v0.260当前树新JAR双浏览器日志。该复验是PostgreSQL16一次性容器，不是生产数据库/长时高并发/回滚/零停机验收。
+
 ## 验证
 
 ```powershell
