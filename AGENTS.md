@@ -494,6 +494,8 @@
 
 - SSE fetch加固测试覆盖（v0.272）：v0.268为普通请求与streamRun SSE fetch都设置cache:'no-store'、redirect:'error'，既有Node测试仅断言普通listSessions请求init。现于SSE关键测试包装fetch捕获streamRun init并委托globalThis.fetch，在流读取后断言streamInit.cache==='no-store'、streamInit.redirect==='error'。不改运行时/服务端/API/DB。Node25/25（SDK12+chat7+iframe config4+iframe host2）、tsc strict NodeNext exit0；日志target/node-v0272-*.log（Node v22.13.1）。运行时沿用v0.268；服务端沿用v0.270当前树Maven329/325/4 skipped、PG16沿用v0.263/264 329/329/0 skipped；Edge/Chrome沿用v0.271当前树no-store双浏览器日志。
 
+- API no-store后PostgreSQL16实库复验（v0.273）：v0.270为/v1/**新增WebMvcConfigurer/interceptor（no-store响应头），v0.271已有当前JAR双浏览器验收；本轮在v0.272当前树运行.\scripts\verify-postgres.ps1 -HostPort 55529 -MavenRepoLocal 'target\build-m2'重跑PG16实库全量迁移/JDBC/运行验收，确认Spring配置/应用上下文在PG profile下正常装配，所有329测试零跳过通过。exit0：329 run/0 failures/0 errors/0 skipped、BUILD SUCCESS（0.272.0-SNAPSHOT）、PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55529/agentx_test；脚本finally删除一次性agentx-pg-verify容器，复查docker ps无该容器。日志target/postgres-acceptance-v0273.log。本轮不改代码/测试；Node沿用v0.272 25/25/tsc0；默认SQLite Maven沿用v0.270当前树329/325/4 skipped（4个PG profile跳过在实库运行时全部执行）；浏览器沿用v0.271当前树no-store双浏览器日志。该复验是PG16一次性容器，不是生产数据库/长时高并发/回滚/零停机验收。
+
 ## 验证
 
 ```powershell

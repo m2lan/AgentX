@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.272）
+# 验收运行手册与当前状态（v0.273）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -228,6 +228,7 @@
 | 服务端 API 响应统一 no-store（v0.270） | 通过（2026-12-28） | WebMvc interceptor 对 `/v1/**` 设置 `Cache-Control: no-store`；CORS 审计响应真实 HTTP 测试断言；Maven 当前树 **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.269 JAR（58,623,476 bytes） |
 | API no-store 策略后双浏览器回归（v0.271） | 通过（2026-12-28） | 含 no-store interceptor 的 0.269 JAR 与当前 v0.270 SDK/验收页在 Edge、Chrome 完整真实 smoke，均 exit 0 |
 | SSE fetch 加固测试覆盖（v0.272） | 通过（2026-12-28） | SSE 测试包装 fetch 捕获 `streamRun` init，断言 `cache: no-store`、`redirect: error`；仅测试改动；Node 25/25、tsc 0 |
+| API no-store 后 PostgreSQL 16 实库复验（v0.273） | 通过（2026-12-28） | `verify-postgres.ps1 -HostPort 55529 -MavenRepoLocal target\build-m2` 在 v0.272 当前树：**329/0/0/0 skipped**，`PostgreSQL acceptance passed`，`agentx-pg-verify` 容器已清理；日志 `target/postgres-acceptance-v0273.log` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -257,7 +258,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.272.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.273.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1366,6 +1367,11 @@ v0.270 为 `/v1/**` 增加 `Cache-Control: no-store` interceptor 并通过 Maven
 v0.268 为普通请求与 `streamRun` SSE fetch 都设置了 `cache:'no-store'`、`redirect:'error'`；既有 Node 测试仅断言普通 `listSessions` 请求的 init。现于 SSE 关键测试中包装 `fetch` 捕获 `streamRun` 的 init 并委托 globalThis.fetch，在流读取后断言 `streamInit.cache==='no-store'`、`streamInit.redirect==='error'`。不改运行时/服务端/API/DB。
 
 Node **25/25**（SDK 12 + chat 7 + iframe config 4 + iframe host 2）、tsc strict NodeNext exit 0；日志 `target/node-v0272-*.log`（Node v22.13.1）。运行时沿用 v0.268；服务端沿用 v0.270 当前树 Maven **329/325/4 skipped**、PG 16 沿用 v0.263/264 **329/329、0 skipped**；Edge/Chrome 沿用 v0.271 当前树 no-store 双浏览器日志。
+## 229. API no-store 后 PostgreSQL 16 实库复验（已验证，v0.273）
+
+v0.270 为 `/v1/**` 新增 `WebMvcConfigurer`/interceptor（no-store 响应头），v0.271 已有当前 JAR 双浏览器验收；本轮在 v0.272 当前树运行 `verify-postgres.ps1 -HostPort 55529 -MavenRepoLocal target\build-m2` 重跑 PostgreSQL 16 实库全量迁移/JDBC/运行验收，确认 Spring 配置/应用上下文在 PG profile 下正常装配，所有 329 测试零跳过通过。exit 0：**329 run / 0 failures / 0 errors / 0 skipped**，Maven reactor BUILD SUCCESS（0.272.0-SNAPSHOT），`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55529/agentx_test`；脚本 finally 删除一次性 `agentx-pg-verify` 容器，复查 `docker ps` 无该容器。日志 `target/postgres-acceptance-v0273.log`。
+
+本轮不改代码/测试；Node 沿用 v0.272 **25/25**/tsc 0；默认 SQLite Maven 沿用 v0.270 当前树 **329/325/4 skipped**（4 个 PG profile 跳过在实库运行时全部执行）；浏览器沿用 v0.271 当前树 no-store 双浏览器日志。该复验是 PostgreSQL 16 一次性容器，不是生产数据库/长时高并发/回滚/零停机验收。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。
