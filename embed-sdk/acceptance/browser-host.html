@@ -504,8 +504,14 @@ try {
   if (chatRegion.getAttribute('aria-busy') !== 'true') {
     throw new Error('chat aria-busy was not true while sending');
   }
+  if (chat.isSending !== true) {
+    throw new Error('chat isSending was not true while sending');
+  }
   const chatRun = await chatCompleted;
   const sentChatRun = await sent;
+  if (chat.isSending !== false) {
+    throw new Error('chat isSending was not restored after completion');
+  }
   if (!sentChatRun
       || sentChatRun.runId !== chatRun.runId
       || sentChatRun.reply !== expectedReply) {
@@ -663,6 +669,7 @@ try {
     `chatSendReturnedRun=true`,
     `chatIdentityGetters=true`,
     `chatIdempotencyReplayed=true`,
+    `chatIsSendingState=true`,
     `imeEnterGuarded=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,

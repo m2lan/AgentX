@@ -346,6 +346,8 @@
 
 - Web Component isSending 只读 getter（v0.198）：AgentXChatElement新增 get isSending(){return this._sending;}，发送/取消处理期间true、结束false；无setter、不暴露token/client，不改变sendMessage/cancel/事件/DOM/aria-busy；d.mts readonly isSending:boolean，embed README同步。chat首测试在const pending=element.sendMessage(...)后断言element.isSending===true，在Promise.all后false。无Java改动；Node23/tsc0（node-v0198 logs），Maven沿用v0.196 326/322/4 skipped，PG v0.196 326/326（55511）与v0.197浏览器验收保持。
 
+- 真实浏览器 chat isSending 状态验收（v0.199）：browser-host.html在chat.sendMessage(message,{idempotencyKey})后、等待完成前断言chat.isSending===true（紧邻aria-busy true检查）；在await chatCompleted与await sent后断言chat.isSending===false；报告新增chatIsSendingState=true。仅验收无生产改动；0.196 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0199.log，chatIsSendingState=true/chatIdempotencyReplayed=true/chatSendReturnedRun=true/chatIdentityGetters=true/sessionsUpdatedBeforeFiltered=true/runsCreatedBeforeFiltered=true/eventsLimitFiltered=true/approvalLimitFiltered=true/lastSequence=7/theme=#111827）。无Java改动，Maven沿用v0.196 326/322/4 skipped、Node/tsc23/0、PG v0.196 326/326（55511）保持。
+
 ## 验证
 
 ```powershell

@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.198 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.199 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -197,3 +197,4 @@
 - **v0.196**：session 列表新增可选 `updatedBefore` 严格上界，可与 updatedAfter/title/cursor/limit 组合；SDK 同步。
 - **v0.197**：真实浏览器 smoke 验证 session `updatedBefore` 与 run `createdBefore` 窗口过滤及非法值 400。
 - **v0.198**：`<agentx-chat>` 增加公开只读 `isSending` getter。
+- **v0.199**：真实浏览器 smoke 验证聊天发送/完成时 `isSending` true/false 过渡。
