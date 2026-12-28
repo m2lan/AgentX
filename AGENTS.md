@@ -370,6 +370,8 @@
 
 - 审批投票 cursor 编解码边界测试（v0.210）：新增ApprovalVoteCursorTest：用ApprovalVoteCursor(2026-12-24T08:00:00Z,"voter:with:colons-ä") encode→decode相等；decode拒绝"%%%"、空串、错误版本v2:1000:dq、仅两段v1:1000；构造拒绝null decidedAt、空approver、161字符approver（上限160）。仅测试/文档无生产改动；新增2个JUnit测试方法使默认Maven基线328 run/324 pass/4 skipped（maven-test-v0210.log），PG16端口55518全量328/328（postgres-acceptance-v0210.log，容器清理）；Node/tsc沿用v0.207 23/0。
 
+- 单个审批详情 GET 与 SDK getApproval（v0.211）：ToolApprovalService.get(Principal,runId,approvalId)先requireViewableRun（owner或同tenant/workspace/agent approver，否则404），再findById且runId必须匹配否则404 not_found；Controller GET /v1/runs/{runId}/approvals/{approvalId}用既有view映射返回ToolApprovalView，无新字段/头/事件。SDK getApproval(runId,approvalId)只调公开路径返回ToolApprovalView，d.mts/README同步。测试ToolApprovalApiTest owner GET单条(approvalId/status/amount)、bob越权404、unknown404；SDK mock getApproval路径/Auth/返回。无schema/迁移/新事件。默认Maven328/324/4 skipped（maven-test-v0211.log）、Node23/tsc0、PG16端口55519 328/328（postgres-acceptance-v0211.log，容器清理）。
+
 ## 验证
 
 ```powershell

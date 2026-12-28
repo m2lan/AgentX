@@ -603,6 +603,10 @@ test('approval helpers use the public approval endpoints and pending cursor head
         decidedAt: '2026-12-26T00:00:00Z',
         reason: 'looks good',
       }]));
+    } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1') {
+      json(response, 200, {
+        approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
+      });
     } else if (url.pathname === '/v1/approvals/pending') {
       response.writeHead(200, {
         'Content-Type': 'application/json',
@@ -695,5 +699,11 @@ test('approval helpers use the public approval endpoints and pending cursor head
     });
     assert.equal(seen.at(-1).search,
       '?status=pending&toolName=create_refund&limit=1&cursor=cur_0');
+    const detail = await client.getApproval('run_1', 'apr_1');
+    assert.equal(detail.approvalId, 'apr_1');
+    assert.equal(detail.status, 'pending');
+    assert.equal(seen.at(-1).method, 'GET');
+    assert.equal(seen.at(-1).path, '/v1/runs/run_1/approvals/apr_1');
+    assert.equal(seen.at(-1).authorization, 'Bearer embed-token');
   });
 });

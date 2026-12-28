@@ -86,6 +86,13 @@ class ToolApprovalApiTest {
         assertTrue(list.body().contains("\"status\":\"pending\""), list.body());
         assertTrue(list.body().contains("\"toolName\":\"create_refund\""), list.body());
         assertTrue(list.body().contains("\"amount\":42"), list.body());
+        HttpResponse<String> detail = send("GET", runPath + "/apr_api_1", aliceToken);
+        assertEquals(200, detail.statusCode(), detail.body());
+        assertTrue(detail.body().contains("\"approvalId\":\"apr_api_1\""), detail.body());
+        assertTrue(detail.body().contains("\"status\":\"pending\""), detail.body());
+        assertTrue(detail.body().contains("\"amount\":42"), detail.body());
+        assertEquals(404, send("GET", runPath + "/apr_api_1", bobToken).statusCode());
+        assertEquals(404, send("GET", runPath + "/apr_unknown", aliceToken).statusCode());
 
         assertEquals(404, send("GET", runPath, bobToken).statusCode());
         assertEquals(404, send("POST", runPath + "/apr_api_1/approve", bobToken).statusCode());

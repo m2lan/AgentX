@@ -347,6 +347,17 @@ public final class ToolApprovalService implements ToolApprovalGate {
     }
 
     /**
+     * Returns one approval only when the caller can view its run and the
+     * approval actually belongs to that run.
+     */
+    public ToolApproval get(Principal actor, String runId, String approvalId) {
+        requireViewableRun(actor, runId);
+        return approvals.findById(approvalId)
+            .filter(found -> found.runId().equals(runId))
+            .orElseThrow(() -> PlatformException.notFound("Approval not found"));
+    }
+
+    /**
      * Same viewable-run authorization and filtering as {@link #list(Principal,String,String,String,Integer)},
      * with a keyset cursor and optional next cursor returned.
      */

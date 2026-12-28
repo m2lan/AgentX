@@ -264,6 +264,13 @@ export class AgentXEmbedClient {
     };
   }
 
+  getApproval(runId, approvalId) {
+    return this.request(
+      'GET',
+      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+    );
+  }
+
   listApprovalVotes(runId, approvalId, { limit, cursor } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));

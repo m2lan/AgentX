@@ -77,6 +77,16 @@ public class ApprovalController {
         return response.body(page.items().stream().map(this::view).toList());
     }
 
+    @GetMapping("/runs/{runId}/approvals/{approvalId}")
+    public ToolApprovalView get(
+        @RequestHeader(name = "Authorization", required = false) String authorization,
+        @PathVariable String runId,
+        @PathVariable String approvalId
+    ) {
+        Principal principal = authentication.requirePrincipal(authorization);
+        return view(approvals.get(principal, runId, approvalId));
+    }
+
     @GetMapping("/runs/{runId}/approvals/{approvalId}/votes")
     public ResponseEntity<List<ApprovalVoteView>> votes(
         @RequestHeader(name = "Authorization", required = false) String authorization,

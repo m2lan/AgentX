@@ -197,6 +197,10 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 返回 run 的所有写工具审批记录，按创建时间排序。run owner 可访问；同 tenant/workspace/agent 且 embed token 带 `approver` 角色的主体也可访问（v0.15）。其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner/审批人用于决定；它不出现在 SSE 或普通 run 事件中。v0.161 可选 `status=pending|approved|rejected|cancelled|expired|executed|failed`（大小写不敏感，其它值 400）：沿用同一授权，并先执行既有非 RUNNING run 的 PENDING→CANCELLED 归一化，再按精确状态返回同一 `ToolApprovalView[]`（不增字段、参数保密规则不变）。v0.167 另可选 `toolName`：trim 后必须为 1–128 字符，否则 400；按审批记录的精确工具名过滤，可与 status 同时使用（AND），仍在既有授权/PENDING 归一化之后执行，不改变返回字段或顺序。v0.186 另可选 `limit`：整数 1–200，否则 400；在既有 status/toolName 过滤之后按 `(createdAt ASC, approvalId ASC)` 原创建顺序返回前 N 条。v0.206 起，因 `limit` 截断时响应头 `X-AgentX-Approval-Next-Cursor` 给出本次最后一条的 opaque keyset 位置，作为下一次 `cursor`；无截断/未带 limit 不返回该头，响应体仍是 `ToolApprovalView[]`（无 offset）。`cursor` 可同时带 status/toolName/limit，严格只返回该位置之后的已过滤记录；空/过长/非法 cursor 返回 `400 invalid_request`。该头已由 CORS 暴露（不使用 `*`），不是授权凭证，每次仍重新执行 owner/approver 权限、run 归属和 PENDING 归一化。
 
+### GET /v1/runs/{runId}/approvals/{approvalId}（v0.211）
+
+返回单个 `ToolApprovalView`，与 list 使用同一 run 可见性：run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体可读。`approvalId` 不存在、不属于该 `runId`、run 未知或调用方越权统一返回 `404 not_found`；非 RUNNING run 的 PENDING 审批仍通过既有 `ToolApprovalService` 归一化为 CANCELLED 后再返回视图。返回字段/参数保留规则与 list 相同（不新增参数、事件或字段），不返回其他审批或投票历史。SDK 为 `getApproval(runId, approvalId)`。
+
 推荐交互：客户端订阅 SSE，收到 `approval.requested`（`data.approvalId`）后调用本接口获取 `arguments` 并展示确认框，批准后调用下面的 approve/reject，随后会收到 `approval.decided`；也可在 `tool.call.started` 后主动查询作为兜底。
 
 **参数保留期**：终态审批（`rejected`/`cancelled`/`expired`/`executed`/`failed`）的参数超过 `AGENTX_APPROVAL_RETENTION_MS`（默认 24 小时）后会被后台清理为 `{}`（审批行与状态/时间戳保留）；`pending` 和 `approved` 状态的参数不会被清理。脱敏后本接口对这些记录返回 `"arguments": {}`。

@@ -181,6 +181,7 @@ export class AgentXEmbedClient {
     limit?: number;
     cursor?: string;
   }): Promise<{ items: ToolApprovalView[]; nextCursor: string | null }>;
+  getApproval(runId: string, approvalId: string): Promise<ToolApprovalView>;
   listApprovalVotes(
     runId: string,
     approvalId: string,
