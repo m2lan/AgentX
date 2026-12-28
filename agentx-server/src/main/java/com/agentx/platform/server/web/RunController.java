@@ -119,10 +119,11 @@ public class RunController {
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId,
         @RequestParam(name = "after", required = false) Long after,
+        @RequestParam(name = "type", required = false) String type,
         @PathVariable String runId
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return streams.open(principal, runId, initialCursor(after, lastEventId));
+        return streams.open(principal, runId, initialCursor(after, lastEventId), type);
     }
 
     @PostMapping("/runs/{runId}/cancel")

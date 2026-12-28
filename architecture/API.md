@@ -163,9 +163,9 @@ v0.154 可选 `after=<sequence>`：只返回持久化 sequence 严格大于该�
 
 服务端可选配置 `agentx.run.max-total-tokens`（默认 `0`，不限制）。把同一次 run 的 `totalTokens` 累加，超过上限时 run 的事件中已经留下触发的 `model.usage`，之后追加 `run.failed`，`error="Run token budget exceeded"`，已产生的回复保留为部分回复。检查发生在模型调用完成之后，不能阻止这一笔已经产生的模型用量。
 
-### GET /v1/runs/{runId}/events/stream
+### GET /v1/runs/{runId}/events/stream（v0.175 增加可选 type）
 
-SSE 事件流，`Accept: text/event-stream`。可选查询参数 `after=<sequence>`，或请求头 `Last-Event-ID`（`after` 优先），用于断线续传；默认从 1 开始。
+SSE 事件流，`Accept: text/event-stream`。可选查询参数 `after=<sequence>`，或请求头 `Last-Event-ID`（`after` 优先），用于断线续传；默认从 1 开始。v0.175 可选 `type`：trim 后必须为 1–64 字符，否则 400；与事件列表相同的精确事件类型过滤，仅发送匹配的公共事件。未匹配事件仍推进服务端内部 sequence 游标，避免重复读取；run 终态时即使没有匹配事件也会正常关闭连接。事件 `id` 仍为原始 sequence，`after`/`Last-Event-ID` 与公共事件字段不变；未知类型合法但不会产出 data 事件。
 
 - 响应类型 `text/event-stream`。
 - 首先发送注释 `: connected`。

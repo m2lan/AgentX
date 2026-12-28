@@ -488,6 +488,13 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
         authorization: 'Bearer embed-token',
       },
     ]);
+    for await (const event of client.streamRun('run_1', {
+      after: 2,
+      type: 'run.completed',
+    })) {
+      void event;
+    }
+    assert.equal(seenPath, '/v1/runs/run_1/events/stream?after=2&type=run.completed');
   });
 });
 

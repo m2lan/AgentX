@@ -162,6 +162,15 @@ class PlatformApiTest {
         assertTrue(dataLines.stream().anyMatch(line -> line.contains("\"type\":\"message.delta\"")));
         assertTrue(dataLines.stream().anyMatch(line -> line.contains("\"type\":\"run.completed\"")));
         assertEquals(1, dataLines.stream().filter(line -> line.contains("\"sequence\":1")).count());
+
+        List<String> filteredLines = readSse(
+            token, runId + "/events/stream?after=0&type=message.delta");
+        assertTrue(!filteredLines.isEmpty());
+        assertTrue(filteredLines.stream()
+            .allMatch(line -> line.contains("\"type\":\"message.delta\"")));
+        assertEquals(400, send(
+            "GET", "/v1/runs/" + runId + "/events/stream?type=%20", token, null, null)
+            .statusCode());
     }
 
     @Test

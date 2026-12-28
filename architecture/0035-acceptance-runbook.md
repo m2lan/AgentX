@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.174）
+# 验收运行手册与当前状态（v0.175）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -130,6 +130,7 @@
 | 真实浏览器运行 createdAfter 过滤验收（v0.172） | 通过（2026-12-28） | 0.171 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `runsCreatedAfterFiltered=true`；status+过去下界包含本次 run、未来下界空、非法 instant 400 |
 | 运行事件 type 过滤（v0.173） | 通过（2026-12-28） | `RunServiceTest` message.delta 过滤返回 3/4、未知型空、blank/65 invalid；`PlatformApiTest` after=2&type=message.delta 仅 delta 且空白 type 400；SDK query；Maven 326/322，PG 326/326（端口 55504），Node 23 |
 | 真实浏览器事件 type 过滤验收（v0.174） | 通过（2026-12-28） | 0.173 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `eventsTypeFiltered=true`；delta 数一致、after+type 仅终态、未知型空、空白 type 400 |
+| SSE 事件流 type 过滤（v0.175） | 通过（2026-12-28） | `PlatformApiTest` SSE `type=message.delta` 全为 delta、空白 type 400；SDK streamRun query；Maven 326/322（v0175b；首次 v0175 为 Windows 临时 SQLite 删除占用上下文关闭错误，重跑通过），PG 326/326（端口 55505），Node 23 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -159,7 +160,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.174.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.175.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -799,6 +800,11 @@ SDK `listEvents(runId,{after,type})` 仅非 undefined/null 时依次附加 after
 
 `embed-sdk/acceptance/browser-host.html` 在 events after 检查后调用 `listEvents(runId,{type:'message.delta'})`，断言返回数量等于 SSE 统计的 message.delta 数量且每项 type 正确；调用 `listEvents(runId,{after:lastSequence-1,type:'run.completed'})` 断言仅一条终态；调用未知类型 `no.such-browser-event` 断言空数组；`type:'   '` 捕获 error.status/code 断言 400/`invalid_request`；报告新增 `eventsTypeFiltered=true`。只验证公共事件过滤，不新增事件/字段/权限；仍仅公开 embed API、临时 SQLite/loopback/临时浏览器 profile，finally 清理；无生产/API/DB 改动。
 `./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.173.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_87af8ec93429411886ff633d4baa814d`、`chatRun=run_33134da0e01f4087989d7b9971493ba6`、`iframeRun=run_455fea57aef6402cb96b7d8d5138993d`，`eventsTypeFiltered=true`、`eventsAfterFiltered=true`、`runsCreatedAfterFiltered=true`、`sessionsUpdatedAfterFiltered=true`、`approvalToolNameFiltered=true`、`imeEnterGuarded=true`，日志 `target/browser-acceptance-v0174.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.173 生产代码，端口 55504），Node 仍 **23**。
+
+## 131. SSE 事件流 type 过滤（已验证，v0.175）
+
+`RunEventStreamService` 新增四参 `open(principal,runId,afterSequence,String requestedType)`，旧三参委托 null；在既有 after 非负检查并 `runs.requireOwned` 后校验 type（strip 后 1–64 字符，否则 400 `invalid_request`）。pump 用既有 `runs.eventsAfter` 读取全部事件，仅对匹配 type 的事件 `emitter.send`，但每个事件无论是否匹配都推进内部 cursor；run 终态仍 `complete()`（即使无匹配事件）。事件 id 仍原 sequence，after/Last-Event-ID 和公共 RunEvent 字段不变；未知类型合法但无 data 事件。`RunController.stream` 接可选 `type`；SDK `streamRun(runId,{after,signal,type})` 仅非 undefined/null 时把编码的 type 追加到 SSE URL query，`.d.mts` 加 `type?: string`。无 schema/迁移/新事件。
+测试扩展 `PlatformApiTest.sseReplaysStoredEventsAndClosesAtTerminalState`（`after=0&type=message.delta` 返回非空且全为 delta、空白 type 400）与 SDK streamRun URL（`after=2&type=run.completed`）。首次 `mvn test` 在 `PersistenceRestartTest` 关闭扩展上下文时因无法删除 Windows 临时 SQLite `agentx-queue.db` 报错（`target/maven-test-v0175.log`，非断言失败）；重跑 **326 run / 322 pass / 4 skipped**（`target/maven-test-v0175b.log`）。Node **23/23**、tsc strict NodeNext exit 0；Docker PostgreSQL 16 **326/326**（`-HostPort 55505`，一次性容器已清理，`target/postgres-acceptance-v0175.log`）。
 
 ## 解除阻塞后需要补的记录
 

@@ -1,6 +1,7 @@
 package com.agentx.platform.server.stream;
 
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.protocol.RunEvent;
@@ -47,17 +48,35 @@ public class RunEventStreamService {
     }
 
     public SseEmitter open(Principal principal, String runId, long afterSequence) {
+        return open(principal, runId, afterSequence, null);
+    }
+
+    public SseEmitter open(
+        Principal principal,
+        String runId,
+        long afterSequence,
+        String requestedType
+    ) {
         if (afterSequence < 0) {
             throw new IllegalArgumentException("afterSequence must not be negative");
         }
         runs.requireOwned(principal, runId);
+        String eventType = null;
+        if (requestedType != null) {
+            eventType = requestedType.strip();
+            if (eventType.isEmpty() || eventType.length() > 64) {
+                throw PlatformException.invalid(
+                    "type filter must be between 1 and 64 characters");
+            }
+        }
         SseEmitter emitter = new SseEmitter(0L);
         AtomicBoolean closed = new AtomicBoolean(false);
         AtomicLong cursor = new AtomicLong(afterSequence);
         emitter.onCompletion(() -> closed.set(true));
         emitter.onTimeout(() -> closed.set(true));
         emitter.onError(error -> closed.set(true));
-        streams.submit(() -> pump(principal, runId, emitter, closed, cursor));
+        String typeFilter = eventType;
+        streams.submit(() -> pump(principal, runId, emitter, closed, cursor, typeFilter));
         return emitter;
     }
 
@@ -66,7 +85,8 @@ public class RunEventStreamService {
         String runId,
         SseEmitter emitter,
         AtomicBoolean closed,
-        AtomicLong cursor
+        AtomicLong cursor,
+        String typeFilter
     ) {
         try {
             emitter.send(SseEmitter.event().comment("connected"));
@@ -77,9 +97,11 @@ public class RunEventStreamService {
                 AgentRun run = runs.requireOwned(principal, runId);
                 List<RunEvent> events = runs.eventsAfter(principal, runId, cursor.get());
                 for (RunEvent event : events) {
-                    emitter.send(SseEmitter.event()
-                        .id(Long.toString(event.sequence()))
-                        .data(event));
+                    if (typeFilter == null || typeFilter.equals(event.type())) {
+                        emitter.send(SseEmitter.event()
+                            .id(Long.toString(event.sequence()))
+                            .data(event));
+                    }
                     cursor.set(event.sequence());
                 }
                 if (run.status().isTerminal()) {

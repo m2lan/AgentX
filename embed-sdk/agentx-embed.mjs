@@ -393,9 +393,12 @@ export class AgentXEmbedClient {
    * @param {string} runId
    * @param {{after?: number, signal?: AbortSignal}} [options]
    */
-  async *streamRun(runId, { after = 0, signal } = {}) {
-    const url = `${this.baseUrl}/v1/runs/${encodeURIComponent(runId)}/events/stream`
+async *streamRun(runId, { after = 0, signal, type } = {}) {
+    let url = `${this.baseUrl}/v1/runs/${encodeURIComponent(runId)}/events/stream`
       + `?after=${encodeURIComponent(after)}`;
+    if (type !== undefined && type !== null) {
+      url += `&type=${encodeURIComponent(type)}`;
+    }
     const response = await this.fetch(url, {
       headers: this.authHeaders({ Accept: 'text/event-stream' }),
       signal,

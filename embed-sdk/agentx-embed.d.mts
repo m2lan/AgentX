@@ -213,7 +213,7 @@ export class AgentXEmbedClient {
   decideBatch(decisions: ApprovalDecisionInput[]): Promise<unknown>;
   streamRun(
     runId: string,
-    options?: { after?: number; signal?: AbortSignal }
+    options?: { after?: number; signal?: AbortSignal; type?: string }
   ): AsyncGenerator<RunEvent, void, void>;
   waitForRun(
     runId: string,

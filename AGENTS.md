@@ -298,6 +298,8 @@
 
 - 真实浏览器事件 type 过滤验收（v0.174）：browser-host.html 在 after 检查后调用 listEvents({type:'message.delta'}) 断言数量等于SSE counts且全type；after:lastSequence-1+type:'run.completed'仅一条终态；未知型no.such-browser-event空；type:'   '捕获error.status/code断言400/invalid_request；报告eventsTypeFiltered=true。仅公共过滤无新事件/字段/权限；0.173 JAR实跑通过（sdkRun=run_87af8ec93429411886ff633d4baa814d，chatRun=run_33134da0e01f4087989d7b9971493ba6，iframeRun=run_455fea57aef6402cb96b7d8d5138993d），日志target/browser-acceptance-v0174.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.173生产代码，55504）、Node23沿用。
 
+- SSE 事件流 type 过滤（v0.175）：RunEventStreamService.open新重载(principal,runId,after,String type)，旧三参委托null；after非负检查并runs.requireOwned后再校验type trim1..64否则400 invalid_request；pump读取既有runs.eventsAfter全部事件，仅匹配type的emitter.send，但每个事件无论匹配都cursor.set（避免重复读取）；终态仍complete即使无匹配；id=原sequence、after/Last-Event-ID/RunEvent字段不变，未知型合法无data。RunController.stream接type；SDK streamRun(runId,{after,signal,type})仅非null追加编码type URL query，d.mts type?:string。测试PlatformApiTest delta流全为delta且非空+blank type400，SDK typed stream URL；无schema/迁移/事件。首次Maven因Windows临时sqlite删除占用PersistenceRestartTest上下文关闭失败，重跑326/322/4 skipped通过（v0175b）。Node23/tsc0、PG326/326（55505）。
+
 ## 验证
 
 ```powershell
