@@ -1159,6 +1159,7 @@ test('approval helpers use the public approval endpoints and pending cursor head
 test('pagination iterators reject cursors that do not advance', async () => {
   const seen = [];
   let cycleSessions = false;
+  let emptySessions = false;
   let malformedEvents = false;
   const headers = new Map([
     ['/v1/runs/run_1/events', ['X-AgentX-Run-Event-Next-After', '3']],
@@ -1192,6 +1193,14 @@ test('pagination iterators reject cursors that do not advance', async () => {
       response.writeHead(200, {
         'Content-Type': 'application/json',
         'X-AgentX-Session-Next-Cursor': cursor === 'cycle-a' ? 'cycle-b' : 'cycle-a',
+      });
+      response.end(JSON.stringify([{}]));
+      return;
+    }
+    if (path === '/v1/sessions' && emptySessions) {
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'X-AgentX-Session-Next-Cursor': '',
       });
       response.end(JSON.stringify([{}]));
       return;
@@ -1240,6 +1249,7 @@ test('pagination iterators reject cursors that do not advance', async () => {
       }
     }, /Session pagination cursor did not advance/);
     assert.equal(seen.length - beforeCycle, 2);
+    cycleSessions = false;
     malformedEvents = true;
     const beforeMalformed = seen.length;
     await assert.rejects(
@@ -1256,5 +1266,13 @@ test('pagination iterators reject cursors that do not advance', async () => {
       }
     }, /Event pagination cursor did not advance/);
     assert.equal(seen.length - beforeMalformedIteration, 1);
+    emptySessions = true;
+    const beforeEmpty = seen.length;
+    await assert.rejects(async () => {
+      for await (const item of client.iterateSessions({ pageSize: 1 })) {
+        void item;
+      }
+    }, /Session pagination cursor did not advance/);
+    assert.equal(seen.length - beforeEmpty, 1);
   });
 });

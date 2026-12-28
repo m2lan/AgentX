@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.241 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.242 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -240,3 +240,4 @@
 - **v0.239**：Chrome 当前树 smoke 回归通过（Chat 初始 AbortSignal / Stop 修复后）。
 - **v0.240**：汇总 SDK 取消/AbortSignal 契约与边界到 embed-sdk README 和当前边界。
 - **v0.241**：当前树 PostgreSQL 16 实库全量复验 329/329，容器清理。
+- **v0.242**：SDK opaque cursor 迭代器立即拒绝空字符串 next cursor。

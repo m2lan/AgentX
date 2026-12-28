@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.241）
+# 验收运行手册与当前状态（v0.242）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -197,6 +197,7 @@
 | Chrome Chat 取消/Stop 回归（v0.239） | 通过（2026-12-28） | 当前 v0.238 组件/验收页与 0.235 JAR 显式 Chrome 159 完整 smoke，exit 0，`browserName=chrome`；无源码/测试改动 |
 | SDK 取消契约文档汇总（v0.240） | 通过（2026-12-28） | embed-sdk README 增加 AbortSignal 总览，README 当前边界补 v0.230–v0.238 现状；仅文档/版本，无代码/测试/API/DB 改动 |
 | 当前树 PostgreSQL 16 实库复验（v0.241） | 通过（2026-12-28） | v0.240 当前树运行 `verify-postgres.ps1`：**329 run / 0 fail / 0 error / 0 skipped**，`PostgreSQL acceptance passed`，容器清理；日志 `target/postgres-acceptance-v0241.log` |
+| SDK 空 opaque cursor 拒绝（v0.242） | 通过（2026-12-28） | `iterateCursorPages` 对非 null 的空/非字符串 nextCursor 抛既有 cursor-stalled 错误，不发空 `cursor=` 下一请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -226,7 +227,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.241.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.242.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1178,6 +1179,11 @@ embed-sdk README 在 API 前新增“取消与 AbortSignal（v0.230–v0.238）�
 .\scripts\verify-postgres.ps1 -HostPort 55526 -MavenRepoLocal 'target\build-m2'
 ```
 日志 `target/postgres-acceptance-v0241.log`：**329 run / 0 failures / 0 errors / 0 skipped**，`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55526/agentx_test`；脚本清理一次性 `agentx-pg-verify` 容器，`docker ps` 确认无残留。本轮不改代码/测试/迁移/配置；默认 SQLite Maven 基线沿用 v0.236 当前树 **329/325/4 skipped**；Node 沿用 v0.238 **25/25**/tsc 0；真实浏览器沿用 v0.238 Edge/v0.239 Chrome 日志。该实库验收仍是当前树回归，不改变真实外部 MCP/业务系统阻塞状态。
+
+## 198. SDK 空 opaque cursor 拒绝（已验证，v0.242）
+
+共享 `iterateCursorPages` 原来只在 `nextCursor === null` 结束；空字符串会继续把空 `cursor=` 发到下一请求。现 `nextCursor !== null` 后要求 `typeof === 'string'` 且 `length > 0`，否则立即抛对应既有 `Session/Run/Approval/Approval vote/Audit pagination cursor did not advance`；非空继续原有 seen Set 循环检测。`null` 仍是唯一正常末页标记；无服务端/API/DB 改动。
+Node guard 测试（总 25 不变）末段设置 sessions mock 返回空 `X-AgentX-Session-Next-Cursor`，调用 `iterateSessions({pageSize:1})` 断言固定文案且期间只发 1 次请求；先关闭 cycle mock 模式保证独立。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0242-*.log`。0.235 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0242-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_ec33de8c571a4098b9417236d240cf66`、`chatRun=run_7f3fadde0fa44ba6aa57d2a0847585b4`、`iframeRun=run_250999e792b341aba43ca11ed34b3e3c`。无 Java 改动：默认 Maven 沿用 v0.236 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**。
 
 ## 解除阻塞后需要补的记录
 

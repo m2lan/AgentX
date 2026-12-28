@@ -26,6 +26,9 @@ async function* iterateCursorPages(loadPage, cursor, stalledMessage, signal) {
     const page = await loadPage(next);
     for (const item of page.items) yield item;
     if (page.nextCursor === null) return;
+    if (typeof page.nextCursor !== 'string' || page.nextCursor.length === 0) {
+      throw new Error(stalledMessage);
+    }
     if (seenCursors.has(page.nextCursor)) throw new Error(stalledMessage);
     seenCursors.add(page.nextCursor);
     next = page.nextCursor;

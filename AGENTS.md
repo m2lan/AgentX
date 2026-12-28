@@ -432,6 +432,8 @@
 
 - 当前树PostgreSQL16实库复验（v0.241）：最近一次PG全量为v0.225，之后v0.226–v0.240改SDK取消/Chat/文档并推进POM，未重跑实库。在v0.240当前树运行scripts\verify-postgres.ps1 -HostPort 55526 -MavenRepoLocal 'target\build-m2'，日志target/postgres-acceptance-v0241.log；结果329 run/0 failures/0 errors/0 skipped，PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55526/agentx_test；脚本清理一次性agentx-pg-verify容器，docker ps确认无残留。本轮不改代码/测试/迁移/配置；默认SQLite Maven沿用v0.236当前树329/325/4 skipped，Node沿用v0.238 25/25/tsc0，真实浏览器沿用v0.238 Edge/v0.239 Chrome日志。该验收仍是当前树回归，不改变真实外部MCP/业务系统阻塞状态。
 
+- SDK空opaque cursor拒绝（v0.242）：共享iterateCursorPages原来只在nextCursor===null结束，空字符串会继续发cursor=请求。现nextCursor!==null后要求typeof字符串且length>0，否则立即抛既有Session/Run/Approval/Approval vote/Audit pagination cursor did not advance，不再发下一请求；非空继续seen Set循环检测与keyset透传。Node guard测试（总25不变）末段sessions mock返回空X-Session-Next-Cursor，iterateSessions({pageSize:1})断言固定文案且1次请求（先关闭cycle mock保证独立）。无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0242-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0242-full.log（browserName=msedge、sdkRun=run_ec33de8c571a4098b9417236d240cf66、chatRun=run_7f3fadde0fa44ba6aa57d2a0847585b4、iframeRun=run_250999e792b341aba43ca11ed34b3e3c）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
+
 ## 验证
 
 ```powershell
