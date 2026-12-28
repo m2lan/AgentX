@@ -530,6 +530,8 @@
 
 - 0.288 JAR Node第二宿主复验（v0.290）：v0.289用当前v0.288树重新package生成包含API no-store interceptor的0.288.0 JAR。本轮用该JAR与当前SDK/Node第二宿主验收脚本（Playwright Node v22.13.1置于PATH）确认createSession→startRun→streamRun(SSE)→waitForRun→listEvents全链路。verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.288.0-SNAPSHOT.jar→exit0，日志target/node-host-v0290.log：run=run_7bb87516c11e4b09b121bda1df75bca8、terminal=run.completed、events run.queued1/run.started1/message.delta4/run.completed1、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk、EMBED SDK NODE HOST ACCEPTANCE PASSED。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认Maven沿用v0.289当前树329/325/4 skipped；PG16沿用v0.278当前树329/329/0 skipped；浏览器沿用v0.288当前0.285 JAR双浏览器日志。这是Node第二技术栈无头API验收，不是真实外部MCP/业务系统验收。
 
+- 0.288 JAR双浏览器复验（v0.291）：v0.289重新package生成0.288.0 JAR，v0.290已通过Node第二宿主；本轮用该JAR与当前SDK/验收页重跑Edge与Chrome完整真实无头smoke，使浏览器与Node证据对齐到同一0.288 JAR。使用agentx-server/target/agentx-server-0.288.0-SNAPSHOT.jar，Playwright Node v22.13.1置于PATH：Edge target/browser-acceptance-v0291-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_ef44549cf9354cada4c772a0f16f9c9f、chatRun=run_d8ec1f5f9355412e9f0e329478cda645、iframeRun=run_119fcd43eaec4cbdb8c92dff7f1028f8）；Chrome target/browser-acceptance-v0291-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_5ed31e57ca444f828a2c26f76af874ff、chatRun=run_f2c7370832da4021b0147d0b2ae8d734、iframeRun=run_1abb21d942104363a572b84aeb0db582），均exit0。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认Maven沿用v0.289当前树329/325/4 skipped；PG16沿用v0.278当前树329/329/0 skipped。这是Windows Edge/Chrome两个Chromium的smoke，不是跨浏览器引擎矩阵或严格iframe sandbox/CSP验收。
+
 ## 验证
 
 ```powershell
