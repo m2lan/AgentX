@@ -522,6 +522,8 @@
 
 - v0.285当前树package复验（v0.286）：当前v0.285树在v0.283后仅推进文档/POM版本，再次执行默认Maven package，确认生成0.285 JAR并默认测试通过。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.285.0-SNAPSHOT.jar（58623477 bytes，日志target/maven-package-v0286.log）。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；PG16沿用v0.278当前树329/329/0 skipped；浏览器沿用v0.285当前0.282 JAR双浏览器日志；4个skipped是既有PG profile跳过不能消除。
 
+- 0.285 JAR Node第二宿主复验（v0.287）：v0.286用当前v0.285树重新package生成包含API no-store interceptor的0.285.0 JAR。本轮用该JAR与当前SDK/Node第二宿主验收脚本（Playwright Node v22.13.1置于PATH）确认createSession→startRun→streamRun(SSE)→waitForRun→listEvents全链路。verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.285.0-SNAPSHOT.jar→exit0，日志target/node-host-v0287.log：run=run_101a46582979416e8778d6f2abd9635c、terminal=run.completed、events run.queued1/run.started1/message.delta4/run.completed1、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk、EMBED SDK NODE HOST ACCEPTANCE PASSED。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认Maven沿用v0.286当前树329/325/4 skipped；PG16沿用v0.278当前树329/329/0 skipped；浏览器沿用v0.285当前0.282 JAR双浏览器日志。这是Node第二技术栈无头API验收，不是真实外部MCP/业务系统验收。
+
 ## 验证
 
 ```powershell
