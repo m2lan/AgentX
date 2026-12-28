@@ -376,6 +376,8 @@
 
 - worker 关闭等待 dispatcher 终止修复（v0.213）：多次PostgreSQL全量因既有PersistenceRestartTest的Windows临时SQLite agentx-queue.db仍被占用而cleanup失败；RunWorker.stop原只dispatcher.shutdownNow并等executors。现在dispatcher.shutdownNow+executors.shutdown后先dispatcher.awaitTermination(5,SECONDS)，超时再shutdownNow，然后原有executors.awaitTermination(5,SECONDS)/超时shutdownNow；InterruptedException仍重设中断并shutdownNow。仅关闭顺序/等待改动，不改轮询/租约/并发/取消/API/schema/事件。默认Maven328/324/4 skipped（maven-test-v0213.log）；Node/tsc沿用v0.207 23/0；PostgreSQL16连续两轮端口55522/55523均328/328全绿（postgres-acceptance-v0213.log、postgres-acceptance-v0213-rerun.log，容器清理）。
 
+- RunWorker stop 等待 dispatcher 确定性测试（v0.214）：新增RunWorkerStopTest于同包；用java.lang.reflect.Proxy包装InMemoryRunStore拦截failExpiredRuns：countDown entered后在2s内循环release.await(50ms)忽略InterruptedException（模拟不可中断/持SQLite连接的poll），其余方法委托真实store；真实SessionService/InMemorySessionRepository+空Flux AgentRuntime+RunsService+Clock构造；RunWorker(slots=new WorkerSlots(1,1),poll=20ms,lease=1000ms)。onReady后entered.await(2s)，另线程submit(worker::stop)，sleep150ms断言stopped.isDone()==false（stop必须等待），release后get(6s)成功；finally release+stopper.shutdownNow。未引入Mockito；仅测试无生产改动；新增1个JUnit方法使默认Maven基线329 run/325 pass/4 skipped（maven-test-v0214.log），PG16端口55524 329/329（postgres-acceptance-v0214.log，容器清理），Node/tsc沿用v0.207 23/0。
+
 ## 验证
 
 ```powershell

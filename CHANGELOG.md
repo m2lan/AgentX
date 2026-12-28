@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.213 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.214 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -212,3 +212,4 @@
 - **v0.211**：新增单个审批详情 `GET /v1/runs/{runId}/approvals/{approvalId}` 与 SDK `getApproval`。
 - **v0.212**：修复审批详情 GET 未执行非 RUNNING run 的 PENDING→CANCELLED 归一化。
 - **v0.213**：RunWorker.stop 等待 dispatcher 终止，消除后端关闭与 SQLite 连接使用的竞态。
+- **v0.214**：新增 RunWorker.stop 等待进行中 dispatcher poll 的确定性单元测试；Maven 基线 329。
