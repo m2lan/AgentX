@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.259）
+# 验收运行手册与当前状态（v0.260）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -215,6 +215,7 @@
 | waitForRun 超时中止挂起轮询（v0.257） | 通过（2026-12-28） | 按剩余 deadline 约束单次 getRun；无 signal 用内部 AbortController 中止挂起 fetch 并抛 wait_timeout，有 signal 保留原 signal 并 race timeout（不 abort caller signal）；Node 25/25、tsc 0；Edge exit 0 |
 | waitForRun 超时修复后 Node 第二宿主复验（v0.258） | 通过（2026-12-28） | 当前 v0.257 SDK 与 0.254 JAR 运行 `verify-embed-sdk-acceptance.ps1`，`EMBED SDK NODE HOST ACCEPTANCE PASSED`、`run.completed`、`lastSequence=7`、`listLimits=true`，exit 0 |
 | waitForRun 超时修复后 Chrome 回归（v0.259） | 通过（2026-12-28） | 当前 v0.258 SDK 与 0.254 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 waitForRun deadline/挂起 fetch 修复后的合法路径 |
+| v0.259 当前树 package 与双浏览器复验（v0.260） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.259 JAR（58,621,377 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -244,7 +245,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.259.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.260.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1291,6 +1292,12 @@ v0.257 修改了 `waitForRun` 的 deadline 与挂起 fetch 处理：无 caller s
 ## 215. waitForRun 超时修复后 Chrome 回归（已验证，v0.259）
 
 v0.257 修改了 `waitForRun` 的剩余 deadline 与挂起 fetch 处理，并已通过 Node 单测/第二宿主与 Edge 复验；本轮用当前 v0.258 SDK/验收页与 0.254.0 JAR，以 `-BrowserPath` 指定 Chrome 159.0.8154.113 运行完整真实无头 smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志 `target/browser-acceptance-v0259-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_593f5ab6a77f492aa9f64ddae97a3d77`、`chatRun=run_c67eb4873a7343368fa326b984b7e41b`、`iframeRun=run_38a24ae8713f4f729861b50cef99e0b1`，exit 0。与 Edge v0.257 复验 `target/browser-acceptance-v0257-full.log` 共同覆盖双浏览器。无 Java/SDK/测试改动：Node 沿用 v0.257 **25/25**/tsc 0；Maven 沿用 v0.255 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**；Node 第二宿主沿用 v0.258 日志。
+
+## 216. v0.259 当前树 package 与双浏览器复验（已验证，v0.260）
+
+v0.257 为 `waitForRun` 增加按剩余 deadline 约束单次 getRun 的超时处理，并完成 Node/Edge/Chrome 回归。本轮在 v0.259 当前树运行 `mvn -s target\local-build-settings.xml package`：默认测试汇总 **329 run / 0 failures / 0 errors / 4 skipped**，BUILD SUCCESS，生成 `agentx-server/target/agentx-server-0.259.0-SNAPSHOT.jar`（58,621,377 bytes）；日志 `target/maven-package-v0260.log`。
+
+以该 0.259 JAR 运行当前 v0.259 SDK/验收页真实无头浏览器：Edge `target/browser-acceptance-v0260-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_a0a2d4a53b2c4de68b614ecfcadd93c4`、`chatRun=run_90a1f742596c45a5bc114db028337473`、`iframeRun=run_42ae7bef535a4259ba947c6ba4a44751`，exit 0；Chrome `target/browser-acceptance-v0260-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_acdc0ec5cf7048699bcf6ed162d69687`、`chatRun=run_50b05e4db37b4d4fa5b6bb0d075f32ce`、`iframeRun=run_a164668f0c544783bcd2f64ce263e565`，exit 0。本轮不改代码/测试；Node 沿用 v0.257 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
 
 ## 解除阻塞后需要补的记录
 

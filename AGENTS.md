@@ -468,6 +468,8 @@
 
 - waitForRun超时修复后Chrome回归（v0.259）：v0.257改waitForRun剩余deadline与挂起fetch处理，已通过Node单测/第二宿主与Edge复验；本轮用当前v0.258 SDK/验收页与0.254.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志target/browser-acceptance-v0259-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_593f5ab6a77f492aa9f64ddae97a3d77、chatRun=run_c67eb4873a7343368fa326b984b7e41b、iframeRun=run_38a24ae8713f4f729861b50cef99e0b1，exit0。与Edge v0.257复验target/browser-acceptance-v0257-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.257 25/25/tsc0；Maven沿用v0.255当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；Node第二宿主沿用v0.258日志。
 
+- v0.259当前树package与双浏览器复验（v0.260）：v0.257为waitForRun增加按剩余deadline约束单次getRun的超时处理并完成Node/Edge/Chrome回归；本轮在v0.259当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.259.0-SNAPSHOT.jar（58621377 bytes，日志target/maven-package-v0260.log）。以该新JAR跑当前v0.259 SDK/验收页真实无头：Edge target/browser-acceptance-v0260-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_a0a2d4a53b2c4de68b614ecfcadd93c4、chatRun=run_90a1f742596c45a5bc114db028337473、iframeRun=run_42ae7bef535a4259ba947c6ba4a44751）；Chrome target/browser-acceptance-v0260-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_acdc0ec5cf7048699bcf6ed162d69687、chatRun=run_50b05e4db37b4d4fa5b6bb0d075f32ce、iframeRun=run_a164668f0c544783bcd2f64ce263e565），均exit0。本轮不改代码/测试；Node沿用v0.257 25/25/tsc0；PG沿用v0.241当前树329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell
