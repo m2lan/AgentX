@@ -476,9 +476,17 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
       [{ sequence: 3, type: 'run.completed' }]);
     assert.deepEqual(await client.listEvents('run_1', { after: 2 }),
       [{ sequence: 3, type: 'run.completed' }]);
+    assert.deepEqual(await client.listEvents('run_1', {
+      after: 2,
+      type: 'run.completed',
+    }), [{ sequence: 3, type: 'run.completed' }]);
     assert.deepEqual(listCalls, [
       { path: '/v1/runs/run_1/events', authorization: 'Bearer embed-token' },
       { path: '/v1/runs/run_1/events?after=2', authorization: 'Bearer embed-token' },
+      {
+        path: '/v1/runs/run_1/events?after=2&type=run.completed',
+        authorization: 'Bearer embed-token',
+      },
     ]);
   });
 });

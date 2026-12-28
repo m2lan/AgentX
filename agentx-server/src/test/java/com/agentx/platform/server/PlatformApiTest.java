@@ -114,6 +114,15 @@ class PlatformApiTest {
         assertTrue(events.body().contains("\"type\":\"message.delta\""));
         assertTrue(events.body().contains("\"type\":\"run.completed\""));
         assertTrue(events.body().contains("\"sequence\":1"));
+        HttpResponse<String> filteredEvents = send(
+            "GET", "/v1/runs/" + runId + "/events?after=2&type=message.delta",
+            aliceToken, null, null);
+        assertEquals(200, filteredEvents.statusCode(), filteredEvents.body());
+        assertTrue(filteredEvents.body().contains("\"type\":\"message.delta\""));
+        assertTrue(!filteredEvents.body().contains("\"type\":\"run.completed\""));
+        assertEquals(400, send(
+            "GET", "/v1/runs/" + runId + "/events?type=%20",
+            aliceToken, null, null).statusCode());
     }
 
     @Test

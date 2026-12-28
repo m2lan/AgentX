@@ -459,8 +459,34 @@ public final class RunService {
     }
 
     public List<RunEvent> eventsAfter(Principal principal, String runId, long afterSequence) {
+        return eventsAfter(principal, runId, afterSequence, null);
+    }
+
+    /**
+     * Returns events after a sequence, optionally narrowed to one exact event
+     * type after the same ownership check.
+     */
+    public List<RunEvent> eventsAfter(
+        Principal principal,
+        String runId,
+        long afterSequence,
+        String requestedType
+    ) {
         requireOwned(principal, runId);
-        return runs.eventsAfter(runId, afterSequence);
+        String type = null;
+        if (requestedType != null) {
+            type = requestedType.strip();
+            if (type.isEmpty() || type.length() > 64) {
+                throw PlatformException.invalid(
+                    "type filter must be between 1 and 64 characters");
+            }
+        }
+        List<RunEvent> events = runs.eventsAfter(runId, afterSequence);
+        if (type == null) {
+            return events;
+        }
+        String filter = type;
+        return events.stream().filter(event -> filter.equals(event.type())).toList();
     }
 
     public AgentRun cancel(Principal principal, String runId) {

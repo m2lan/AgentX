@@ -294,6 +294,8 @@
 
 - 真实浏览器运行 createdAfter 过滤验收（v0.172）：browser-host.html 在 runs status 检查后调用 listRuns(sessionId,{limit:50,status:'succeeded',createdAfter:new Date(Date.now()-300000).toISOString()}) 断言含本次 run；未来 Date.now()+3600000 断言空；createdAfter:'not-a-time'捕获error.status/code断言400/invalid_request；报告 runsCreatedAfterFiltered=true。仅验证近期水印/未来排空/畸形参数，严格边界与SQL由v0.171测试覆盖；0.171 JAR实跑通过（sdkRun=run_d71bdf4bba7947799703e5e33dcf4851，chatRun=run_ec38679562af4da2a507653f7f118d89，iframeRun=run_b19bbcaad9834bc6979c48a399d3568f），日志target/browser-acceptance-v0172.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.171生产代码，55503）、Node23沿用。
 
+- 运行事件 type 过滤（v0.173）：GET /v1/runs/{runId}/events 新增可选 type，trim后1..64否则400 invalid_request；先requireOwned再调用既有runs.eventsAfter后按RunEvent.type精确过滤，未知型空；可与after组合AND，缺省返回全部。RunService新增eventsAfter(...,String)重载旧三参委托null；RunController当after/type均空仍events，仅type用after=0，其他after逻辑不变。SDK listEvents(runId,{after,type})仅非null追加type query（after后），d.mts type?:string。测试扩RunServiceTest delta序列3/4、未知空、blank/65 invalid；PlatformApiTest after=2&type=message.delta无completed、blank type400；SDK query；无schema/迁移/新事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55504）。
+
 ## 验证
 
 ```powershell
