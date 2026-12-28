@@ -725,6 +725,43 @@ try {
   detachFrame();
   frame.remove();
 
+  const iteratedSessions = [];
+  for await (const item of client.iterateSessions({ pageSize: 1 })) {
+    iteratedSessions.push(item.sessionId);
+  }
+  const listedSessions = await client.listSessions({ limit: 50 });
+  if (iteratedSessions.length < 2
+      || iteratedSessions.length !== listedSessions.items.length
+      || iteratedSessions.some(
+        (sessionId, index) => sessionId !== listedSessions.items[index].sessionId,
+      )) {
+    throw new Error('iterateSessions did not match the full session list');
+  }
+  const iteratedSessionRuns = [];
+  for await (const item of client.iterateRuns(session.sessionId, { pageSize: 1 })) {
+    iteratedSessionRuns.push(item.runId);
+  }
+  const listedSessionRuns = await client.listRuns(session.sessionId, { limit: 50 });
+  if (iteratedSessionRuns.length < 2
+      || iteratedSessionRuns.length !== listedSessionRuns.items.length
+      || iteratedSessionRuns.some(
+        (runId, index) => runId !== listedSessionRuns.items[index].runId,
+      )) {
+    throw new Error('iterateRuns did not match the full session run list');
+  }
+  const iteratedOwnedRuns = [];
+  for await (const item of client.iterateOwnedRuns({ pageSize: 1 })) {
+    iteratedOwnedRuns.push(item.runId);
+  }
+  const listedOwnedRuns = await client.listOwnedRuns({ limit: 50 });
+  if (iteratedOwnedRuns.length < 2
+      || iteratedOwnedRuns.length !== listedOwnedRuns.items.length
+      || iteratedOwnedRuns.some(
+        (runId, index) => runId !== listedOwnedRuns.items[index].runId,
+      )) {
+    throw new Error('iterateOwnedRuns did not match the full owned run list');
+  }
+
   report('passed', [
     'BROWSER SDK ACCEPTANCE PASSED',
     `sdkRun=${started.runId}`,
@@ -737,6 +774,9 @@ try {
     `eventsLimitFiltered=true`,
     `eventsPageCursor=true`,
     `eventsAutoPaginated=true`,
+    `sessionsIterated=true`,
+    `runsIterated=true`,
+    `ownedRunsIterated=true`,
     `streamEventsTypeFiltered=true`,
     `streamEventsTypeUnknownClosed=true`,
     `sseErrorNegotiation=true`,

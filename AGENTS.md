@@ -394,6 +394,8 @@
 
 - 分页迭代器 cursor 未前进保护测试（v0.222）：新增Node测试"pagination iterators reject cursors that do not advance"：mock对每个分页路径返回一条item和与请求相同next cursor（events用after=3/header X-AgentX-Run-Event-Next-After:3）；依次消费iterateEvents/iterateApprovals/iterateApprovalVotes/iterateSessions/iterateRuns/iterateOwnedRuns/iteratePendingApprovals/iterateAuditToolCalls断言抛对应固定"... pagination cursor did not advance"错误；断言总请求数恰8（每个迭代器1次）防重复循环。仅测试/文档，无SDK行为/服务端改动；SDK测试12、Node总25；Node25/25、tsc0，日志target/node-v0222-*.log；无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 真实浏览器会话与 run 列表迭代器验收（v0.223）：browser-host.html在iframe结束后调用iterateSessions({pageSize:1})断言至少2条（初始SDK session+chat session），id顺序/数量等于listSessions({limit:50})；iterateRuns(session.sessionId,{pageSize:1})断言至少2条（初始SDK run+iframe复用session的run）并等于listRuns({limit:50})；iterateOwnedRuns({pageSize:1})断言至少2条并等于listOwnedRuns({limit:50})；报告新增sessionsIterated/runsIterated/ownedRunsIterated=true。无生产/API/DB改动；0.222 JAR实跑exit0，完整输出target/browser-acceptance-v0223-full.log（sdkRun=run_f12b623738dd48c2b9698e45b21d479e、chatRun=run_a4dfb8fa2bdd4e9991d3b4b4b9f1660f、iframeRun=run_0b747c262b0e49a79a8a69d1b7edc6b2、lastSequence=7、eventsAutoPaginated=true、sessionsIterated=true、runsIterated=true、ownedRunsIterated=true）；target/browser-acceptance-v0223.log仅末30行片段。无Java改动，Maven沿用v0.214 329/325/4 skipped、Node沿用v0.222 25/25、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell
