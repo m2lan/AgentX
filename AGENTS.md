@@ -412,6 +412,8 @@
 
 - 事件列表与分页迭代AbortSignal（v0.231）：listEvents(runId,{after,type,limit,signal})将signal传入request；listEventsPage(...)传入requestWithMeta；返回结构/cursor校验不变。iterateEvents(...{signal})每轮发请求前signal?.throwIfAborted()并把signal传listEventsPage；取消沿用标准AbortSignal/AbortError；d.mts三者补signal?:AbortSignal。Node事件用例补充（总25不变）：预中止iterateEvents不发fetch并以AbortError拒绝；自定义fetch记录init.signal并等abort，断言等于controller.signal、listEventsPage在途以AbortError拒绝；listEvents传signal且仍解析JSON。其他list/迭代器signal不在本次范围；无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0231-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0231-full.log（browserName=msedge、sdkRun=run_2dd45e42197944898f9fc7f4af661f1c、chatRun=run_31c1c0a10a4a444c9c55133752e40645、iframeRun=run_a8ef8545311d4998ad4184739a5c58b6）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- 其余SDK列表与迭代器AbortSignal（v0.232）：listSessions/listRuns/listOwnedRuns/listApprovals/listApprovalsPage/listApprovalVotes/listApprovalVotesPage/listAuditToolCalls/listPendingApprovals接受signal并透传request/requestWithMeta→fetch；对应7个opaque cursor迭代器接受signal传list调用并作为第4参传给iterateCursorPages，helper每轮loadPage前signal?.throwIfAborted()；过滤/pageSize/cursor行为不变。d.mts在以上options补signal?:AbortSignal；README同步。未给单对象/OAuth/配额/汇总/导出/交付方法加signal。Node事件用例扩展（总25不变）：预中止iterateApprovals不发fetch并AbortError；listSessions自定义fetch记录init.signal并等abort，断言等于controller.signal、在途AbortError且只1次。Node25/25、tsc0，日志target/node-v0232-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0232-full.log（browserName=msedge、sdkRun=run_a7152022447f4097bf214bcf0a9cce7d、chatRun=run_d79b88c301d546ffbf4959d4bf750836、iframeRun=run_a81910e953584f8cb1435832f56f5251）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell

@@ -137,6 +137,7 @@ export class AgentXEmbedClient {
     title?: string;
     updatedAfter?: string;
     updatedBefore?: string;
+    signal?: AbortSignal;
   }): Promise<{ items: SessionView[]; nextCursor: string | null }>;
   iterateSessions(options?: {
     title?: string;
@@ -144,6 +145,7 @@ export class AgentXEmbedClient {
     updatedBefore?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<SessionView, void, void>;
   listRuns(sessionId: string, options?: {
     limit?: number;
@@ -151,6 +153,7 @@ export class AgentXEmbedClient {
     status?: RunView['status'];
     createdAfter?: string;
     createdBefore?: string;
+    signal?: AbortSignal;
   }): Promise<{ items: RunView[]; nextCursor: string | null }>;
   iterateRuns(sessionId: string, options?: {
     status?: RunView['status'];
@@ -158,6 +161,7 @@ export class AgentXEmbedClient {
     createdBefore?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<RunView, void, void>;
   listOwnedRuns(options?: {
     limit?: number;
@@ -165,6 +169,7 @@ export class AgentXEmbedClient {
     status?: RunView['status'];
     createdAfter?: string;
     createdBefore?: string;
+    signal?: AbortSignal;
   }): Promise<{ items: RunView[]; nextCursor: string | null }>;
   iterateOwnedRuns(options?: {
     status?: RunView['status'];
@@ -172,6 +177,7 @@ export class AgentXEmbedClient {
     createdBefore?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<RunView, void, void>;
   startRun(
     sessionId: string,
@@ -203,12 +209,14 @@ export class AgentXEmbedClient {
     toolName?: string;
     limit?: number;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<ToolApprovalView[]>;
   listApprovalsPage(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
     toolName?: string;
     limit?: number;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<{ items: ToolApprovalView[]; nextCursor: string | null }>;
   getApproval(runId: string, approvalId: string): Promise<ToolApprovalView>;
   iterateApprovals(runId: string, options?: {
@@ -216,21 +224,22 @@ export class AgentXEmbedClient {
     toolName?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<ToolApprovalView, void, void>;
   listApprovalVotes(
     runId: string,
     approvalId: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; signal?: AbortSignal }
   ): Promise<ApprovalVoteView[]>;
   listApprovalVotesPage(
     runId: string,
     approvalId: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; signal?: AbortSignal }
   ): Promise<{ items: ApprovalVoteView[]; nextCursor: string | null }>;
   iterateApprovalVotes(
     runId: string,
     approvalId: string,
-    options?: { cursor?: string; pageSize?: number }
+    options?: { cursor?: string; pageSize?: number; signal?: AbortSignal }
   ): AsyncGenerator<ApprovalVoteView, void, void>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
   listUserConnections(): Promise<OAuthUserConnectionView[]>;
@@ -249,6 +258,7 @@ export class AgentXEmbedClient {
     from?: string;
     to?: string;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<{ items: ToolCallAuditView[]; nextCursor: string | null }>;
   iterateAuditToolCalls(options?: {
     runId?: string;
@@ -259,6 +269,7 @@ export class AgentXEmbedClient {
     to?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<ToolCallAuditView, void, void>;
   summarizeAuditToolCalls(options?: {
     runId?: string;
@@ -293,12 +304,14 @@ export class AgentXEmbedClient {
     toolName?: string;
     externalUserId?: string;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<PendingApprovalPage>;
   iteratePendingApprovals(options?: {
     toolName?: string;
     externalUserId?: string;
     cursor?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<ToolApprovalView, void, void>;
   approve(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
   reject(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;

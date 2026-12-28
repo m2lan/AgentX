@@ -751,6 +751,54 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
     signal: readController.signal,
   }), []);
   assert.equal(readSignal, readController.signal);
+
+  const preAbortedApprovals = new AbortController();
+  preAbortedApprovals.abort();
+  let preAbortedApprovalCalls = 0;
+  const preAbortedApprovalClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async () => {
+      preAbortedApprovalCalls += 1;
+      throw new Error('fetch must not run for an aborted iterator');
+    },
+  });
+  await assert.rejects(async () => {
+    for await (const approval of preAbortedApprovalClient.iterateApprovals('run_1', {
+      signal: preAbortedApprovals.signal,
+    })) {
+      void approval;
+    }
+  }, (error) => error?.name === 'AbortError');
+  assert.equal(preAbortedApprovalCalls, 0);
+
+  const sessionAbort = new AbortController();
+  let sessionSignal = null;
+  let sessionFetches = 0;
+  const sessionAbortClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      sessionFetches += 1;
+      sessionSignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('fetch was not aborted')), 500);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    },
+  });
+  const pendingSessions = sessionAbortClient.listSessions({
+    limit: 1,
+    signal: sessionAbort.signal,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(sessionSignal, sessionAbort.signal);
+  sessionAbort.abort();
+  await assert.rejects(pendingSessions, (error) => error?.name === 'AbortError');
+  assert.equal(sessionFetches, 1);
 });
 
 test('waitForRun polls until a terminal status and honours the timeout', async () => {

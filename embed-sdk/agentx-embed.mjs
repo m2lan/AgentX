@@ -17,11 +17,12 @@ export class AgentXEmbedError extends Error {
   }
 }
 
-async function* iterateCursorPages(loadPage, cursor, stalledMessage) {
+async function* iterateCursorPages(loadPage, cursor, stalledMessage, signal) {
   const seenCursors = new Set();
   let next = cursor;
   if (next !== undefined && next !== null) seenCursors.add(next);
   for (;;) {
+    signal?.throwIfAborted();
     const page = await loadPage(next);
     for (const item of page.items) yield item;
     if (page.nextCursor === null) return;
@@ -131,7 +132,7 @@ export class AgentXEmbedClient {
    * Lists sessions owned by the embed token's exact tenant/workspace/agent/
    * externalUserId scope, with the server's opaque keyset next cursor.
    */
-  async listSessions({ limit, cursor, title, updatedAfter, updatedBefore } = {}) {
+  async listSessions({ limit, cursor, title, updatedAfter, updatedBefore, signal } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
@@ -143,7 +144,8 @@ export class AgentXEmbedClient {
       query.set('updatedBefore', updatedBefore);
     }
     const suffix = query.size > 0 ? `?${query}` : '';
-    const { body, headers } = await this.requestWithMeta('GET', `/v1/sessions${suffix}`);
+    const { body, headers } = await this.requestWithMeta(
+      'GET', `/v1/sessions${suffix}`, { signal });
     return {
       items: body,
       nextCursor: headers.get('X-AgentX-Session-Next-Cursor'),
@@ -151,7 +153,7 @@ export class AgentXEmbedClient {
   }
 
   async *iterateSessions({
-    title, updatedAfter, updatedBefore, cursor, pageSize = 50,
+    title, updatedAfter, updatedBefore, cursor, pageSize = 50, signal,
   } = {}) {
     yield* iterateCursorPages(
       (next) => this.listSessions({
@@ -160,9 +162,11 @@ export class AgentXEmbedClient {
         title,
         updatedAfter,
         updatedBefore,
+        signal,
       }),
       cursor,
       'Session pagination cursor did not advance',
+      signal,
     );
   }
 
@@ -170,7 +174,9 @@ export class AgentXEmbedClient {
    * Lists one owned session's runs (newest first) with the opaque keyset
    * next cursor. The server still owns all session/run authorization.
    */
-  async listRuns(sessionId, { limit, cursor, status, createdAfter, createdBefore } = {}) {
+  async listRuns(sessionId, {
+    limit, cursor, status, createdAfter, createdBefore, signal,
+  } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
@@ -185,6 +191,7 @@ export class AgentXEmbedClient {
     const { body, headers } = await this.requestWithMeta(
       'GET',
       `/v1/sessions/${encodeURIComponent(sessionId)}/runs${suffix}`,
+      { signal },
     );
     return {
       items: body,
@@ -193,7 +200,7 @@ export class AgentXEmbedClient {
   }
 
   async *iterateRuns(sessionId, {
-    status, createdAfter, createdBefore, cursor, pageSize = 50,
+    status, createdAfter, createdBefore, cursor, pageSize = 50, signal,
   } = {}) {
     yield* iterateCursorPages(
       (next) => this.listRuns(sessionId, {
@@ -202,13 +209,17 @@ export class AgentXEmbedClient {
         status,
         createdAfter,
         createdBefore,
+        signal,
       }),
       cursor,
       'Run pagination cursor did not advance',
+      signal,
     );
   }
 
-  async listOwnedRuns({ limit, cursor, status, createdAfter, createdBefore } = {}) {
+  async listOwnedRuns({
+    limit, cursor, status, createdAfter, createdBefore, signal,
+  } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
@@ -223,6 +234,7 @@ export class AgentXEmbedClient {
     const { body, headers } = await this.requestWithMeta(
       'GET',
       `/v1/runs${suffix}`,
+      { signal },
     );
     return {
       items: body,
@@ -231,7 +243,7 @@ export class AgentXEmbedClient {
   }
 
   async *iterateOwnedRuns({
-    status, createdAfter, createdBefore, cursor, pageSize = 50,
+    status, createdAfter, createdBefore, cursor, pageSize = 50, signal,
   } = {}) {
     yield* iterateCursorPages(
       (next) => this.listOwnedRuns({
@@ -240,9 +252,11 @@ export class AgentXEmbedClient {
         status,
         createdAfter,
         createdBefore,
+        signal,
       }),
       cursor,
       'Run pagination cursor did not advance',
+      signal,
     );
   }
 
@@ -322,7 +336,7 @@ export class AgentXEmbedClient {
     }
   }
 
-  listApprovals(runId, { status, toolName, limit, cursor } = {}) {
+  listApprovals(runId, { status, toolName, limit, cursor, signal } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
     if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
@@ -332,10 +346,11 @@ export class AgentXEmbedClient {
     return this.request(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals${suffix}`,
+      { signal },
     );
   }
 
-  async listApprovalsPage(runId, { status, toolName, limit, cursor } = {}) {
+  async listApprovalsPage(runId, { status, toolName, limit, cursor, signal } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
     if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
@@ -345,6 +360,7 @@ export class AgentXEmbedClient {
     const { body, headers } = await this.requestWithMeta(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals${suffix}`,
+      { signal },
     );
     return {
       items: body,
@@ -359,20 +375,24 @@ export class AgentXEmbedClient {
     );
   }
 
-  async *iterateApprovals(runId, { status, toolName, cursor, pageSize = 100 } = {}) {
+  async *iterateApprovals(runId, {
+    status, toolName, cursor, pageSize = 100, signal,
+  } = {}) {
     yield* iterateCursorPages(
       (next) => this.listApprovalsPage(runId, {
         status,
         toolName,
         limit: pageSize,
         cursor: next,
+        signal,
       }),
       cursor,
       'Approval pagination cursor did not advance',
+      signal,
     );
   }
 
-  listApprovalVotes(runId, approvalId, { limit, cursor } = {}) {
+  listApprovalVotes(runId, approvalId, { limit, cursor, signal } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
@@ -380,10 +400,11 @@ export class AgentXEmbedClient {
     return this.request(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/votes${suffix}`,
+      { signal },
     );
   }
 
-  async listApprovalVotesPage(runId, approvalId, { limit, cursor } = {}) {
+  async listApprovalVotesPage(runId, approvalId, { limit, cursor, signal } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
@@ -391,6 +412,7 @@ export class AgentXEmbedClient {
     const { body, headers } = await this.requestWithMeta(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/votes${suffix}`,
+      { signal },
     );
     return {
       items: body,
@@ -398,14 +420,18 @@ export class AgentXEmbedClient {
     };
   }
 
-  async *iterateApprovalVotes(runId, approvalId, { cursor, pageSize = 100 } = {}) {
+  async *iterateApprovalVotes(runId, approvalId, {
+    cursor, pageSize = 100, signal,
+  } = {}) {
     yield* iterateCursorPages(
       (next) => this.listApprovalVotesPage(runId, approvalId, {
         limit: pageSize,
         cursor: next,
+        signal,
       }),
       cursor,
       'Approval vote pagination cursor did not advance',
+      signal,
     );
   }
 
@@ -440,7 +466,7 @@ export class AgentXEmbedClient {
   }
 
   async listAuditToolCalls({
-    limit, runId, externalUserId, toolName, eventType, from, to, cursor,
+    limit, runId, externalUserId, toolName, eventType, from, to, cursor, signal,
   } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
@@ -455,7 +481,7 @@ export class AgentXEmbedClient {
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     const suffix = query.size > 0 ? `?${query}` : '';
     const { body, headers } = await this.requestWithMeta(
-      'GET', `/v1/audit/tool-calls${suffix}`);
+      'GET', `/v1/audit/tool-calls${suffix}`, { signal });
     return {
       items: body,
       nextCursor: headers.get('X-AgentX-Audit-Next-Cursor'),
@@ -463,7 +489,7 @@ export class AgentXEmbedClient {
   }
 
   async *iterateAuditToolCalls({
-    runId, externalUserId, toolName, eventType, from, to, cursor, pageSize = 100,
+    runId, externalUserId, toolName, eventType, from, to, cursor, pageSize = 100, signal,
   } = {}) {
     yield* iterateCursorPages(
       (next) => this.listAuditToolCalls({
@@ -475,9 +501,11 @@ export class AgentXEmbedClient {
         from,
         to,
         cursor: next,
+        signal,
       }),
       cursor,
       'Audit pagination cursor did not advance',
+      signal,
     );
   }
 
@@ -567,7 +595,9 @@ export class AgentXEmbedClient {
    * the server's next cursor header. Only use a token whose host-issued roles
    * include approver.
    */
-  async listPendingApprovals({ limit, toolName, externalUserId, cursor } = {}) {
+  async listPendingApprovals({
+    limit, toolName, externalUserId, cursor, signal,
+  } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
@@ -577,7 +607,7 @@ export class AgentXEmbedClient {
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     const suffix = query.size > 0 ? `?${query}` : '';
     const { body, headers } = await this.requestWithMeta(
-      'GET', `/v1/approvals/pending${suffix}`);
+      'GET', `/v1/approvals/pending${suffix}`, { signal });
     return {
       items: body,
       nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
@@ -585,7 +615,7 @@ export class AgentXEmbedClient {
   }
 
   async *iteratePendingApprovals({
-    toolName, externalUserId, cursor, pageSize = 50,
+    toolName, externalUserId, cursor, pageSize = 50, signal,
   } = {}) {
     yield* iterateCursorPages(
       (next) => this.listPendingApprovals({
@@ -593,9 +623,11 @@ export class AgentXEmbedClient {
         toolName,
         externalUserId,
         cursor: next,
+        signal,
       }),
       cursor,
       'Approval pagination cursor did not advance',
+      signal,
     );
   }
 
