@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.280）
+# 验收运行手册与当前状态（v0.281）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -236,6 +236,7 @@
 | API no-store 后 PostgreSQL 备份/恢复演练复验（v0.278） | 通过（2026-12-28） | `verify-postgres-backup-restore.ps1 -HostPort 55530 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：**329/0/0/0 skipped**，pg_dump/pg_restore，schema v12、13 表行数一致；容器已清理 |
 | 官方 MCP SDK 本地协议验收再次复验（v0.279） | 通过（2026-12-28） | 当前树 `verify-mcp-sdk-acceptance.ps1`：`OfficialMcpSdkAcceptance` 1/1、BUILD SUCCESS、`OFFICIAL MCP SDK ACCEPTANCE PASSED`，exit 0；本地回环对端非外部 MCP |
 | v0.279 当前树 package 复验（v0.280） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.279 JAR（58,623,474 bytes） |
+| 0.279 JAR Node 第二宿主复验（v0.281） | 通过（2026-12-28） | 当前 0.279 JAR + 当前 v0.279 SDK：`EMBED SDK NODE HOST ACCEPTANCE PASSED`、run completed、lastSequence=7、listLimits=true；日志 `target/node-host-v0281.log` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -265,7 +266,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.280.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.281.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1410,6 +1411,11 @@ v0.261 后经过 API no-store/浏览器/SDK 测试加固，默认 Maven 测试�
 ## 236. v0.279 当前树 package 复验（已验证，v0.280）
 
 在 v0.270–v0.279 的 API no-store、SDK 测试加固、PostgreSQL 备份恢复演练与官方 MCP SDK 复验后，本轮对当前 v0.279 树执行默认 Maven package，确认重新生成含 no-store 策略的 0.279 JAR 并通过默认测试。`mvn -s target\local-build-settings.xml package`：**329 run / 0 failures / 0 errors / 4 skipped**，BUILD SUCCESS，生成 `agentx-server/target/agentx-server-0.279.0-SNAPSHOT.jar`（58,623,474 bytes）；日志 `target/maven-package-v0280.log`。本轮不改代码/测试；Node 单测沿用 v0.274 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.278 当前树 **329/329、0 skipped**；浏览器沿用 v0.277 当前 0.274 JAR 双浏览器日志；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
+## 237. 0.279 JAR Node 第二宿主复验（已验证，v0.281）
+
+v0.280 用当前 v0.279 树重新 package 生成包含 API no-store interceptor 的 0.279.0 JAR。本轮用该 JAR 与当前 SDK/Node 第二宿主验收脚本（Playwright Node v22.13.1 置于 PATH）确认 `createSession→startRun→streamRun(SSE)→waitForRun→listEvents` 全链路。`verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.279.0-SNAPSHOT.jar` exit 0，日志 `target/node-host-v0281.log`：`run=run_d931309c50434bb182aef0eb42981c59`、`terminal=run.completed`、events `{"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`、`lastSequence=7`、`listLimits=true`、`reply=AgentX echo: hello embed sdk`、`EMBED SDK NODE HOST ACCEPTANCE PASSED`。
+
+本轮不改代码/测试；Node 单测沿用 v0.274 **25/25**/tsc 0；默认 Maven 沿用 v0.280 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.278 当前树 **329/329、0 skipped**；浏览器沿用 v0.277 当前 0.274 JAR 双浏览器日志。这是 Node 第二技术栈无头 API 验收，不是真实外部 MCP/业务系统验收。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。
