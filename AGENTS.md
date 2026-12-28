@@ -388,6 +388,8 @@
 
 - 嵌入 SDK 审批与审批投票自动翻页迭代器（v0.219）：AgentXEmbedClient新增async *iterateApprovals(runId,{status,toolName,cursor,pageSize=100}={})循环listApprovalsPage(runId,{status,toolName,limit:pageSize,cursor:next})逐条yield，nextCursor===null return；已有cursor且nextCursor===cursor抛"Approval pagination cursor did not advance"。新增async *iterateApprovalVotes(runId,approvalId,{cursor,pageSize=100}={})循环listApprovalVotesPage(...,{limit:pageSize,cursor:next})；未前进抛"Approval vote pagination cursor did not advance"。都不重试/不缓存token/不绕过服务端校验；d.mts声明AsyncGenerator<ToolApprovalView,...>/AsyncGenerator<ApprovalVoteView,...>；README同步；无服务端/API/schema改动。Node扩展现有approvals mock（SDK10/总23）：审批pageSize2首屏apr_1/apr_2+cur_run_2，二屏apr_3无头，断言id与query；投票pageSize2首屏approver-1/2+vote_next_2，二屏approver-3无头，断言id与query。Node23/23、tsc0；日志target/node-v0219-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 嵌入 SDK 会话与 run 列表自动翻页迭代器（v0.220）：新增async *iterateSessions({title,updatedAfter,updatedBefore,cursor,pageSize=50}={})循环listSessions透传过滤，nextCursor===null return；已有cursor且nextCursor===cursor抛"Session pagination cursor did not advance"；async *iterateRuns(sessionId,{status,createdAfter,createdBefore,cursor,pageSize=50}={})与async *iterateOwnedRuns({status,createdAfter,createdBefore,cursor,pageSize=50}={})循环对应list方法，未前进抛"Run pagination cursor did not advance"。不重试/不缓存token/不绕过服务端scope/过滤/limit/cursor；d.mts声明AsyncGenerator<SessionView,...>/AsyncGenerator<RunView,...>；README同步；无服务端/API/schema改动。新增Node测试（SDK11、总24）：mock三页各pageSize2覆盖sessions/session runs/owned runs；断言id序列、两页query/过滤、Auth。Node24/24、tsc0，日志target/node-v0220-*.log；无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell

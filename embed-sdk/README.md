@@ -155,6 +155,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.217：新增 `AgentXEmbedClient.iterateEvents(runId,{after?,type?,pageSize?=100})` async generator。内部循环调用 `listEventsPage`，逐条 yield 事件，`nextAfter===null` 停止；当后续 cursor 未前进时抛 `Event pagination cursor did not advance`。不自动重试，不绕过服务端 scope/limit/cursor 校验。
 - v0.218：真实无头浏览器 smoke 用 `iterateEvents(runId,{pageSize:2})` 跨页读取真实 run 事件，并与 `listEvents` 结果比较序列/类型一致。
 - v0.219：新增 `iterateApprovals(runId,{status?,toolName?,cursor?,pageSize?=100})` 与 `iterateApprovalVotes(runId,approvalId,{cursor?,pageSize?=100})` async generator。逐页调用对应 Page 方法并 yield，`nextCursor===null` 停止；cursor 未前进时抛错；不自动重试，不绕过服务端校验。
+- v0.220：新增 `iterateSessions({title?,updatedAfter?,updatedBefore?,cursor?,pageSize?=50})`、`iterateRuns(sessionId,{status?,createdAfter?,createdBefore?,cursor?,pageSize?=50})`、`iterateOwnedRuns({status?,createdAfter?,createdBefore?,cursor?,pageSize?=50})` async generator。逐页 yield，nextCursor=null 停止；cursor 未前进时抛错；不自动重试。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -176,7 +177,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.219.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.220.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

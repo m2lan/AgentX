@@ -223,6 +223,97 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
   });
 });
 
+test('session and run iterators auto-paginate with filters and bearer auth', async () => {
+  const seen = [];
+  await withServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    seen.push({
+      path: url.pathname,
+      search: url.search,
+      authorization: request.headers.authorization,
+    });
+    const limit = url.searchParams.get('limit');
+    const cursor = url.searchParams.get('cursor');
+    if (url.pathname === '/v1/sessions') {
+      if (cursor === 'session_next') {
+        json(response, 200, [{ sessionId: 'sess_3' }]);
+      } else if (limit === '2') {
+        response.writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-AgentX-Session-Next-Cursor': 'session_next',
+        });
+        response.end(JSON.stringify([
+          { sessionId: 'sess_1' }, { sessionId: 'sess_2' },
+        ]));
+      } else {
+        json(response, 200, [{ sessionId: 'sess_1' }]);
+      }
+      return;
+    }
+    if (url.pathname === '/v1/sessions/sess_1/runs'
+        || url.pathname === '/v1/runs') {
+      const prefix = url.pathname === '/v1/runs' ? 'owned' : 'session';
+      if (cursor === `run_${prefix}_next`) {
+        json(response, 200, [{ runId: `run_${prefix}_3`, status: 'succeeded' }]);
+      } else if (limit === '2') {
+        response.writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-AgentX-Run-Next-Cursor': `run_${prefix}_next`,
+        });
+        response.end(JSON.stringify([
+          { runId: `run_${prefix}_1`, status: 'running' },
+          { runId: `run_${prefix}_2`, status: 'running' },
+        ]));
+      } else {
+        json(response, 200, [{ runId: `run_${prefix}_1`, status: 'running' }]);
+      }
+      return;
+    }
+    json(response, 404, { code: 'not_found', message: 'not found' });
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({
+      baseUrl,
+      token: 'embed-token',
+    });
+    const sessions = [];
+    for await (const session of client.iterateSessions({
+      title: 'Report', pageSize: 2,
+    })) {
+      sessions.push(session.sessionId);
+    }
+    assert.deepEqual(sessions, ['sess_1', 'sess_2', 'sess_3']);
+    assert.deepEqual(seen.slice(-2).map((entry) => entry.search), [
+      '?limit=2&title=Report',
+      '?limit=2&cursor=session_next&title=Report',
+    ]);
+    const sessionRuns = [];
+    for await (const run of client.iterateRuns('sess_1', {
+      status: 'failed', pageSize: 2,
+    })) {
+      sessionRuns.push(run.runId);
+    }
+    assert.deepEqual(sessionRuns, [
+      'run_session_1', 'run_session_2', 'run_session_3',
+    ]);
+    assert.deepEqual(seen.slice(-2).map((entry) => entry.search), [
+      '?limit=2&status=failed',
+      '?limit=2&cursor=run_session_next&status=failed',
+    ]);
+    const ownedRuns = [];
+    for await (const run of client.iterateOwnedRuns({
+      status: 'succeeded', pageSize: 2,
+    })) {
+      ownedRuns.push(run.runId);
+    }
+    assert.deepEqual(ownedRuns, ['run_owned_1', 'run_owned_2', 'run_owned_3']);
+    assert.deepEqual(seen.slice(-2).map((entry) => entry.search), [
+      '?limit=2&status=succeeded',
+      '?limit=2&cursor=run_owned_next&status=succeeded',
+    ]);
+    assert.ok(seen.every((entry) => entry.authorization === 'Bearer embed-token'));
+  });
+});
+
 test('getCurrentLimits reads the caller quota windows with bearer auth', async () => {
   let seen = null;
   await withServer((request, response) => {

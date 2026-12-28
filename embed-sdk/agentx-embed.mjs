@@ -136,6 +136,27 @@ export class AgentXEmbedClient {
     };
   }
 
+  async *iterateSessions({
+    title, updatedAfter, updatedBefore, cursor, pageSize = 50,
+  } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listSessions({
+        limit: pageSize,
+        cursor: next,
+        title,
+        updatedAfter,
+        updatedBefore,
+      });
+      for (const session of page.items) yield session;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Session pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
+  }
+
   /**
    * Lists one owned session's runs (newest first) with the opaque keyset
    * next cursor. The server still owns all session/run authorization.
@@ -162,6 +183,27 @@ export class AgentXEmbedClient {
     };
   }
 
+  async *iterateRuns(sessionId, {
+    status, createdAfter, createdBefore, cursor, pageSize = 50,
+  } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listRuns(sessionId, {
+        limit: pageSize,
+        cursor: next,
+        status,
+        createdAfter,
+        createdBefore,
+      });
+      for (const run of page.items) yield run;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Run pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
+  }
+
   async listOwnedRuns({ limit, cursor, status, createdAfter, createdBefore } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
@@ -182,6 +224,27 @@ export class AgentXEmbedClient {
       items: body,
       nextCursor: headers.get('X-AgentX-Run-Next-Cursor'),
     };
+  }
+
+  async *iterateOwnedRuns({
+    status, createdAfter, createdBefore, cursor, pageSize = 50,
+  } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listOwnedRuns({
+        limit: pageSize,
+        cursor: next,
+        status,
+        createdAfter,
+        createdBefore,
+      });
+      for (const run of page.items) yield run;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Run pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
   }
 
   startRun(sessionId, message, { idempotencyKey } = {}) {

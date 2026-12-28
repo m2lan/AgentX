@@ -138,6 +138,13 @@ export class AgentXEmbedClient {
     updatedAfter?: string;
     updatedBefore?: string;
   }): Promise<{ items: SessionView[]; nextCursor: string | null }>;
+  iterateSessions(options?: {
+    title?: string;
+    updatedAfter?: string;
+    updatedBefore?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<SessionView, void, void>;
   listRuns(sessionId: string, options?: {
     limit?: number;
     cursor?: string;
@@ -145,6 +152,13 @@ export class AgentXEmbedClient {
     createdAfter?: string;
     createdBefore?: string;
   }): Promise<{ items: RunView[]; nextCursor: string | null }>;
+  iterateRuns(sessionId: string, options?: {
+    status?: RunView['status'];
+    createdAfter?: string;
+    createdBefore?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<RunView, void, void>;
   listOwnedRuns(options?: {
     limit?: number;
     cursor?: string;
@@ -152,6 +166,13 @@ export class AgentXEmbedClient {
     createdAfter?: string;
     createdBefore?: string;
   }): Promise<{ items: RunView[]; nextCursor: string | null }>;
+  iterateOwnedRuns(options?: {
+    status?: RunView['status'];
+    createdAfter?: string;
+    createdBefore?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<RunView, void, void>;
   startRun(
     sessionId: string,
     message: string,
