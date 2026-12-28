@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.239（Chrome Chat 取消/Stop 回归）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.240（SDK 取消契约文档汇总）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -249,6 +249,7 @@
 - Chat 初始请求 AbortSignal 传播（v0.237）：`<agentx-chat>.sendMessage` 将同一 `controller.signal` 传给 `createSession`、`startRun`（与既有 `streamRun`/`waitForRun` 一致），disconnect/newSession 等触发的 abort 也能中止初始网络等待；Node chat 测试断言全部消息请求共用同一 AbortSignal；Edge 浏览器复验通过。
 - Chat Stop 按钮与 runId 生命周期修复（v0.238）：新消息开始时先清空 `runId`，`_setBusy(true)` 在尚无运行 ID 时禁用 Stop；`startRun` 返回并设置新 runId 后才启用 Stop，避免创建会话/启动 run 阶段 Stop 无作用或误取消上一条旧 run；Node chat 测试补断言；Edge 复验通过。
 - Chrome Chat 取消/Stop 回归（v0.239）：显式 Chrome 159 运行当前 v0.238 SDK/验收页与 0.235 JAR 的真实无头 smoke，exit 0；`browserName=chrome`，与 Edge 复验共同覆盖双浏览器。
+- SDK 取消契约文档汇总（v0.240）：embed-sdk README 增加 AbortSignal 总览（所有公开网络方法、轮询/聊天全链路共用 signal、迭代器预检查、仅取消客户端等待不能撤销服务端动作、Stop 仅在当前 runId 已知后可用）；README 嵌入边界同步 v0.230–v0.238 现状。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -279,7 +280,7 @@
 - **取消是协作式的，不回滚外部已发出的写**：取消后约一个 `cancel-check-interval`（默认 250ms）内取消模型订阅、中断工具线程并取消 HTTP 交换；但跨实例检测依赖数据库读取可见性，已经开始的外部写调用不会被撤销，模型若忽略中断也不能保证毫秒级强杀。非 HTTP 宿主自定义 `WriteTool` 若自行吞掉 `InterruptedException` 仍需自行配合中断。
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
 - **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；v0.23 可从 OpenAPI 3.0/3.1 JSON 的只读 `openapi` 列表导入显式命名的 GET 操作（仅 path/query 标量，无 requestBody），v0.24 可从独立的 `openapi-write` 列表导入显式命名的 POST/PUT/PATCH/DELETE 操作（仅 path/query 标量与 `application/json` 对象 body 的顶层标量属性）。两个列表都不导入 header/cookie 参数、外部 `$ref` 或 operation-level server，也不读取 spec 的 security schemes。v0.25 增加受控 MCP 客户端：仅支持管理员配置的 Streamable HTTP 端点、启动时 `tools/list` 快照、显式 `allowed-tools` 白名单与 `read-only-tools` 分类；只有 `type: text` 内容或 `structuredContent` 会返回，忽略服务器 `readOnlyHint`。v0.27 可用 `credential-header` + `DelegatedCredentialProvider` 为 MCP 工具调用按用户解析凭据；v0.87 支持 admin 手动刷新 MCP 工具目录，v0.88 支持可选定时刷新；v0.32/v0.38 分别提供 OAuth client-credentials 与按用户授权码连接。启动发现仍依赖静态引导 header；仍没有 stdio/SSE 服务器推送传输、MCP 通知式动态工具发现（刷新仅手动/定时）、MCP sampling/roots/elicitation、GraphQL、SAML/OIDC 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
-- **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型；v0.177/0.179 的 `sendMessage`/`cancel` 成功时 resolve 最终/取消后的 `RunView`，v0.180/0.198 暴露只读 `sessionId`/`runId`/`isSending`，v0.188 `sendMessage` 支持可选 `idempotencyKey`。SDK 侧 v0.183/0.186/0.190 支持 events/run approvals/votes 的 `limit`，v0.195/0.196 支持 run `createdBefore` 与 session `updatedBefore` 严格上界（均可与既有过滤/游标组合），v0.211 增加 `getApproval`，v0.217–v0.221 增加 events/approvals/votes/sessions/runs/ownedRuns/pending/audit 自动翻页 async iterator，v0.224/0.226/0.227 增加 opaque cursor 循环检测与事件数值 cursor 校验；v0.228 重新用 Windows Edge 159 与 Chrome 159 通过当前树双浏览器 smoke（含 `a11ySemantics` 与 CDP AX tree 基础检查），但不代表 Firefox/Safari/移动端矩阵。仍没有完整 UI 皮肤、审批面板、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
+- **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型；v0.177/0.179 的 `sendMessage`/`cancel` 成功时 resolve 最终/取消后的 `RunView`，v0.180/0.198 暴露只读 `sessionId`/`runId`/`isSending`，v0.188 `sendMessage` 支持可选 `idempotencyKey`。SDK 侧 v0.183/0.186/0.190 支持 events/run approvals/votes 的 `limit`，v0.195/0.196 支持 run `createdBefore` 与 session `updatedBefore` 严格上界（均可与既有过滤/游标组合），v0.211 增加 `getApproval`，v0.217–v0.221 增加 events/approvals/votes/sessions/runs/ownedRuns/pending/audit 自动翻页 async iterator，v0.224/0.226/0.227 增加 opaque cursor 循环检测与事件数值 cursor 校验；v0.230–v0.235 为所有公开网络方法补齐可选 AbortSignal（等待轮询、列表/迭代器、读取、写请求、OAuth 授权、审计导出/交付），v0.237–v0.238 让 Chat 的初始请求共用 signal、清空旧 runId 并在当前 runId 已知前禁用 Stop；v0.228/v0.233/v0.239 用 Windows Edge 159 与 Chrome 159 通过当前树双浏览器 smoke（含 `a11ySemantics` 与 CDP AX tree 基础检查），但不代表 Firefox/Safari/移动端矩阵。仍没有完整 UI 皮肤、审批面板、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
 - **仍没有 OIDC/SSO、完整权限角色管理与计费**：已有 v0.30/v0.36/v0.44 配额/限流/成本配额、v0.17 `allowed-roles` 连接器角色门、v0.58 角色目录与 `GET /v1/admin/roles`、v0.55 审批票数门槛；仍没有 OIDC/SSO、审批人目录、完整 RBAC/策略编辑或真实账单/计费系统。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
 
@@ -326,7 +327,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.239.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.240.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

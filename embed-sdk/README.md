@@ -23,6 +23,10 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 }
 ```
 
+## 取消与 AbortSignal（v0.230–v0.238）
+
+所有公开网络方法都接受可选 `signal?: AbortSignal` 并通过 fetch 透传；`waitForRun` 的每次轮询 GET 使用同一 signal，`<agentx-chat>` 一次发送中的 `createSession`、`startRun`、`streamRun`、`waitForRun` 也共用同一个 controller.signal。opaque cursor 迭代器在每轮请求前检查 `throwIfAborted`，已取消的迭代不发起请求。AbortSignal 只取消客户端等待/传输，**不能撤销服务端已接受的动作**；不自动重试或重连。`<agentx-chat>` 新消息开始时清空旧 runId，当前 `startRun` 返回 runId 之前 Stop 按钮禁用；可用后的 Stop 调服务端 `cancelRun`。
+
 ## API
 
 - `createSession({title?, context?})` / `getSession(sessionId)`
@@ -191,7 +195,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.239.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.240.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

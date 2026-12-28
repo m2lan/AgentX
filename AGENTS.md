@@ -428,6 +428,8 @@
 
 - Chrome Chat取消/Stop回归（v0.239）：v0.237–v0.238修改agentx-chat初始AbortSignal传播与Stop按钮状态后，用当前v0.238组件/验收页与0.235.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK、审批、聊天发送/完成/事件/气泡、iframe、列表迭代器）；无源码/测试/配置改动。Chrome日志target/browser-acceptance-v0239-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_22e95a814a704873a742920e3c74761b、chatRun=run_5a6e06b6632c4bfb9a718ef18b792f74、iframeRun=run_626e5ced9c6e4a82965fbe29e69d8e13；exit0。与Edge v0.238复验target/browser-acceptance-v0238-full.log共同覆盖双浏览器。无Java/SDK/测试改动，Node沿用v0.238 25/25/tsc0、Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.225 329/329。
 
+- SDK取消契约文档汇总（v0.240）：embed-sdk README顶部新增取消与AbortSignal总览：所有公开网络方法接受可选signal并透传fetch；waitForRun每次轮询GET共用同一signal；agentx-chat一次发送的createSession/startRun/streamRun/waitForRun共用同一controller.signal；opaque cursor迭代器每轮throwIfAborted；AbortSignal仅取消客户端等待/传输不能撤销服务端已接受动作，不自动重试/重连；Chat新消息清空旧runId，当前startRun返回runId前Stop禁用，可用后Stop调服务端cancelRun。README当前边界补v0.230–v0.235全网络方法signal、v0.237–v0.238 Chat行为及v0.228/v0.233/v0.239双浏览器smoke现状。仅文档/版本，无代码/测试/API/DB改动；沿用v0.238 Node25/25/tsc0、v0.236 Maven329/325/4 skipped、PG v0.225 329/329。
+
 ## 验证
 
 ```powershell
