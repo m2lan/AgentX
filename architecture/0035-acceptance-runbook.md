@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.238）
+# 验收运行手册与当前状态（v0.239）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -194,6 +194,7 @@
 | 当前树 Maven 与 0.235 JAR 浏览器复验（v0.236） | 通过（2026-12-28） | 默认 Maven **329 run / 0 fail / 0 error / 4 skipped**；package 生成 0.235 JAR；以该新 JAR 跑 Edge smoke exit 0；PostgreSQL 沿用 v0.225 基线 |
 | Chat 初始请求 AbortSignal 传播（v0.237） | 通过（2026-12-28） | `sendMessage` 将同一 controller.signal 传给 createSession/startRun（连同既有 streamRun/waitForRun）；Node chat 测试断言全部消息请求共用同一 AbortSignal；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | Chat Stop 按钮与 runId 生命周期修复（v0.238） | 通过（2026-12-28） | 新消息开始时清空 runId，startRun 返回前 Stop 禁用；收到当前 runId 后才启用；避免无作用或取消旧 run；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| Chrome Chat 取消/Stop 回归（v0.239） | 通过（2026-12-28） | 当前 v0.238 组件/验收页与 0.235 JAR 显式 Chrome 159 完整 smoke，exit 0，`browserName=chrome`；无源码/测试改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -223,7 +224,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.238.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.239.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1159,6 +1160,10 @@ chat Node 测试 fake transport 记录 `init.signal`；既有首次发送用例�
 
 原 `sendMessage` 未在新消息开始时清空 `_runId`，`_setBusy(true)` 只要 busy 就启用 Stop：新消息的 createSession/startRun 尚未返回时点击 Stop 可能用上一条 runId 调 `cancelRun`；首条消息时 `_runId=null` 则 Stop 可见但调用无作用。现 `sendMessage` 开始新发送前 `this._runId=null`；`_setBusy(busy)` 中 `this._cancel.disabled = !busy || !this._runId`；`startRun` 成功设置 `_runId` 后立刻 `_cancel.disabled=false`。因此 Stop 只在当前 runId 已知且发送中可用。不改变显式 `cancel()` 语义或服务端状态机；不增加自动取消/重试。
 chat Node 测试扩展（总 25 不变）：首次发送后立即断言 `runId===null` 且 Stop disabled；Escape 取消用例先 `_runId=null/_setBusy(true)` 断言 disabled 且 `cancel()` 返回 null，再设置 runId 并 `_setBusy(true)` 断言 enabled 后继续既有取消断言。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0238-*.log`。0.235 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0238-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_bb77209061124322bc2611dabab42cf2`、`chatRun=run_9516cc2b1c7541a8a0580f7d8f2ca198`、`iframeRun=run_c4fbdbd64cdf4e21924b0287dd92d83c`。无 Java 改动：Maven 沿用 v0.236 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
+
+## 195. Chrome Chat 取消/Stop 回归（已验证，v0.239）
+
+v0.237–v0.238 修改 `<agentx-chat>` 的初始请求 AbortSignal 传播与 Stop 按钮状态后，使用当前 v0.238 组件/验收页和 0.235.0 JAR，以 `-BrowserPath` 指定 Chrome 159.0.8154.113 运行完整真实无头 smoke（SDK、审批、聊天发送/完成/事件/气泡、iframe、列表迭代器），无源码/测试/配置改动。Chrome 日志 `target/browser-acceptance-v0239-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_22e95a814a704873a742920e3c74761b`、`chatRun=run_5a6e06b6632c4bfb9a718ef18b792f74`、`iframeRun=run_626e5ced9c6e4a82965fbe29e69d8e13`；exit 0。与 Edge v0.238 复验 `target/browser-acceptance-v0238-full.log` 共同覆盖双浏览器。无 Java/SDK/测试改动：Node 沿用 v0.238 **25/25**/tsc 0；Maven 沿用 v0.236 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
 
 ## 解除阻塞后需要补的记录
 

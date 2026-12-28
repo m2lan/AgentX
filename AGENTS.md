@@ -426,6 +426,8 @@
 
 - Chat Stop按钮与runId生命周期修复（v0.238）：sendMessage通过非空/非发送中检查后、新发送前this._runId=null（公开runId getter启动新消息阶段返回null，startRun返回后设置新runId）；_setBusy(busy)令this._cancel.disabled=!busy||!this._runId；startRun成功设_runId后立刻_cancel.disabled=false，Stop只在当前runId已知且发送中可用，防止无作用或误取消旧run。不改变显式cancel()调用语义或服务端状态机，不增加自动取消/重试。chat Node测试扩展（总25不变）：首次发送后立即断言runId===null且Stop disabled；Escape取消用例先_runId=null/_setBusy(true)断言disabled且cancel()null，再设置runId+_setBusy(true)断言enabled后继续既有断言。Node25/25、tsc0，日志target/node-v0238-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0238-full.log（browserName=msedge、sdkRun=run_bb77209061124322bc2611dabab42cf2、chatRun=run_9516cc2b1c7541a8a0580f7d8f2ca198、iframeRun=run_c4fbdbd64cdf4e21924b0287dd92d83c）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.225 329/329。
 
+- Chrome Chat取消/Stop回归（v0.239）：v0.237–v0.238修改agentx-chat初始AbortSignal传播与Stop按钮状态后，用当前v0.238组件/验收页与0.235.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK、审批、聊天发送/完成/事件/气泡、iframe、列表迭代器）；无源码/测试/配置改动。Chrome日志target/browser-acceptance-v0239-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_22e95a814a704873a742920e3c74761b、chatRun=run_5a6e06b6632c4bfb9a718ef18b792f74、iframeRun=run_626e5ced9c6e4a82965fbe29e69d8e13；exit0。与Edge v0.238复验target/browser-acceptance-v0238-full.log共同覆盖双浏览器。无Java/SDK/测试改动，Node沿用v0.238 25/25/tsc0、Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell
