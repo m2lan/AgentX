@@ -1208,6 +1208,8 @@ mvn -pl agentx-core -am test
 
 **v0.299 Full 验收结果（提交 `b129a9b`，干净工作区）**：`./scripts/verify-all.ps1 -Profile Full -NodePath <node22>` 退出码 0，报告为 `target/verification/20261228-094534-69c59b39/report.json` / `summary.md`。步骤 `dependency-check`、`maven-package`、`sdk-test`、`sdk-typecheck`、`node-host`、`console-test`、`console-typecheck`、`console-build`、`postgres`、`mcp-sdk`、`admin-observability`、`browser-matrix`、`console-e2e` 全部通过；PostgreSQL 16 实库全量 **349/349、0 skipped**，JAR `agentx-server-0.299.0-SNAPSHOT.jar` SHA-256 `3e332be86b9245afcda8fccff981c68d1b0e3f12418ad45bf89e165b532409f9`，报告 `workspaceDirty=false` 且脱敏检查通过。缺 Docker 场景由 `verify-all.tests.ps1` 的阻塞用例覆盖；真实外部 MCP/业务系统和在线模型验收仍单列，不由该报告推断。
 
+**干净检出复现（提交 `b129a9b`）**：在独立 `git worktree` 中对没有 `node_modules`/`target`/`dist` 的提交运行 `-Profile Local` 退出码 0，全部 10 个步骤通过（包含 `sdk-install` 与 `console-install` 两次 `npm ci`、SDK/控制台单测与类型检查、Node 宿主、控制台构建），报告 `target/verification/20261228-094926-9ea67c48-clean-worktree/report.json`（`workspaceDirty=false`）。
+
 以下为早期版本使用项目内 `target/build-m2` Maven 仓库的历史记录。
 
 - 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**322 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
