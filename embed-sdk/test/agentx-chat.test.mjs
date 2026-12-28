@@ -127,8 +127,10 @@ test('Web Component creates a session, streams text into a bubble and emits even
   await assert.rejects(element.renameSession('too early'), /No active session/);
 
   const pending = element.sendMessage('hello', { idempotencyKey: 'chat-idem-1' });
+  assert.equal(element.isSending, true);
   const [run, returnedRun] = await Promise.all([completed, pending]);
   assert.deepEqual(returnedRun, run);
+  assert.equal(element.isSending, false);
   const renamed = await element.renameSession('  New title  ');
 
   assert.equal(run.status, 'succeeded');

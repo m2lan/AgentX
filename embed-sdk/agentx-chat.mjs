@@ -243,6 +243,10 @@ export class AgentXChatElement extends BaseElement {
     return this._runId;
   }
 
+  get isSending() {
+    return this._sending;
+  }
+
   newSession() {
     this._abort?.abort();
     this._sessionId = null;

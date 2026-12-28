@@ -344,6 +344,8 @@
 
 - 真实浏览器时间上界过滤验收（v0.197）：browser-host.html在session updatedAfter检查后新增listSessions({updatedAfter:now-5m,updatedBefore:now+1h,limit:50})须含刚创建session；listSessions({updatedBefore:now-5m,limit:50})不含；invalid updatedBefore='not-a-time'捕获400/invalid_request。run createdAfter块后新增listRuns({status:'succeeded',createdAfter:now-5m,createdBefore:now+1h,limit:50})须含started.runId；listRuns({createdBefore:now-5m,limit:50})不含；invalid createdBefore='not-a-time'捕获400/invalid_request。报告新增sessionsUpdatedBeforeFiltered=true、runsCreatedBeforeFiltered=true。仅验收无生产改动；0.196 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0197.log，全相关检查true、lastSequence=7、theme=#111827）。无Java改动，Maven沿用v0.196 326/322/4 skipped、Node/tsc23/0、PG v0.196 326/326（55511）保持。
 
+- Web Component isSending 只读 getter（v0.198）：AgentXChatElement新增 get isSending(){return this._sending;}，发送/取消处理期间true、结束false；无setter、不暴露token/client，不改变sendMessage/cancel/事件/DOM/aria-busy；d.mts readonly isSending:boolean，embed README同步。chat首测试在const pending=element.sendMessage(...)后断言element.isSending===true，在Promise.all后false。无Java改动；Node23/tsc0（node-v0198 logs），Maven沿用v0.196 326/322/4 skipped，PG v0.196 326/326（55511）与v0.197浏览器验收保持。
+
 ## 验证
 
 ```powershell

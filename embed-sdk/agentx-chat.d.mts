@@ -26,6 +26,7 @@ export class AgentXChatElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
   readonly sessionId: string | null;
   readonly runId: string | null;
+  readonly isSending: boolean;
   newSession(): void;
   cancel(): Promise<RunView | null>;
   sendMessage(
