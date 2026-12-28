@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.206）
+# 验收运行手册与当前状态（v0.207）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -162,6 +162,7 @@
 | run events 截断后续 sequence（v0.204） | 通过（2026-12-28） | `limit` 截断时响应头 `X-AgentX-Run-Event-Next-After` 为最后返回 sequence，未截断无该头并加入 CORS exposedHeaders；SDK `listEventsPage` 返回 `{items,nextAfter}`；Maven 326/322，Node 23；PostgreSQL 16（55513）**326/326** 全绿 |
 | 真实浏览器 events 分页响应头验收（v0.205） | 通过（2026-12-28） | 0.204 JAR 实跑 exit 0：`listEventsPage` 截断页 `nextAfter===items[0].sequence`、续取余下 delta 且末页 `nextAfter===null`；新增 `eventsPageCursor=true`；完整 node 证据 `target/browser-acceptance-v0205-full.log`，无代码改动 |
 | run approvals 列表 cursor 分页（v0.206） | 通过（2026-12-28） | `GET /v1/runs/{runId}/approvals?limit&cursor` 截断时 `X-AgentX-Approval-Next-Cursor` 为最后 `(createdAt,approvalId)` keyset，无截断无头；沿用 owner/approver 授权与 status/toolName/PENDING 归一化；SDK `listApprovalsPage`；Maven 326/322，Node 23；PostgreSQL 16（55514）**326/326** 全绿 |
+| 审批投票历史 cursor 分页（v0.207） | 通过（2026-12-28） | votes GET 新增 `cursor`，`limit` 截断时 `X-AgentX-Approval-Vote-Next-Cursor` 为最后 `(decidedAt,approverExternalUserId)` keyset，无截断无头并加入 CORS exposedHeaders；沿用 run/approval 归属与可见性；SDK `listApprovalVotesPage`；Maven 326/322，Node 23；PostgreSQL 16（55515）**326/326** 全绿 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -191,7 +192,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.206.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.207.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -980,6 +981,11 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 
 新增 core record `ToolApprovalPage(List<ToolApproval> items, String nextCursor)`。`ToolApprovalService.listPage(runId,status,toolName,limit,cursor)` 复用 status/toolName/limit 校验、非 RUNNING run 的 PENDING→CANCELLED 归一化与 `approvals.findByRun` 的 `(created_at, approval_id)` 升序；`cursor` 用 `PendingApprovalCursor.decode` 校验长度/格式，非法返回 400 `invalid_request`，过滤后只保留严格位于 `(createdAt,approvalId)` 之后的记录；`filtered.size()>limit` 时返回前 limit 条并把 `nextCursor` 设为最后一条的 keyset 位置，否则 null（未带 limit 不产生 next）。旧 `list(...limit)` 委托 `listPage(...null).items()`，旧 `list(Principal,...)` 委托 `listPage(Principal,...null).items()`；`listPage(Principal,...)` 先 `requireViewableRun`（owner 或同 tenant/workspace/agent 的 approver；否则 404）。`ApprovalController` 的 run approvals GET 改为 `ResponseEntity<List<ToolApprovalView>>`，新增可选 `cursor`，截断时用既有 `NEXT_CURSOR_HEADER`=`X-AgentX-Approval-Next-Cursor`（CORS 已暴露；不是授权凭证，无截断/未带 limit 不返回）。SDK `listApprovalsPage(runId,{status,toolName,limit,cursor})` 用 `requestWithMeta` 返回 `{items,nextCursor}`；`listApprovals` 仍返回数组但可选透传 cursor；`.d.mts`/README 同步。无 schema/迁移/新事件。
 测试扩展 `ToolApprovalApiTest`（limit=1 返回 header、cursor 下一页只第二审批且无 header、invalid cursor 400）与 SDK mock（`listApprovalsPage` query 顺序与 header → `{items,nextCursor:'cur_run'}`；旧 helper 保留）。默认 Maven **326/322/4 skipped**（`target/maven-test-v0206.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0206-*.log`），真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55514` 全量 **326/326**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0206.log`。
+
+## 163. 审批投票历史 cursor 分页（已验证，v0.207）
+
+新增 core `ApprovalVoteCursor(Instant decidedAt, String approverExternalUserId)`（v1 URL-safe base64，approver id 内层 base64 避免冒号歧义）与 `ApprovalVotePage(items,nextCursor)`。`ToolApprovalService.votesPage(Principal,runId,approvalId,limit,cursor)` 先 `requireViewableRun`，按 approvalId 查找且 runId 必须匹配否则 404；limit 仍 1–200 否则 400；cursor 复用 `MAX_CURSOR_LENGTH`/非法 400 `invalid_request`；在 `approvals.votes` 既有 `(decidedAt,approverExternalUserId)` 升序上只保留严格位于 cursor 之后的票；`limit` 截断时 nextCursor 为最后一条位置，否则 null（未带 limit 无 next）。旧 `votes(...limit)` 委托 votesPage(...null).items()。`ApprovalController.votes` 返回 `ResponseEntity<List<ApprovalVoteView>>`，新增 `cursor`，截断设置新常量 `X-AgentX-Approval-Vote-Next-Cursor`，无截断/未带 limit 不设置；该头加入 CORS exposedHeaders（不使用 `*`），不是授权凭证且每次重新执行归属/可见性检查。SDK `listApprovalVotesPage(runId,approvalId,{limit,cursor})` 用 `requestWithMeta` 返回 `{items,nextCursor}`；`listApprovalVotes` 仍返回数组但可选透传 cursor；`.d.mts`/README 同步。无 schema/迁移/新事件。
+测试扩展 JDBC `ToolApprovalServiceTest`（两票 votesPage limit=1：第一页 alice+nextCursor、第二页 bob 且 nextCursor null、invalid cursor 400）与 SDK mock（votes page query `?limit=1&cursor=vote_cur`、header→nextCursor `vote_next`，旧 listApprovalVotes(limit=1) 仍返回数组）。默认 Maven **326/322/4 skipped**（`target/maven-test-v0207.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0207-*.log`），真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55515` 全量 **326/326**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0207.log`。
 
 ## 解除阻塞后需要补的记录
 

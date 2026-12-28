@@ -168,6 +168,19 @@ class ToolApprovalServiceTest {
             owner, created.run().runId(), pending.approvalId(), 1);
         assertEquals(1, limitedVotes.size());
         assertEquals("alice", limitedVotes.get(0).approverExternalUserId());
+        var firstVotePage = quorum.votesPage(
+            owner, created.run().runId(), pending.approvalId(), 1, null);
+        assertEquals("alice", firstVotePage.items().get(0).approverExternalUserId());
+        assertNotNull(firstVotePage.nextCursor());
+        var secondVotePage = quorum.votesPage(
+            owner, created.run().runId(), pending.approvalId(), 1,
+            firstVotePage.nextCursor());
+        assertEquals("bob", secondVotePage.items().get(0).approverExternalUserId());
+        assertNull(secondVotePage.nextCursor());
+        assertEquals(PlatformException.Code.INVALID_REQUEST, assertThrows(
+            PlatformException.class,
+            () -> quorum.votesPage(owner, created.run().runId(), pending.approvalId(), 1,
+                "not-a-cursor")).code());
         assertEquals(PlatformException.Code.INVALID_REQUEST, assertThrows(
             PlatformException.class,
             () -> quorum.votes(owner, created.run().runId(), pending.approvalId(), 0)).code());

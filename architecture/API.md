@@ -224,7 +224,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 `approvalsReceived` 是 V10 投票表中该审批已记录的不同批准人数，`requiredApprovals` 是当前配置的批准门槛（默认 1）。`decisionReason` 是最终审批决定的可选纯文本理由（v0.60，trim 后最多 500 字符；未提供/空白为 null）；多审批门槛下为最后一票的理由。`status` 可能是 `pending`、`approved`、`rejected`、`cancelled`、`expired`、`executed` 或 `failed`。run 不再为 `running` 时，遗留的 `pending` 记录会被规范化为 `cancelled`；`approved` 之后的写操作可能已经开始，不能撤销。
 
-### GET /v1/runs/{runId}/approvals/{approvalId}/votes（v0.64；v0.190 增加 limit）
+### GET /v1/runs/{runId}/approvals/{approvalId}/votes（v0.64；v0.190 增加 limit；v0.207 增加 cursor）
 
 只读返回该审批的已记录 quorum 票（V10 `agentx_tool_approval_vote`），按 `(decidedAt, approverExternalUserId)` 升序：
 
@@ -235,7 +235,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 ]
 ```
 
-需要与 `GET /v1/runs/{runId}/approvals` 相同的 embed token 可见性：run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体；未知 run/approval、run 与 approval 不匹配或越权统一返回 `404`。只返回已记录的批准票（同一 externalUserId 重复投票幂等不新增）；拒绝不记票、普通拒绝的 `decisionReason` 仍从审批视图读取；JDBC 单审批门槛批准也会记录一票。理由可为 null，无审批 arguments/事件内容，无分页游标。v0.190 可选 `limit`：整数 1–200，否则 400；在既有可见性/审批归属校验后按原 `(decidedAt, approverExternalUserId)` 升序返回前 N 条，不新增响应头/字段/事件。
+需要与 `GET /v1/runs/{runId}/approvals` 相同的 embed token 可见性：run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体；未知 run/approval、run 与 approval 不匹配或越权统一返回 `404`。只返回已记录的批准票（同一 externalUserId 重复投票幂等不新增）；拒绝不记票、普通拒绝的 `decisionReason` 仍从审批视图读取；JDBC 单审批门槛批准也会记录一票。理由可为 null，无审批 arguments/事件内容。v0.190 可选 `limit`：整数 1–200，否则 400；在既有可见性/审批归属校验后按原 `(decidedAt, approverExternalUserId)` 升序返回前 N 条。v0.207 起，因 `limit` 截断时响应头 `X-AgentX-Approval-Vote-Next-Cursor` 给出本次最后一条的 opaque keyset 位置，作为下一次 `cursor`；无截断/未带 limit 不返回该头，响应体仍是 `ApprovalVoteView[]`（无 offset）。可选 `cursor` 严格只返回该位置之后的票，可与 limit 组合；空/过长/非法 cursor 返回 `400 invalid_request`。该头已加入 CORS exposedHeaders（不使用 `*`），不是授权凭证，每次仍重新执行 run/approval 归属与可见性；不新增事件字段/表/迁移。
 
 ### GET /v1/approvals/pending
 

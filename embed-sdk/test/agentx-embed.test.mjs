@@ -592,11 +592,17 @@ test('approval helpers use the public approval endpoints and pending cursor head
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
       }]));
     } else if (url.pathname === '/v1/runs/run_1/approvals/apr_1/votes') {
-      json(response, 200, [{
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...(url.searchParams.get('limit') === '1'
+          ? { 'X-AgentX-Approval-Vote-Next-Cursor': 'vote_next' }
+          : {}),
+      });
+      response.end(JSON.stringify([{
         approverExternalUserId: 'approver-1',
         decidedAt: '2026-12-26T00:00:00Z',
         reason: 'looks good',
-      }]);
+      }]));
     } else if (url.pathname === '/v1/approvals/pending') {
       response.writeHead(200, {
         'Content-Type': 'application/json',
@@ -655,6 +661,19 @@ test('approval helpers use the public approval endpoints and pending cursor head
     assert.equal(seen[6].authorization, 'Bearer embed-token');
     await client.listApprovalVotes('run_1', 'apr_1', { limit: 1 });
     assert.equal(seen.at(-1).search, '?limit=1');
+    const votePage = await client.listApprovalVotesPage('run_1', 'apr_1', {
+      limit: 1,
+      cursor: 'vote_cur',
+    });
+    assert.deepEqual(votePage, {
+      items: [{
+        approverExternalUserId: 'approver-1',
+        decidedAt: '2026-12-26T00:00:00Z',
+        reason: 'looks good',
+      }],
+      nextCursor: 'vote_next',
+    });
+    assert.equal(seen.at(-1).search, '?limit=1&cursor=vote_cur');
     const filteredApprovals = await client.listApprovals('run_1', {
       status: 'pending',
       toolName: 'create_refund',

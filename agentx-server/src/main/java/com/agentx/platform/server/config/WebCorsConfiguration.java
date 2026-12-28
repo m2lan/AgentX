@@ -38,6 +38,7 @@ public class WebCorsConfiguration {
                     .exposedHeaders(
                         AuditController.NEXT_CURSOR_HEADER,
                         ApprovalController.NEXT_CURSOR_HEADER,
+                        ApprovalController.NEXT_VOTE_CURSOR_HEADER,
                         SessionController.NEXT_CURSOR_HEADER,
                         RunController.NEXT_CURSOR_HEADER,
                         RunController.NEXT_EVENT_AFTER_HEADER)

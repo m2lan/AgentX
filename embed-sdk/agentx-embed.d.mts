@@ -184,8 +184,13 @@ export class AgentXEmbedClient {
   listApprovalVotes(
     runId: string,
     approvalId: string,
-    options?: { limit?: number }
+    options?: { limit?: number; cursor?: string }
   ): Promise<ApprovalVoteView[]>;
+  listApprovalVotesPage(
+    runId: string,
+    approvalId: string,
+    options?: { limit?: number; cursor?: string }
+  ): Promise<{ items: ApprovalVoteView[]; nextCursor: string | null }>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
   listUserConnections(): Promise<OAuthUserConnectionView[]>;
   startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;

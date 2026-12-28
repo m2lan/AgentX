@@ -471,6 +471,21 @@ public final class ToolApprovalService implements ToolApprovalGate {
         String approvalId,
         Integer requestedLimit
     ) {
+        return votesPage(actor, runId, approvalId, requestedLimit, null).items();
+    }
+
+    /**
+     * Returns vote history in (decidedAt, approverExternalUserId) order,
+     * optionally starting strictly after an opaque keyset cursor and capped to
+     * a page size after the same run/approval visibility checks.
+     */
+    public ApprovalVotePage votesPage(
+        Principal actor,
+        String runId,
+        String approvalId,
+        Integer requestedLimit,
+        String cursor
+    ) {
         requireViewableRun(actor, runId);
         approvals.findById(approvalId)
             .filter(found -> found.runId().equals(runId))
@@ -478,11 +493,22 @@ public final class ToolApprovalService implements ToolApprovalGate {
         if (requestedLimit != null && (requestedLimit < 1 || requestedLimit > 200)) {
             throw PlatformException.invalid("limit must be between 1 and 200");
         }
-        List<ApprovalVote> votes = approvals.votes(approvalId);
-        if (requestedLimit != null && votes.size() > requestedLimit) {
-            return votes.subList(0, requestedLimit);
+        ApprovalVoteCursor after = cursor == null ? null : decodeVoteCursor(cursor);
+        List<ApprovalVote> filtered = approvals.votes(approvalId).stream()
+            .filter(vote -> after == null
+                || vote.decidedAt().isAfter(after.decidedAt())
+                || (vote.decidedAt().equals(after.decidedAt())
+                    && vote.approverExternalUserId()
+                        .compareTo(after.approverExternalUserId()) > 0))
+            .toList();
+        if (requestedLimit != null && filtered.size() > requestedLimit) {
+            List<ApprovalVote> page = filtered.subList(0, requestedLimit);
+            ApprovalVote last = page.get(page.size() - 1);
+            return new ApprovalVotePage(
+                page, new ApprovalVoteCursor(
+                    last.decidedAt(), last.approverExternalUserId()).encode());
         }
-        return votes;
+        return new ApprovalVotePage(filtered, null);
     }
 
     /**
@@ -546,6 +572,17 @@ public final class ToolApprovalService implements ToolApprovalGate {
         }
         try {
             return PendingApprovalCursor.decode(cursor);
+        } catch (IllegalArgumentException exception) {
+            throw PlatformException.invalid("cursor is invalid");
+        }
+    }
+
+    private static ApprovalVoteCursor decodeVoteCursor(String cursor) {
+        if (cursor.length() > MAX_CURSOR_LENGTH) {
+            throw PlatformException.invalid("cursor is invalid");
+        }
+        try {
+            return ApprovalVoteCursor.decode(cursor);
         } catch (IllegalArgumentException exception) {
             throw PlatformException.invalid("cursor is invalid");
         }

@@ -2,6 +2,7 @@ package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.approval.ApprovalBatchResult;
 import com.agentx.platform.core.approval.ApprovalDecision;
+import com.agentx.platform.core.approval.ApprovalVotePage;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalPage;
 import com.agentx.platform.core.approval.ToolApprovalService;
@@ -43,6 +44,8 @@ import java.util.List;
 public class ApprovalController {
 
     public static final String NEXT_CURSOR_HEADER = "X-AgentX-Approval-Next-Cursor";
+    public static final String NEXT_VOTE_CURSOR_HEADER =
+        "X-AgentX-Approval-Vote-Next-Cursor";
 
     private final RequestAuthentication authentication;
     private final ToolApprovalService approvals;
@@ -75,17 +78,24 @@ public class ApprovalController {
     }
 
     @GetMapping("/runs/{runId}/approvals/{approvalId}/votes")
-    public List<ApprovalVoteView> votes(
+    public ResponseEntity<List<ApprovalVoteView>> votes(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
         @PathVariable String approvalId,
-        @RequestParam(name = "limit", required = false) Integer limit
+        @RequestParam(name = "limit", required = false) Integer limit,
+        @RequestParam(name = "cursor", required = false) String cursor
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.votes(principal, runId, approvalId, limit).stream()
+        ApprovalVotePage page = approvals.votesPage(
+            principal, runId, approvalId, limit, cursor);
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (page.nextCursor() != null) {
+            response.header(NEXT_VOTE_CURSOR_HEADER, page.nextCursor());
+        }
+        return response.body(page.items().stream()
             .map(vote -> new ApprovalVoteView(
                 vote.approverExternalUserId(), vote.decidedAt(), vote.reason()))
-            .toList();
+            .toList());
     }
 
     /**
