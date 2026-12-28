@@ -158,6 +158,7 @@ test('Web Component creates a session, streams text into a bubble and emits even
   assert.ok(requests.every((request) =>
     request.authorization === 'Bearer embed-token' || request.path.endsWith('/events/stream')));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
+  assert.equal(element.isSending, false);
   element.remove();
 });
 
@@ -173,6 +174,7 @@ test('Web Component shows a safe error bubble and emits agentx-error for a 429',
   const pending = element.sendMessage('hello');
   const [error, result] = await Promise.all([errorEvent, pending]);
   assert.equal(result, null);
+  assert.equal(element.isSending, false);
 
   assert.equal(error.code, 'too_many_requests');
   assert.equal(error.status, 429);

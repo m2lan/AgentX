@@ -348,6 +348,8 @@
 
 - 真实浏览器 chat isSending 状态验收（v0.199）：browser-host.html在chat.sendMessage(message,{idempotencyKey})后、等待完成前断言chat.isSending===true（紧邻aria-busy true检查）；在await chatCompleted与await sent后断言chat.isSending===false；报告新增chatIsSendingState=true。仅验收无生产改动；0.196 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0199.log，chatIsSendingState=true/chatIdempotencyReplayed=true/chatSendReturnedRun=true/chatIdentityGetters=true/sessionsUpdatedBeforeFiltered=true/runsCreatedBeforeFiltered=true/eventsLimitFiltered=true/approvalLimitFiltered=true/lastSequence=7/theme=#111827）。无Java改动，Maven沿用v0.196 326/322/4 skipped、Node/tsc23/0、PG v0.196 326/326（55511）保持。
 
+- chat isSending 错误后复位测试（v0.200）：agentx-chat.test.mjs正常流程完成后断言element.isSending===false；429错误流程在Promise.all([errorEvent,pending])后断言result===null且element.isSending===false；仅测试无生产改动。Node23/tsc0（node-v0200 logs）；无Java改动，Maven沿用v0.196 326/322/4 skipped，PG v0.196 326/326（55511）与v0.199浏览器验收保持。
+
 ## 验证
 
 ```powershell
