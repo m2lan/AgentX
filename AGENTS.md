@@ -354,6 +354,8 @@
 
 - 跨 session 当前主体 run 列表（v0.202）：GET /v1/runs需当前embed token，返回当前token tenant/workspace/agent/externalUserId四字段拥有的跨session RunView[]，按(createdAt DESC,runId DESC) keyset；可选limit默认50 1..200、cursor(X-AgentX-Run-Next-Cursor)、status大小写不敏感、createdAfter/createdBefore严格边界ISO-8601否则400，AND且keyset/LIMIT前收窄。RunStore.listOwned(...四owner字段,beforeCreatedAt,beforeRunId,limit,status,createdAfter,createdBefore)默认抛不支持；InMemory精确四字段过滤，JdbcRunStore参数化WHERE四字段+status/时间/keyset/limit，不新增schema。RunService.listOwnedRuns(4/5/6参)复用RunCursor/limit/status校验且只从Principal取owner；RunController新增GET /v1/runs字面路由。SDK listOwnedRuns仅非null时按limit,cursor,status,createdAfter,createdBefore附query并解包X-AgentX-Run-Next-Cursor，d.mts同步。不是admin全局视图，不返回input/prompt/参数/结果；单session ownership校验不变。测试RunServiceTest跨session keyset三页+status/时间/Bob排除+非法limit/cursor；JdbcRunStoreListBySessionTest H2跨session keyset/窗口/Bob隔离；PlatformApiTest成功含runId与invalid createdBefore400；SDK query断言。默认Maven326/322/4 skipped、Node23/tsc0、PG16端口55512 326/326全绿（v0202 logs）。
 
+- 真实浏览器 owned run 列表验收（v0.203）：browser-host.html在run createdBefore检查后调用client.listOwnedRuns({limit:50,status:'succeeded',createdAfter:now-5m,createdBefore:now+1h})并断言items含started.runId；调用listOwnedRuns({limit:50,createdBefore:'not-a-time'})捕获断言400/invalid_request；报告新增ownedRunsListed=true。仅验收无生产改动；0.202 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0203.log，ownedRunsListed=true/runsCreatedBeforeFiltered=true/chatIsSendingState=true/chatIdempotencyReplayed=true/eventsLimitFiltered=true/approvalLimitFiltered=true/lastSequence=7/theme=#111827）。无Java改动，Maven沿用v0.202 326/322/4 skipped、Node/tsc23/0、PG v0.202 326/326（55512）保持。
+
 ## 验证
 
 ```powershell

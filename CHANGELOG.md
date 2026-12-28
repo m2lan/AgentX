@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.202 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.203 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -201,3 +201,4 @@
 - **v0.200**：chat 错误与完成路径补充 `isSending` 复位为 false 的测试。
 - **v0.201**：README 当前边界同步近期嵌入 SDK/Web Component/过滤增量，仍明确未实现的 UI 与验收边界。
 - **v0.202**：新增 `GET /v1/runs` 跨 session 当前主体 run 列表（keyset、status、createdAt 上下界）与 SDK `listOwnedRuns`。
+- **v0.203**：真实浏览器 smoke 验证 `listOwnedRuns` 的真实服务过滤与非法时间 400。

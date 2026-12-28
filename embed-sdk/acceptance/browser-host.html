@@ -414,6 +414,27 @@ try {
       || pastRuns.items.some((item) => item.runId === started.runId)) {
     throw new Error('listRuns createdBefore did not exclude the recent run');
   }
+  const ownedRuns = await client.listOwnedRuns({
+    limit: 50,
+    status: 'succeeded',
+    createdAfter: new Date(Date.now() - 300_000).toISOString(),
+    createdBefore: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  if (!Array.isArray(ownedRuns.items)
+      || !ownedRuns.items.some((item) => item.runId === started.runId)) {
+    throw new Error('listOwnedRuns did not include the recent run');
+  }
+  let invalidOwnedBeforeStatus = 0;
+  let invalidOwnedBeforeCode = '';
+  try {
+    await client.listOwnedRuns({ limit: 50, createdBefore: 'not-a-time' });
+  } catch (error) {
+    invalidOwnedBeforeStatus = error?.status || 0;
+    invalidOwnedBeforeCode = error?.code || '';
+  }
+  if (invalidOwnedBeforeStatus !== 400 || invalidOwnedBeforeCode !== 'invalid_request') {
+    throw new Error('listOwnedRuns did not reject an invalid createdBefore filter');
+  }
   let invalidCreatedAfterStatus = 0;
   let invalidCreatedAfterCode = '';
   try {
@@ -664,6 +685,7 @@ try {
     `runsStatusFiltered=true`,
     `runsCreatedAfterFiltered=true`,
     `runsCreatedBeforeFiltered=true`,
+    `ownedRunsListed=true`,
     `sdkRenamed=true`,
     `chatRenamed=true`,
     `chatSendReturnedRun=true`,

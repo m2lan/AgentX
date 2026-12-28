@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.202）
+# 验收运行手册与当前状态（v0.203）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -158,6 +158,7 @@
 | chat isSending 错误后复位测试（v0.200） | 通过（2026-12-28） | chat 429 错误流程断言 `sendMessage` resolve null 后 `isSending===false`，正常完成流程同样断言 false；仅测试无生产改动；Node 23/tsc 0 |
 | 嵌入体验边界与近期增量同步（v0.201） | 文档同步（2026-12-28） | README 当前边界补充 sendMessage/cancel RunView、只读 getters、幂等键、各 limit/时间上界；仍明确无完整 UI/审批面板/跨浏览器矩阵/CSP 验收；无代码改动 |
 | 跨 session 当前主体 run 列表（v0.202） | 通过（2026-12-28） | `GET /v1/runs` 按 token 四字段拥有跨 session run，keyset/status/createdAt 上下界；SDK `listOwnedRuns`；H2+服务+API+SDK 测试；Maven 326/322，Node 23；PostgreSQL 16（55512）**326/326** 全绿，日志 `target/postgres-acceptance-v0202.log` |
+| 真实浏览器 owned run 列表验收（v0.203） | 通过（2026-12-28） | 0.202 JAR 实跑 exit 0：`listOwnedRuns({status:'succeeded',createdAfter:now-5m,createdBefore:now+1h,limit:50})` 包含刚完成 run，非法 `createdBefore` 返回 400 `invalid_request`；新增 `ownedRunsListed=true`；仅验收无代码改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -187,7 +188,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.202.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.203.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -958,6 +959,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 
 `GET /v1/runs` 需要当前 embed bearer token；返回仅当前 token `tenant/workspace/agent/externalUserId` 四字段拥有的跨 session `RunView[]`，按 `(createdAt DESC, runId DESC)` keyset；可选 `limit`（默认 50，1–200）、`cursor`（`X-AgentX-Run-Next-Cursor`）、`status`（大小写不敏感，其它 400）、`createdAfter`/`createdBefore`（带偏移 ISO-8601，否则 400 并指出字段；严格 `>`/`<`，可相等为空窗口）；过滤在 keyset/LIMIT 前以 AND 收窄。`RunStore.listOwned(...四 owner 字段,beforeCreatedAt,beforeRunId,limit,status,createdAfter,createdBefore)` 默认抛不支持；`InMemoryRunStore` 精确过滤四字段，`JdbcRunStore` 参数化 `WHERE tenant_id=? AND workspace_id=? AND external_user_id=? AND agent_id=?`；`RunService.listOwnedRuns` 4/5/6 参从认证 Principal 取 scope 并复用 RunCursor/limit/status 校验；`RunController` 新增 `@GetMapping("/runs")` 字面路由（与 `/v1/runs/{runId}` 不冲突）；SDK `listOwnedRuns({limit,cursor,status,createdAfter,createdBefore})` 调公开 `/v1/runs`，非 null 参数按 listRuns 顺序附 query，解包同名 nextCursor；`.d.mts` 同步。不是 admin 全局视图，不返回 input/prompt/参数/结果；单 session ownership 校验不变；无 schema/迁移/新事件。
 测试扩展 `RunServiceTest`（同主体跨 session 三页 keyset、status+时间窗口、Bob run 排除、非法 limit/cursor）、`JdbcRunStoreListBySessionTest`（H2 跨 session keyset/状态窗口/Bob 隔离）、`PlatformApiTest`（成功含 runId、invalid createdBefore 400）与 SDK listRuns test（`/v1/runs`、query 顺序、Authorization、nextCursor null）。默认 Maven **326/322/4 skipped**（`target/maven-test-v0202.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0202-*.log`），真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55512` 全量 **326/326**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0202.log`。
+
+## 159. 真实浏览器 owned run 列表验收（已验证，v0.203）
+
+`embed-sdk/acceptance/browser-host.html` 在 run createdBefore 检查后调用 `client.listOwnedRuns({limit:50,status:'succeeded',createdAfter:now-5m,createdBefore:now+1h})`，断言 `items` 包含 `started.runId`；再调 `listOwnedRuns({limit:50,createdBefore:'not-a-time'})` 捕获并断言 400 `invalid_request`；报告新增 `ownedRunsListed=true`。只验证 SDK 公开路径与真实服务；无生产/API/DB 改动；临时服务/SQLite/loopback/CORS/profile finally 清理。0.202 JAR 实跑 `./scripts/verify-browser-embed-acceptance.ps1` exit 0：`ownedRunsListed=true`、`runsCreatedBeforeFiltered=true`、`sessionsUpdatedBeforeFiltered=true`、`chatIsSendingState=true`、`chatIdempotencyReplayed=true`、`eventsLimitFiltered=true`、`approvalLimitFiltered=true`、`lastSequence=7`、`theme=#111827`、`browser=headless-windows`，日志 `target/browser-acceptance-v0203.log`（脚本未保留 run ID 行）。无 Java 改动：Maven 沿用 v0.202 **326/322/4 skipped**；Node/tsc **23/23**、tsc 0；PostgreSQL 16 v0.202 **326/326**（端口 55512）保持。
 
 ## 解除阻塞后需要补的记录
 
