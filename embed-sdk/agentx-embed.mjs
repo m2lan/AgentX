@@ -55,6 +55,13 @@ export class AgentXEmbedClient {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new TypeError('baseUrl must be an absolute http(s) URL');
     }
+    const authority = parsed.href.slice(parsed.protocol.length + 2).split('/', 1)[0];
+    if (parsed.username || authority.includes('@')) {
+      throw new TypeError('baseUrl must not include credentials');
+    }
+    if (parsed.search || parsed.hash) {
+      throw new TypeError('baseUrl must not include a query or fragment');
+    }
     if (!token || typeof token !== 'string') {
       throw new TypeError('token is required');
     }

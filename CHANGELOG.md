@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.249 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.250 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -248,3 +248,4 @@
 - **v0.247**：`streamRun` 校验成功响应为 `text/event-stream`，200 JSON 不再被误当空流。
 - **v0.248**：Node 第二宿主 SDK 验收在当前 SDK/0.244 JAR 上复验通过。
 - **v0.249**：Chrome 当前树 smoke 通过（SSE 命名事件/Content-Type 校验后）。
+- **v0.250**：SDK baseUrl 拒绝 URL userinfo、query 与 fragment。

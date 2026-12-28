@@ -448,6 +448,8 @@
 
 - Chrome SSE校验回归（v0.249）：v0.246–v0.247增加SSE命名事件过滤/Content-Type校验后仅Edge真实浏览器复验；本轮用当前v0.248 SDK/验收页与0.244.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志target/browser-acceptance-v0249-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_804e335d35b34aff9a465a26d57d918e、chatRun=run_7a3b8f6376ff4d698ba0acbd9a5e33d9、iframeRun=run_067a5264bea0476ba5039db4a554955b，exit0。与Edge v0.247复验target/browser-acceptance-v0247-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.247 25/25/tsc0；Maven沿用v0.245当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；Node第二宿主沿用v0.248日志。
 
+- SDK baseUrl凭据/查询/片段拒绝（v0.250）：AgentXEmbedClient构造new URL(baseUrl)后除协议检查外：username非空或authority部分含@→TypeError('baseUrl must not include credentials')；search或hash→TypeError('baseUrl must not include a query or fragment')。错误文案固定不回显URL值；不限制http(s)主机/端口/path前缀；现有去尾部斜杠/fetch箭头包装不变；仅SDK构造校验不改服务端。Node首个SDK测试新增3个assert.throws：user:pw@、?tenant=other、#fragment（总数25不变）。Node25/25、tsc0，日志target/node-v0250-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0250-full.log（browserName=msedge、sdkRun=run_eaf462b0aa314ff7accc01ef7d28647c、chatRun=run_1c2d842d11854ad791c82d97c8736036、iframeRun=run_d35655ed1c264070aa83010886d27976）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
