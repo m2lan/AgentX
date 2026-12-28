@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.223 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.224 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -222,3 +222,4 @@
 - **v0.221**：嵌入 SDK 新增待审批队列与审计工具调用列表自动翻页迭代器。
 - **v0.222**：新增全部 8 个 SDK 分页迭代器的未前进 cursor 保护测试；Node 25。
 - **v0.223**：真实浏览器 smoke 验证会话/run/owned-run 三个列表迭代器跨页读取。
+- **v0.224**：SDK opaque cursor 迭代器改用已见 cursor Set，防多页循环；真实浏览器复验通过。

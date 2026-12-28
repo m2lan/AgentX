@@ -17,6 +17,20 @@ export class AgentXEmbedError extends Error {
   }
 }
 
+async function* iterateCursorPages(loadPage, cursor, stalledMessage) {
+  const seenCursors = new Set();
+  let next = cursor;
+  if (next !== undefined && next !== null) seenCursors.add(next);
+  for (;;) {
+    const page = await loadPage(next);
+    for (const item of page.items) yield item;
+    if (page.nextCursor === null) return;
+    if (seenCursors.has(page.nextCursor)) throw new Error(stalledMessage);
+    seenCursors.add(page.nextCursor);
+    next = page.nextCursor;
+  }
+}
+
 export class AgentXEmbedClient {
   /**
    * @param {object} options
@@ -139,22 +153,17 @@ export class AgentXEmbedClient {
   async *iterateSessions({
     title, updatedAfter, updatedBefore, cursor, pageSize = 50,
   } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listSessions({
+    yield* iterateCursorPages(
+      (next) => this.listSessions({
         limit: pageSize,
         cursor: next,
         title,
         updatedAfter,
         updatedBefore,
-      });
-      for (const session of page.items) yield session;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Session pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Session pagination cursor did not advance',
+    );
   }
 
   /**
@@ -186,22 +195,17 @@ export class AgentXEmbedClient {
   async *iterateRuns(sessionId, {
     status, createdAfter, createdBefore, cursor, pageSize = 50,
   } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listRuns(sessionId, {
+    yield* iterateCursorPages(
+      (next) => this.listRuns(sessionId, {
         limit: pageSize,
         cursor: next,
         status,
         createdAfter,
         createdBefore,
-      });
-      for (const run of page.items) yield run;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Run pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Run pagination cursor did not advance',
+    );
   }
 
   async listOwnedRuns({ limit, cursor, status, createdAfter, createdBefore } = {}) {
@@ -229,22 +233,17 @@ export class AgentXEmbedClient {
   async *iterateOwnedRuns({
     status, createdAfter, createdBefore, cursor, pageSize = 50,
   } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listOwnedRuns({
+    yield* iterateCursorPages(
+      (next) => this.listOwnedRuns({
         limit: pageSize,
         cursor: next,
         status,
         createdAfter,
         createdBefore,
-      });
-      for (const run of page.items) yield run;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Run pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Run pagination cursor did not advance',
+    );
   }
 
   startRun(sessionId, message, { idempotencyKey } = {}) {
@@ -352,21 +351,16 @@ export class AgentXEmbedClient {
   }
 
   async *iterateApprovals(runId, { status, toolName, cursor, pageSize = 100 } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listApprovalsPage(runId, {
+    yield* iterateCursorPages(
+      (next) => this.listApprovalsPage(runId, {
         status,
         toolName,
         limit: pageSize,
         cursor: next,
-      });
-      for (const approval of page.items) yield approval;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Approval pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Approval pagination cursor did not advance',
+    );
   }
 
   listApprovalVotes(runId, approvalId, { limit, cursor } = {}) {
@@ -396,19 +390,14 @@ export class AgentXEmbedClient {
   }
 
   async *iterateApprovalVotes(runId, approvalId, { cursor, pageSize = 100 } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listApprovalVotesPage(runId, approvalId, {
+    yield* iterateCursorPages(
+      (next) => this.listApprovalVotesPage(runId, approvalId, {
         limit: pageSize,
         cursor: next,
-      });
-      for (const vote of page.items) yield vote;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Approval vote pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Approval vote pagination cursor did not advance',
+    );
   }
 
   getCurrentLimits() {
@@ -467,9 +456,8 @@ export class AgentXEmbedClient {
   async *iterateAuditToolCalls({
     runId, externalUserId, toolName, eventType, from, to, cursor, pageSize = 100,
   } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listAuditToolCalls({
+    yield* iterateCursorPages(
+      (next) => this.listAuditToolCalls({
         limit: pageSize,
         runId,
         externalUserId,
@@ -478,14 +466,10 @@ export class AgentXEmbedClient {
         from,
         to,
         cursor: next,
-      });
-      for (const event of page.items) yield event;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Audit pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Audit pagination cursor did not advance',
+    );
   }
 
   summarizeAuditToolCalls({
@@ -594,21 +578,16 @@ export class AgentXEmbedClient {
   async *iteratePendingApprovals({
     toolName, externalUserId, cursor, pageSize = 50,
   } = {}) {
-    let next = cursor;
-    for (;;) {
-      const page = await this.listPendingApprovals({
+    yield* iterateCursorPages(
+      (next) => this.listPendingApprovals({
         limit: pageSize,
         toolName,
         externalUserId,
         cursor: next,
-      });
-      for (const approval of page.items) yield approval;
-      if (page.nextCursor === null) return;
-      if (next !== undefined && next !== null && page.nextCursor === next) {
-        throw new Error('Approval pagination cursor did not advance');
-      }
-      next = page.nextCursor;
-    }
+      }),
+      cursor,
+      'Approval pagination cursor did not advance',
+    );
   }
 
   approve(runId, approvalId, { reason } = {}) {
