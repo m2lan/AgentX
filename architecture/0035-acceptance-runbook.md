@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.277）
+# 验收运行手册与当前状态（v0.278）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -233,6 +233,7 @@
 | v0.274 当前树 package 复验（v0.275） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成含 no-store 策略的 0.274 JAR（58,623,468 bytes） |
 | no-store 当前 JAR Node 第二宿主复验（v0.276） | 通过（2026-12-28） | 0.274 JAR + 当前 v0.274 SDK：`EMBED SDK NODE HOST ACCEPTANCE PASSED`、run completed、lastSequence=7、listLimits=true；日志 `target/node-host-v0276.log` |
 | 当前 0.274 JAR 双浏览器复验（v0.277） | 通过（2026-12-28） | 当前 v0.274 SDK 与 0.274 JAR 在 Edge、Chrome 完整真实 smoke 均 exit 0；日志 `target/browser-acceptance-v0277*.log` |
+| API no-store 后 PostgreSQL 备份/恢复演练复验（v0.278） | 通过（2026-12-28） | `verify-postgres-backup-restore.ps1 -HostPort 55530 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：**329/0/0/0 skipped**，pg_dump/pg_restore，schema v12、13 表行数一致；容器已清理 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -262,7 +263,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.277.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.278.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1394,6 +1395,11 @@ v0.275 已用当前 v0.274 树重新 package 生成包含 API no-store intercept
 v0.275 重新 package 生成了包含 API no-store interceptor 的 0.274.0 JAR，v0.276 已通过 Node 第二宿主；v0.271 的双浏览器日志使用较早的 0.269 JAR。本轮以当前 0.274 JAR + 当前 v0.274 SDK/验收页重跑 Edge 与 Chrome 完整真实无头 smoke，使浏览器与 Node 证据对齐到同一当前 JAR（Playwright Node v22.13.1 置于 PATH）。
 
 Edge `target/browser-acceptance-v0277-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_cfe476cd8c194f5b8d4fd93e85ddc4e2`、`chatRun=run_ba4da7517b434228af313d50d287ec99`、`iframeRun=run_6e4761257c80472e9ee3450cf460b65b`，exit 0；Chrome `target/browser-acceptance-v0277-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_2812dc50fb204348aa88327887724a9a`、`chatRun=run_4eca1ce346f048b1b7980a2834dd090b`、`iframeRun=run_4176d411edda4a47af25bba332069712`，exit 0。本轮不改代码/测试；Node 单测沿用 v0.274 **25/25**/tsc 0；Maven 沿用 v0.275 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.273 当前树 **329/329、0 skipped**。这是 Windows Edge/Chrome 两个 Chromium 的 smoke，不是跨浏览器引擎矩阵或严格 iframe sandbox/CSP 验收。
+## 234. API no-store 后 PostgreSQL 备份/恢复演练复验（已验证，v0.278）
+
+v0.270 新增 API no-store interceptor 后，v0.273 已重跑 PostgreSQL 16 实库全量验收；本轮再运行真实 `pg_dump -Fc` → 新建 `agentx_restore` → `pg_restore` 的一次性容器恢复演练，确认 13 张 AgentX 表数据与 schema 版本在当前树可恢复。命令 `verify-postgres-backup-restore.ps1 -HostPort 55530 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`，exit 0，日志 `target/postgres-backup-restore-v0278.log`：全量实库测试 **329 run / 0 failures / 0 errors / 0 skipped**，`PostgreSQL acceptance passed`、`pg_dump completed.`、`pg_restore completed.`，`schema version after restore=12`，13 个 AgentX 表行数一致（schema_version=1、session=1、run=1、run_event=7、run_idempotency=1、其余审批/配额/成本/OAuth/SIEM/vote=0、migration_history=12），输出 `POSTGRES BACKUP/RESTORE DRILL PASSED`；一次性 `agentx-pg-backup`（及 `agentx-pg-verify`）容器已清理，`docker ps` 无残留。
+
+这是恢复演练，不是 down migration、PITR、生产定时备份、回滚验证或零停机验收；不修改旧迁移/生产代码/测试计数。本轮不改代码/测试；Node 单测沿用 v0.274 **25/25**/tsc 0；默认 SQLite Maven 沿用 v0.275 当前树 **329/325/4 skipped**；浏览器沿用 v0.277 当前 0.274 JAR 双浏览器日志。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。
