@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.175（SSE 事件流 type 过滤）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.176（SSE 错误响应 JSON 协商修复与浏览器 type 过滤验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -185,6 +185,7 @@
 - 运行事件 type 过滤（v0.173）：`GET /v1/runs/{runId}/events` 新增可选 `type`（trim 后 1–64 字符，非法 400），与 after 在既有 run owner 校验后按精确事件类型过滤（AND），未知类型返回空；SDK `listEvents(runId,{after?,type?})` 同步；无 schema/迁移/事件。
 - 真实浏览器事件 type 过滤验收（v0.174）：`browser-host.html` 验证 `listEvents({type:'message.delta'})` 数量与 SSE 一致、`after+type:'run.completed'` 仅终态、未知类型空、空白 type 400 `invalid_request`；输出 `eventsTypeFiltered=true`；0.173 JAR 实跑通过。
 - SSE 事件流 type 过滤（v0.175）：`GET /v1/runs/{runId}/events/stream` 新增可选 `type`（trim 后 1–64 字符，非法 400），仅发送匹配的公共事件，但仍推进内部游标并在 run 终态时关闭；after/Last-Event-ID、事件 id/sequence/字段不变；SDK `streamRun(runId,{after,signal,type})` 同步；无 schema/迁移/事件。
+- SSE 错误响应协商修复与浏览器验收（v0.176）：`ApiExceptionHandler` 对 `PlatformException` 与畸形 body 显式返回 `application/json` `ErrorView`，修复客户端带 `Accept: text/event-stream` 时 400 被协商成 500；真实浏览器 smoke 验证 `streamRun({type:'message.delta'})` 与空白 type 得 400 `invalid_request`，输出 `streamEventsTypeFiltered=true`；无 schema/迁移/事件。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -262,7 +263,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.175.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.176.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
@@ -1002,7 +1003,7 @@ mvn -pl agentx-core -am test
 本次在受限网络环境中使用项目内 `target/build-m2` Maven 仓库完成了完整构建和测试：
 
 - 默认 `mvn test`（不设置 `AGENTX_PG_TEST_URL`）：**322 通过 / 0 failures / 0 errors / 4 skipped**（跳过的是 2 个 PostgreSQL 实库测试类中的 4 个用例）。
-- v0.175 已在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55505`，已清理）：全量 **326 个测试，326 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.175 的 JDBC/迁移/HTTP API 验收（V1–V12，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、配额配置只读快照、运维指标快照/阈值告警评估/手动与定时告警投递及运行态/告警配置、SIEM 调度游标/升序查询/游标管理与运行态/调度配置、审批投票表、迁移校验历史、角色目录/连接器角色/访问策略 roles 校验与审批决定理由、admin key 轮换与验证环计数、嵌入签名密钥环元数据、模型成本汇总、会话/运行分页、MCP 显式/定时工具目录刷新与刷新状态/工具目录/调度配置查询、OAuth client/provider 配置只读目录与 token 缓存状态/user 连接聚合摘要、数据库健康检查、HTTP 连接器工具目录、管理员应用信息、admin 全局审计聚合、admin 聚合健康、Prometheus 版本/启动时间 uptime、admin 全局工具调用审计列表/导出、拥有者会话重命名、真实浏览器重命名 smoke、Prometheus JVM heap/线程/类加载/GC 指标、admin 全局审计时间线、会话 run 列表 status 过滤、运行事件 after 增量查询、会话列表 title 子串过滤、审批列表 status/toolName、会话 updatedAfter、run createdAfter、events type/SSE type 过滤）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 322 通过 / 4 skipped。
+- 最后成功的 PostgreSQL 实库验收是 v0.175，在 Docker Desktop 的 PostgreSQL 16 中运行 `./scripts/verify-postgres.ps1`（一次性 `postgres:16-alpine` 容器，`-HostPort 55505`，已清理）：全量 **326 个测试，326 通过 / 0 failures / 0 errors / 0 skipped**，覆盖 v0.13–v0.175 的 JDBC/迁移/HTTP API 验收（V1–V12，含配额窗口、成本窗口、按用户 OAuth 表、配额查询、配额配置只读快照、运维指标快照/阈值告警评估/手动与定时告警投递及运行态/告警配置、SIEM 调度游标/升序查询/游标管理与运行态/调度配置、审批投票表、迁移校验历史、角色目录/连接器角色/访问策略 roles 校验与审批决定理由、admin key 轮换与验证环计数、嵌入签名密钥环元数据、模型成本汇总、会话/运行分页、MCP 显式/定时工具目录刷新与刷新状态/工具目录/调度配置查询、OAuth client/provider 配置只读目录与 token 缓存状态/user 连接聚合摘要、数据库健康检查、HTTP 连接器工具目录、管理员应用信息、admin 全局审计聚合、admin 聚合健康、Prometheus 版本/启动时间 uptime、admin 全局工具调用审计列表/导出、拥有者会话重命名、真实浏览器重命名 smoke、Prometheus JVM heap/线程/类加载/GC 指标、admin 全局审计时间线、会话 run 列表 status 过滤、运行事件 after 增量查询、会话列表 title 子串过滤、审批列表 status/toolName、会话 updatedAfter、run createdAfter、events type/SSE type 过滤）及并发/fencing/服务重启测试。默认无 PostgreSQL 时仍是 322 通过 / 4 skipped。v0.176 修复 ApiExceptionHandler 的 JSON 错误响应协商后，Docker Desktop 引擎在启动尝试后仍不可用（无运行中 Docker 进程，docker version 连接失败），未获得新的 PostgreSQL 实库结果；最后成功 PG 结果仍为 v0.175 上述 326/326。v0.176 仅改 HTTP 错误响应 Content-Type，默认 Maven 与真实浏览器已验证。
 
 ### 验收脚本与真实环境状态（v0.33）
 

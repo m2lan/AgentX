@@ -171,6 +171,16 @@ class PlatformApiTest {
         assertEquals(400, send(
             "GET", "/v1/runs/" + runId + "/events/stream?type=%20", token, null, null)
             .statusCode());
+        HttpResponse<String> sseError = http.send(
+            HttpRequest.newBuilder(URI.create(
+                    base() + "/v1/runs/" + runId + "/events/stream?type=%20"))
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "text/event-stream")
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, sseError.statusCode(), sseError.body());
+        assertTrue(sseError.body().contains("\"code\":\"invalid_request\""));
     }
 
     @Test

@@ -121,6 +121,35 @@ try {
   if (invalidEventTypeStatus !== 400 || invalidEventTypeCode !== 'invalid_request') {
     throw new Error('listEvents did not reject a blank type filter');
   }
+  const typedStreamEvents = [];
+  for await (const event of client.streamRun(started.runId, {
+    after: 0,
+    type: 'message.delta',
+  })) {
+    typedStreamEvents.push(event);
+  }
+  if (typedStreamEvents.length !== counts['message.delta']
+      || typedStreamEvents.some((event) => event.type !== 'message.delta')) {
+    throw new Error('streamRun type did not return only message.delta events');
+  }
+  let invalidStreamTypeStatus = 0;
+  let invalidStreamTypeCode = '';
+  try {
+    for await (const event of client.streamRun(started.runId, {
+      after: 0,
+      type: '   ',
+    })) {
+      void event;
+    }
+  } catch (error) {
+    invalidStreamTypeStatus = error?.status || 0;
+    invalidStreamTypeCode = error?.code || '';
+  }
+  if (invalidStreamTypeStatus !== 400 || invalidStreamTypeCode !== 'invalid_request') {
+    throw new Error(
+      `streamRun did not reject a blank type filter (status=${invalidStreamTypeStatus}, code=${invalidStreamTypeCode})`,
+    );
+  }
   const approvals = await client.listApprovals(started.runId);
   const pendingApprovals = await client.listApprovals(started.runId, {
     status: 'pending',
@@ -465,6 +494,7 @@ try {
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
     `eventsTypeFiltered=true`,
+    `streamEventsTypeFiltered=true`,
     `approvalStatusFiltered=true`,
     `approvalToolNameFiltered=true`,
     `sessionsListed=true`,

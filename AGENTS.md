@@ -300,6 +300,8 @@
 
 - SSE 事件流 type 过滤（v0.175）：RunEventStreamService.open新重载(principal,runId,after,String type)，旧三参委托null；after非负检查并runs.requireOwned后再校验type trim1..64否则400 invalid_request；pump读取既有runs.eventsAfter全部事件，仅匹配type的emitter.send，但每个事件无论匹配都cursor.set（避免重复读取）；终态仍complete即使无匹配；id=原sequence、after/Last-Event-ID/RunEvent字段不变，未知型合法无data。RunController.stream接type；SDK streamRun(runId,{after,signal,type})仅非null追加编码type URL query，d.mts type?:string。测试PlatformApiTest delta流全为delta且非空+blank type400，SDK typed stream URL；无schema/迁移/事件。首次Maven因Windows临时sqlite删除占用PersistenceRestartTest上下文关闭失败，重跑326/322/4 skipped通过（v0175b）。Node23/tsc0、PG326/326（55505）。
 
+- SSE 错误响应 JSON 协商修复与浏览器验收（v0.176）：浏览器 Accept:text/event-stream 下空白 SSE type 经ApiExceptionHandler返回500（ErrorView被协商）→给PlatformException与malformedBody的ResponseEntity显式contentType(MediaType.APPLICATION_JSON)，状态映射/安全文案/WWW-Authenticate不变。PlatformApiTest SSE测试加带Accept的空白type原始请求断言400且body含code invalid_request。browser-host.html 新增 streamRun({after:0,type:'message.delta'})回放数=SSE counts且全type，空白type捕获error断言400/invalid_request，报告streamEventsTypeFiltered=true。默认Maven326/322/4 skipped（v0176），真实浏览器通过（sdkRun=run_fb3bc2e16d534c9eaff9fc72fe62e2a7，chatRun=run_97fc3566f3434ffeb0702d813e32a9c3，iframeRun=run_edc90fb6e66f43eb98f27fd116453c9b，v0176c）；Node23/tsc0沿用v0.175。PG本次因Docker Desktop engine不可用未重跑，最后成功为v0.175的326/326（55505）；仅HTTP contentType改动。
+
 ## 验证
 
 ```powershell
