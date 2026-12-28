@@ -326,6 +326,8 @@
 
 - Web Component sendMessage 可选幂等键（v0.188）：AgentXChatElement.sendMessage(text, options={}) 对options??{}解构idempotencyKey，调用client.startRun(sessionId,message,{idempotencyKey})；undefined沿用SDK default（不传值给服务端，由SDK生成默认键）；非空由服务端按既有Idempotency-Key校验（客户端不校验/截断）；错误/取消/重复发送返回null、事件/DOM不变；不改服务端语义。d.mts sendMessage(text?,options?:{idempotencyKey?:string}) Promise<RunView|null>，embed README同步；幂等范围是同一session，组件新建session重试需固定session。chat首测试传{idempotencyKey:'chat-idem-1'}断言POST /v1/sessions/sess_chat/runs请求头Idempotency-Key为chat-idem-1 logs），无Java改动，Maven沿用v0.186 326/322/4 skipped，PG最后成功v0.175 326/326。
 
+- 真实浏览器聊天幂等键重放验收（v0.189）：browser-host.html定义固定测试键browser-chat-idempotency-v0189，调用chat.sendMessage(message,{idempotencyKey:chatIdempotencyKey})；完成后用client.startRun(chatRun.sessionId,message,{idempotencyKey:chatIdempotencyKey})重放，断言replayedChatRun.runId===chatRun.runId；报告新增chatIdempotencyReplayed=true。仅既有服务端幂等语义+新增组件参数验收，无服务端字段/事件，0.188 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0189.log，chatIdempotencyReplayed=true/chatSendReturnedRun=true/chatIdentityGetters=true/eventsLimitFiltered=true/approvalLimitFiltered=true/streamEventsTypeFiltered=true/theme=#111827）。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell

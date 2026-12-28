@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.188 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.189 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -187,3 +187,4 @@
 - **v0.186**：run 审批列表支持可选 `limit`（1–200），在 status/toolName 过滤后截取；SDK 同步。
 - **v0.187**：真实浏览器 smoke 验证审批列表 `limit=1` 空页与 `limit=0` 400。
 - **v0.188**：`<agentx-chat>.sendMessage` 支持可选 `idempotencyKey`，透传到 startRun 的 `Idempotency-Key` 请求头。
+- **v0.189**：真实浏览器 smoke 验证聊天显式幂等键发送及同 session 同键重放返回同一 runId。
