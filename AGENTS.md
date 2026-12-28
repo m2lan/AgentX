@@ -372,6 +372,8 @@
 
 - 单个审批详情 GET 与 SDK getApproval（v0.211）：ToolApprovalService.get(Principal,runId,approvalId)先requireViewableRun（owner或同tenant/workspace/agent approver，否则404），再findById且runId必须匹配否则404 not_found；Controller GET /v1/runs/{runId}/approvals/{approvalId}用既有view映射返回ToolApprovalView，无新字段/头/事件。SDK getApproval(runId,approvalId)只调公开路径返回ToolApprovalView，d.mts/README同步。测试ToolApprovalApiTest owner GET单条(approvalId/status/amount)、bob越权404、unknown404；SDK mock getApproval路径/Auth/返回。无schema/迁移/新事件。默认Maven328/324/4 skipped（maven-test-v0211.log）、Node23/tsc0、PG16端口55519 328/328（postgres-acceptance-v0211.log，容器清理）。
 
+- 审批详情 PENDING 归一化修复（v0.212）：ToolApprovalService从list抽取private normalizePendingForNonRunning(AgentRun run)：非RUNNING则对findByRun每PENDING调用approvals.cancel(id,clock.instant())，RUNNING不变；list和get都先用run（get经requireViewableRun）再调用helper再读数；get继续按approvalId/runId归属过滤，未知/越权404。不改decide投票/quorum/审批事件/参数保留；无schema/迁移/事件/路由。测试ToolApprovalApiTest在cancel run后、调用list归一化前先GET /apr_api_2，断言200/status cancelled/非pending；既有list/脱敏断言通过。默认Maven328/324/4 skipped（maven-test-v0212.log）、Node/tsc沿用v0.207 23/0、PG重跑端口55521 328/328（postgres-acceptance-v0212-rerun.log，容器清理）；首次55520与v0.208相同既有PersistenceRestartTest临时SQLite清理占用（非本次断言）。
+
 ## 验证
 
 ```powershell

@@ -274,14 +274,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
         PendingApprovalCursor after = cursor == null ? null : decodePendingCursor(cursor);
         AgentRun run = runs.findById(runId)
             .orElseThrow(() -> PlatformException.notFound("Run not found"));
-        if (run.status() != RunStatus.RUNNING) {
-            Instant now = clock.instant();
-            for (ToolApproval approval : approvals.findByRun(runId)) {
-                if (approval.status() == ToolApprovalStatus.PENDING) {
-                    approvals.cancel(approval.approvalId(), now);
-                }
-            }
-        }
+        normalizePendingForNonRunning(run);
         List<ToolApproval> found = approvals.findByRun(runId);
         ToolApprovalStatus filter = status;
         String toolFilter = toolName;
@@ -351,7 +344,8 @@ public final class ToolApprovalService implements ToolApprovalGate {
      * approval actually belongs to that run.
      */
     public ToolApproval get(Principal actor, String runId, String approvalId) {
-        requireViewableRun(actor, runId);
+        AgentRun run = requireViewableRun(actor, runId);
+        normalizePendingForNonRunning(run);
         return approvals.findById(approvalId)
             .filter(found -> found.runId().equals(runId))
             .orElseThrow(() -> PlatformException.notFound("Approval not found"));
@@ -617,6 +611,18 @@ public final class ToolApprovalService implements ToolApprovalGate {
             throw PlatformException.notFound("Run not found");
         }
         return run;
+    }
+
+    private void normalizePendingForNonRunning(AgentRun run) {
+        if (run.status() == RunStatus.RUNNING) {
+            return;
+        }
+        Instant now = clock.instant();
+        for (ToolApproval approval : approvals.findByRun(run.runId())) {
+            if (approval.status() == ToolApprovalStatus.PENDING) {
+                approvals.cancel(approval.approvalId(), now);
+            }
+        }
     }
 
     /**

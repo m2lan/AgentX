@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.211（单个审批详情 GET 与 SDK getApproval）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 328/328 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.212（审批详情 PENDING 归一化修复）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 328/328 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -221,6 +221,7 @@
 - 真实浏览器 approvals 空页与非法 cursor 验收（v0.209）：`browser-host.html` 对 Echo run 调 `listApprovalsPage({limit:1})` 断言 `{items:[],nextCursor:null}`；非法 `cursor` 返回 400 `invalid_request`；输出 `approvalsPageCursor=true`；0.208 JAR 实跑 exit 0。
 - 审批投票 cursor 编解码边界测试（v0.210）：新增 `ApprovalVoteCursorTest` 断言含冒号/非 ASCII approver id 的 round-trip，和非法 base64、错误版本/段数、null/空/超长 approver 的拒绝；Maven 基线升至 **328 run / 324 pass / 4 skipped**，PostgreSQL 16 **328/328**。
 - 单个审批详情（v0.211）：新增 `GET /v1/runs/{runId}/approvals/{approvalId}` 返回单个 `ToolApprovalView`，复用 run owner/同 scope approver 可见性、runId 归属过滤与既有 PENDING 归一化；未知/不属于此 run/越权统一 404；SDK `getApproval(runId, approvalId)` 同步；无 schema/迁移/新事件。
+- 审批详情 PENDING 归一化修复（v0.212）：`ToolApprovalService.get` 现在与 list 共用 `normalizePendingForNonRunning(run)`，在读取单条前将非 RUNNING run 的 PENDING 审批取消，避免 detail 返回过期 pending；新增 API 测试在 cancel 后先 GET 单条（在 list 归一化之前）验证 `cancelled`；无 schema/迁移/新事件。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -298,7 +299,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.211.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.212.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。

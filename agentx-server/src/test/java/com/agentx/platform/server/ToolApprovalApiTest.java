@@ -164,6 +164,13 @@ class ToolApprovalApiTest {
         approvals.complete("apr_votes_page", true, Instant.now());
 
         assertEquals(200, send("POST", "/v1/runs/" + queued.runId() + "/cancel", aliceToken).statusCode());
+        HttpResponse<String> cancelledDetail = send(
+            "GET", runPath + "/apr_api_2", aliceToken);
+        assertEquals(200, cancelledDetail.statusCode(), cancelledDetail.body());
+        assertTrue(cancelledDetail.body().contains("\"status\":\"cancelled\""),
+            cancelledDetail.body());
+        assertFalse(cancelledDetail.body().contains("\"status\":\"pending\""),
+            cancelledDetail.body());
         HttpResponse<String> afterCancel = send("GET", runPath, aliceToken);
         assertEquals(200, afterCancel.statusCode(), afterCancel.body());
         assertTrue(afterCancel.body().contains("\"approvalId\":\"apr_api_1\""), afterCancel.body());

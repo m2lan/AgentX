@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.211）
+# 验收运行手册与当前状态（v0.212）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -167,6 +167,7 @@
 | 真实浏览器 approvals 空页与非法 cursor 验收（v0.209） | 通过（2026-12-28） | 0.208 JAR 实跑 exit 0：Echo run `listApprovalsPage({limit:1})` 返回空 items 且 nextCursor null，非法 cursor 400 `invalid_request`；新增 `approvalsPageCursor=true`；完整证据 `target/browser-acceptance-v0209-full.log`，无代码改动 |
 | 审批投票 cursor 编解码边界测试（v0.210） | 通过（2026-12-28） | 新增 `ApprovalVoteCursorTest` 两个测试：含冒号/非 ASCII 的 round-trip；非法 base64/版本/段数/null/空/超长 approver 拒绝；仅测试无生产改动；Maven 基线 **328 run / 324 pass / 4 skipped**，PostgreSQL 16（55518）**328/328** |
 | 单个审批详情 GET 与 SDK getApproval（v0.211） | 通过（2026-12-28） | `GET /v1/runs/{runId}/approvals/{approvalId}` 复用 owner/approver 可见性、runId 归属过滤与 PENDING 归一化，未知/越权 404；SDK `getApproval`；Maven 328/324，Node 23；PostgreSQL 16（55519）**328/328** 全绿 |
+| 审批详情 PENDING 归一化修复（v0.212） | 通过（2026-12-28） | `ToolApprovalService.get` 之前未调用非 RUNNING run 的 PENDING→CANCELLED 归一化；抽取 `normalizePendingForNonRunning` 让 list/get 共用；新增 API 测试 cancel 后先 GET 单条（在 list 之前）断言 cancelled 非 pending；Maven 328/324；PostgreSQL 16 重跑（55521）**328/328** |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -196,7 +197,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.211.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.212.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1008,6 +1009,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 ## 167. 单个审批详情 GET 与 SDK getApproval（已验证，v0.211）
 
 `ToolApprovalService.get(Principal,runId,approvalId)` 先 `requireViewableRun`（run owner 或同 tenant/workspace/agent 的 approver；未知/越权 run 404），再 `approvals.findById` 且 `runId` 必须匹配，否则统一 `404 not_found`。`ApprovalController` 新增 `GET /v1/runs/{runId}/approvals/{approvalId}`，用既有 `view(...)` 映射返回单个 `ToolApprovalView`（参数保留/approval count/required 同 list）；无新响应头/字段/事件。SDK `getApproval(runId,approvalId)` 只调用该公开路径并返回 `ToolApprovalView`；`.d.mts`/README 同步。无 schema/迁移。测试扩展 `ToolApprovalApiTest`（owner GET 单条 approvalId/status/amount、bob 越权 404、未知 approval 404）与 SDK mock（getApproval 路径、Authorization、返回视图）。默认 Maven **328/324/4 skipped**（`target/maven-test-v0211.log`）；Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0211-*.log`）；真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55519` 全量 **328/328**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0211.log`。
+
+## 168. 审批详情 GET 的 PENDING 归一化修复（已验证，v0.212）
+
+发现 v0.211 的 `ToolApprovalService.get(Principal,runId,approvalId)` 未像 list 那样先把非 RUNNING run 的 PENDING 归一化为 CANCELLED，会直接返回过期 pending。v0.212 抽取私有 `normalizePendingForNonRunning(AgentRun run)`（仅非 RUNNING 时对 `approvals.findByRun` 的 PENDING 调 `approvals.cancel(id, clock.instant())`）；`list(...)` 与 `get(Principal,...)` 均先取 run（get 经 `requireViewableRun`）再调用 helper；get 继续按 approvalId/runId 归属过滤，未知/越权 404。不改 `decide`/投票/quorum/审批事件/参数保留/路由/schema。`ToolApprovalApiTest` 在 cancel run 后、调用 list 归一化之前先 GET `/apr_api_2` 单条，断言 200 且 `status=cancelled`、非 pending；既有 list/脱敏断言通过。默认 Maven **328/324/4 skipped**（`target/maven-test-v0212.log`）；无 SDK 改动，Node/tsc 沿用 v0.207 **23/23**/0。真实 PostgreSQL 16 首次 `-HostPort 55520` 因既有 `PersistenceRestartTest` 临时 SQLite `agentx-queue.db` Windows 清理占用失败（`target/postgres-acceptance-v0212.log`，非本次断言）；重跑 `-HostPort 55521` 全量 **328/328**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0212-rerun.log`。
 
 ## 解除阻塞后需要补的记录
 
