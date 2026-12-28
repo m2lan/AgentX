@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.244）
+# 验收运行手册与当前状态（v0.245）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -200,6 +200,7 @@
 | SDK 空 opaque cursor 拒绝（v0.242） | 通过（2026-12-28） | `iterateCursorPages` 对非 null 的空/非字符串 nextCursor 抛既有 cursor-stalled 错误，不发空 `cursor=` 下一请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | SDK 事件 cursor ASCII 数字格式校验（v0.243） | 通过（2026-12-28） | `listEventsPage` 仅接受全 ASCII 数字的事件 next-after 头，再校验非负 safe integer；遍历 7 种坏头 page/iterator 各只 1 请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | SDK 直接 page 方法空 cursor 头校验（v0.244） | 通过（2026-12-28） | `nextCursorFromHeaders` 让 sessions/runs/owned/approvals/votes/audit/pending page 及 export/deliver 对空 opaque next-cursor 头抛既有 cursor-stalled 错误；Node 直接 `listSessions` 断言 1 请求；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| v0.244 当前树 package 与双浏览器复验（v0.245） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.244 JAR（58,621,362 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -229,7 +230,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.244.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.245.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1196,6 +1197,14 @@ Node guard 测试扩展（总 25 不变）：把 `malformedEvents` 布尔改为�
 
 v0.242 只让迭代 helper 拒绝空 nextCursor；直接使用 listSessions/listRuns/page 或 audit export/deliver 的 host 仍可能收到 `nextCursor: ''`。新增 `nextCursorFromHeaders(headers,name,stalledMessage)`：头缺失 `null` 返回 `null`，空字符串立即抛对应既有 `Session/Run/Approval/Approval vote/Audit pagination cursor did not advance`，非空返回原字符串。应用于 `listSessions`、`listRuns`、`listOwnedRuns`、`listApprovalsPage`、`listApprovalVotesPage`、`listAuditToolCalls`、`listPendingApprovals`，以及 `exportAuditToolCalls`、`deliverAuditToolCalls` 的 nextCursor 字段；迭代器继续由 page 与 `iterateCursorPages` 同规则保护。
 Node guard 测试（总 25 不变）在空 sessions 头的 mock 下追加直接 `listSessions({limit:1})` 断言：抛 `Session pagination cursor did not advance`，期间只 1 次请求。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0244-*.log`。0.235 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0244-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_787cb27d05cd446daaf12da337f0cfb9`、`chatRun=run_65c5c1a192154928bfd0558a8c2acd59`、`iframeRun=run_1578fd58ece74896b3a17b96f59c80e5`。无 Java 改动：默认 Maven 沿用 v0.236 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**。
+
+## 201. v0.244 当前树 package 与双浏览器复验（已验证，v0.245）
+
+当前 v0.244 树运行 `mvn -s target\local-build-settings.xml package`：默认测试汇总 **329 run / 0 failures / 0 errors / 4 skipped**，BUILD SUCCESS，生成 `agentx-server/target/agentx-server-0.244.0-SNAPSHOT.jar`（58,621,362 bytes）；日志 `target/maven-package-v0245.log`。
+以该 0.244 JAR 运行当前 v0.244 SDK/验收页真实无头浏览器：
+- Edge `target/browser-acceptance-v0245-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_701f0f65a0c4414a8b26089fea5344f4`、`chatRun=run_14c3cb8659274eb8b1f065beed605086`、`iframeRun=run_1b50d326a60a42ae821b3877396db109`，exit 0。
+- Chrome `target/browser-acceptance-v0245-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_2639304dc98f481699de77e3e3a17fe1`、`chatRun=run_7579efa1f78e4575aaf27eae8190092b`、`iframeRun=run_ea5df35b796f40f48bf9cc88211353a5`，exit 0。
+本轮不改代码/测试；Node 沿用 v0.244 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
 
 ## 解除阻塞后需要补的记录
 
