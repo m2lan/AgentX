@@ -498,6 +498,8 @@
 
 - SDK重定向拒绝行为测试（v0.274）：既有测试断言redirect:'error' init存在；本轮新增行为测试证明该选项实际生效：使用withServer让/v1/sessions返回302 Location:/redirected-target，AgentXEmbedClient.listSessions()必须reject；若跟随则目标会以200 []返回并使调用resolve。测试记录redirectedTargetHit并断言false，证明未跟随重定向。仅测试改动，不改运行时/服务端。Node25/25（SDK12+chat7+iframe config4+iframe host2）、tsc strict NodeNext exit0；日志target/node-v0274-*.log（Node v22.13.1）。运行时沿用v0.268；服务端沿用v0.270当前树Maven329/325/4 skipped；PG16沿用v0.273当前树329/329/0 skipped；浏览器沿用v0.271当前树no-store双浏览器日志。
 
+- v0.274当前树package复验（v0.275）：在v0.270–v0.274的API no-store interceptor、测试补充与POM版本推进后，再次对当前v0.274树执行默认Maven package，确认重新生成带no-store策略的0.274 JAR并通过默认测试。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.274.0-SNAPSHOT.jar（58623468 bytes，日志target/maven-package-v0275.log）。本轮不改代码/测试；Node沿用v0.274 25/25/tsc0；PG沿用v0.273当前树329/329/0 skipped；浏览器沿用v0.271 no-store双浏览器日志（0.269 JAR与当前SDK）；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell

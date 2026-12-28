@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.274 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.275 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -273,3 +273,4 @@
 - **v0.272**：SSE 测试新增 `streamRun` fetch init 的 no-store/redirect-error 断言。
 - **v0.273**：API no-store interceptor 后的当前树 PostgreSQL 16 实库复验 329/329。
 - **v0.274**：SDK 测试以真实 302 证明 `redirect:'error'` 不跟随重定向。
+- **v0.275**：v0.274 当前树 package 测试 329（4 skipped），生成 0.274 JAR。
