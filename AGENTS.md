@@ -378,6 +378,8 @@
 
 - RunWorker stop 等待 dispatcher 确定性测试（v0.214）：新增RunWorkerStopTest于同包；用java.lang.reflect.Proxy包装InMemoryRunStore拦截failExpiredRuns：countDown entered后在2s内循环release.await(50ms)忽略InterruptedException（模拟不可中断/持SQLite连接的poll），其余方法委托真实store；真实SessionService/InMemorySessionRepository+空Flux AgentRuntime+RunsService+Clock构造；RunWorker(slots=new WorkerSlots(1,1),poll=20ms,lease=1000ms)。onReady后entered.await(2s)，另线程submit(worker::stop)，sleep150ms断言stopped.isDone()==false（stop必须等待），release后get(6s)成功；finally release+stopper.shutdownNow。未引入Mockito；仅测试无生产改动；新增1个JUnit方法使默认Maven基线329 run/325 pass/4 skipped（maven-test-v0214.log），PG16端口55524 329/329（postgres-acceptance-v0214.log，容器清理），Node/tsc沿用v0.207 23/0。
 
+- 真实浏览器单个审批详情缺失 404 验收（v0.215）：browser-host.html在approvals page/invalid cursor断言后调client.getApproval(started.runId,'apr_missing_browser')捕获断言error.status 404/error.code not_found；报告新增approvalDetailMissing404=true。仅验收无生产/API/DB改动；0.214 JAR实跑exit0，完整输出target/browser-acceptance-v0215-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_9050a03be1cf4d49879061eaeebb93ec、chatRun=run_628074003064430a92176ebd05869ebd、iframeRun=run_ec829ca392be48669ff0110a51f5e49e、lastSequence=7、approvalsPageCursor=true、approvalDetailMissing404=true）；target/browser-acceptance-v0215.log仅末30行片段。无Java改动，Maven沿用v0.214 329/325/4 skipped、Node/tsc沿用v0.207 23/0、PG v0.214 329/329（55524）保持。
+
 ## 验证
 
 ```powershell

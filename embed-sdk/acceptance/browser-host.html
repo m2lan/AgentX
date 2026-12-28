@@ -268,6 +268,17 @@ try {
       || invalidApprovalCursorCode !== 'invalid_request') {
     throw new Error('listApprovalsPage did not reject an invalid cursor');
   }
+  let missingApprovalStatus = 0;
+  let missingApprovalCode = '';
+  try {
+    await client.getApproval(started.runId, 'apr_missing_browser');
+  } catch (error) {
+    missingApprovalStatus = error?.status || 0;
+    missingApprovalCode = error?.code || '';
+  }
+  if (missingApprovalStatus !== 404 || missingApprovalCode !== 'not_found') {
+    throw new Error('getApproval did not return the safe not-found error');
+  }
   let invalidApprovalStatus = 0;
   let invalidApprovalCode = '';
   try {
@@ -722,6 +733,7 @@ try {
     `approvalToolNameFiltered=true`,
     `approvalLimitFiltered=true`,
     `approvalsPageCursor=true`,
+    `approvalDetailMissing404=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,
