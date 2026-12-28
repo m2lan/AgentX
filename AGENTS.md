@@ -454,6 +454,8 @@
 
 - SDK/iframe token空白与换行拒绝（v0.252）：SDK构造!token||typeof!=string||token.trim().length===0→TypeError('token is required')；token.includes('\r')||includes('\n')→TypeError('token must not contain line breaks')；固定文案不回显token，有效token保存/发送不变不缓存。iframe parseFrameConfig既有空/长度校验外新增含CR/LF→AgentXFrameConfigError('token must not contain line breaks')；不改fragment清除/不持久化不打印/session-id/theme/base-url校验。Node SDK首测新增空白token与abc\ndef两个assert.throws；iframe-config unsafe测试新增含换行token断言且错误消息不含token；总数仍25。Node25/25、tsc0，日志target/node-v0252-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0252-full.log（browserName=msedge、sdkRun=run_82703b6d45d4475483094a26a21a0736、chatRun=run_3dcb54c326ca4562929fbccd324cd47d、iframeRun=run_ba05d6a231cf4fb19d45f22e6eeb88c5）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
 
+- 校验加固后Node第二宿主复验（v0.253）：v0.250–v0.252为SDK构造加baseUrl userinfo/query/fragment、空白token与CR/LF token校验，为iframe配置加base-url与换行token校验；用当前v0.252 SDK与0.244.0 JAR再次运行scripts\verify-embed-sdk-acceptance.ps1确认合法baseUrl/token完整路径不受影响。日志target/node-host-v0253.log：EMBED SDK NODE HOST ACCEPTANCE PASSED、exit0、run=run_dd36dff927ea45869ce04eac5c927f1e、terminal=run.completed、events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk。脚本自启停临时Echo服务/临时SQLite/token并finally清理；本轮不改代码/测试。Node沿用v0.252 25/25/tsc0；Maven v0.245当前树329/325/4 skipped；PG v0.241 329/329/0 skipped；浏览器沿用v0.252 Edge日志。该验收是Node无头API验收，不代表真实外部MCP/业务系统、浏览器iframe沙箱或可访问性。
+
 ## 验证
 
 ```powershell

@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.252 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.253 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -251,3 +251,4 @@
 - **v0.250**：SDK baseUrl 拒绝 URL userinfo、query 与 fragment。
 - **v0.251**：iframe 配置 base-url 同样拒绝 URL userinfo、query 与 fragment。
 - **v0.252**：SDK/iframe 拒绝空白 token 和包含 CR/LF 的 token。
+- **v0.253**：校验加固后 Node 第二宿主 SDK 验收再次通过。

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.252）
+# 验收运行手册与当前状态（v0.253）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -208,6 +208,7 @@
 | SDK baseUrl 凭据/查询/片段拒绝（v0.250） | 通过（2026-12-28） | 构造时拒绝 URL userinfo 与 query/fragment（允许路径前缀与端口），固定 TypeError 不回显值；Node 3 个坏 URL 断言；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | iframe base-url 凭据/查询/片段拒绝（v0.251） | 通过（2026-12-28） | `parseFrameConfig` 与 SDK 同规则拒绝 userinfo、query、fragment，固定 `AgentXFrameConfigError` 不回显值；Node iframe-config 补 3 个坏 URL；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | SDK/iframe token 空白与换行拒绝（v0.252） | 通过（2026-12-28） | SDK 构造拒绝空白 token 与 CR/LF token，iframe 配置也拒绝含换行 token；固定文案不回显 token；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| 校验加固后 Node 第二宿主复验（v0.253） | 通过（2026-12-28） | 当前 v0.252 SDK 与 0.244 JAR 运行 `verify-embed-sdk-acceptance.ps1`，`EMBED SDK NODE HOST ACCEPTANCE PASSED`、`run.completed`、`lastSequence=7`、`listLimits=true`，exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -237,7 +238,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.252.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.253.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1249,6 +1250,10 @@ Node iframe-config 测试（总数 25 不变）在 unsafe 值测试补 3 个坏 
 
 SDK 构造此前只把空字符串/null/非字符串当缺失，纯空白 token 仍会发送；含 CR/LF 的 token 依赖 fetch 抛错且可能不安全。现 SDK 构造：`!token || typeof token !== 'string' || token.trim().length === 0` → `TypeError('token is required')`；`token.includes('\r') || token.includes('\n')` → `TypeError('token must not contain line breaks')`。iframe `parseFrameConfig` 在既有空/长度校验外新增含 CR/LF → `AgentXFrameConfigError('token must not contain line breaks')`。固定文案不回显 token；有效 token 的保存/发送与不缓存/不持久化/不打印不变；base-url/session-id/theme 校验不变。
 Node SDK 首测新增空白 token 与 `abc\ndef` 两个 `assert.throws`；iframe-config unsafe 测试新增含换行 token 断言且错误消息不含 token；总数仍 25。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0252-*.log`。0.244 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0252-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_82703b6d45d4475483094a26a21a0736`、`chatRun=run_3dcb54c326ca4562929fbccd324cd47d`、`iframeRun=run_ba05d6a231cf4fb19d45f22e6eeb88c5`。无 Java 改动：默认 Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
+
+## 209. 校验加固后 Node 第二宿主复验（已验证，v0.253）
+
+v0.250–v0.252 为 SDK 构造添加 baseUrl userinfo/query/fragment、空白 token 与 CR/LF token 校验，为 iframe 配置添加对应 base-url 与换行 token 校验；本轮用当前 v0.252 SDK 与 0.244.0 JAR 再次运行 `verify-embed-sdk-acceptance.ps1`，确认合法 baseUrl/token 的完整 SDK 路径不受影响。日志 `target/node-host-v0253.log`，输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`、exit 0：`run=run_dd36dff927ea45869ce04eac5c927f1e`、`terminal=run.completed`、`events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}`、`lastSequence=7`、`listLimits=true`、`reply=AgentX echo: hello embed sdk`。脚本自启停临时 Echo 服务/临时 SQLite/token 并 finally 清理；本轮不改代码/测试。Node SDK 沿用 v0.252 **25/25**/tsc 0；Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 沿用 v0.241 **329/329、0 skipped**；浏览器沿用 v0.252 Edge 日志。该验收是 Node 无头 API 验收，不代表真实外部 MCP/业务系统、浏览器 iframe 沙箱或可访问性。
 
 ## 解除阻塞后需要补的记录
 
