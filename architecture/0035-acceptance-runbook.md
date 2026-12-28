@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.264）
+# 验收运行手册与当前状态（v0.265）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -220,6 +220,7 @@
 | SDK 类型声明 JSDoc 同步（v0.262） | 通过（2026-12-28） | `.d.mts` 补充 baseUrl/token 校验边界与 waitForRun 超时/信号语义；仅类型注释与文档版本改动；Node 25/25、tsc 0 |
 | 当前树 PostgreSQL 16 实库复验（v0.263） | 通过（2026-12-28） | `verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal target\build-m2` 在 v0.262 当前树：**329/0/0/0 skipped**，`PostgreSQL acceptance passed`，`agentx-pg-verify` 容器已清理；日志 `target/postgres-acceptance-v0263.log` |
 | 当前树 PostgreSQL 备份/恢复演练（v0.264） | 通过（2026-12-28） | `verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`：**329/0/0/0 skipped**，pg_dump/pg_restore，schema 版本 12、13 表行数一致；容器已清理 |
+| Chat 发送结束清理 AbortController（v0.265） | 通过（2026-12-28） | Chat `sendMessage` finally 在仍持有当前 controller 时清空并 `abort()`；发送完成测试断言请求 signal.aborted=true；Node 25/25、tsc 0；Edge exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -249,7 +250,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.264.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.265.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1324,6 +1325,11 @@ v0.241 后当前树有大量嵌入 SDK/文档与 POM 版本推进，本轮在 v0
 v0.263 已在当前树完成 PostgreSQL 16 实库全量验收；本轮再运行真实 `pg_dump -Fc` → 新建 `agentx_restore` → `pg_restore` 的一次性容器恢复演练，确认 13 张 AgentX 表的数据与 schema 版本可恢复。命令 `verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml`，exit 0，日志 `target/postgres-backup-restore-v0264.log`：全量实库测试 **329 run / 0 failures / 0 errors / 0 skipped**，`PostgreSQL acceptance passed`、`pg_dump completed.`、`pg_restore completed.`，`schema version after restore=12`，13 个 AgentX 表行数一致（schema_version=1、session=1、run=1、run_event=7、run_idempotency=1、其余审批/配额/成本/OAuth/SIEM/vote=0、migration_history=12），输出 `POSTGRES BACKUP/RESTORE DRILL PASSED`；一次性 `agentx-pg-backup`（及 `agentx-pg-verify`）容器已清理，`docker ps` 无残留。
 
 这是恢复演练，不是 down migration、PITR、生产定时备份、回滚验证或零停机验收；不修改旧迁移/生产代码/测试计数。本轮不改代码/测试；Node SDK 沿用 v0.262 **25/25**/tsc 0；默认 SQLite Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；浏览器沿用 v0.260 当前树新 JAR 双浏览器日志。
+## 221. Chat 发送结束清理 AbortController（已验证，v0.265）
+
+Chat `sendMessage` 的 finally 只清 `_abort=null`，不 abort controller。v0.257 起带 caller signal 的 `waitForRun` 超时以 `wait_timeout` reject 但不 abort caller signal（保持 caller 控制），因此 Chat 的 10s wait 超时后其内部那一次挂起 `getRun` fetch 可能继续在途；成功结束后 controller 也未被释放。现 finally 仅当 `this._abort === controller` 时清空并 `controller.abort()`；不影响 Stop/newSession/断开连接等既有 abort 路径，所有请求仍共用同一个 controller.signal；终态处理后取消尾部请求。Chat 现有首个测试新增断言：发送完成、`isSending=false` 后 `messageRequests[0].signal.aborted === true`；Node 测试总数仍 25。
+
+环境注意：本轮 pwsh 默认 `node` 指向 Node 14（无 `node:test`），Node 测试/tsc/浏览器脚本显式使用 `C:\Users\Administrator\AppData\Local\ms-playwright-go\1.50.1\node.exe`（v22.13.1）并置于 PATH。Node **25/25**、tsc strict NodeNext exit 0；日志 `target/node-v0265-*.log`。0.259 JAR Edge 真实浏览器 smoke 复验 exit 0，`target/browser-acceptance-v0265-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_4995fdaf46ef40d68edea5c97f4c7054`、`chatRun=run_d2b29b8b79574867afadae765b9b7d7a`、`iframeRun=run_a192a45db408429993d1bd8e3604f276`。无 Java 改动：默认 Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.263/264 实库 **329/329、0 skipped**。
 ## 解除阻塞后需要补的记录
 
 - 使用的服务版本/提交、环境（区域、模型、MCP/业务系统版本）、日期、执行人。

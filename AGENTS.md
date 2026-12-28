@@ -478,6 +478,8 @@
 
 - 当前树PostgreSQL备份/恢复演练（v0.264）：v0.263已在当前树完成PG16实库全量验收；本轮运行.\scripts\verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal 'target\build-m2' -MavenSettings 'target\local-build-settings.xml'→exit0，日志target/postgres-backup-restore-v0264.log：全量实库329 run/0 failures/0 errors/0 skipped、PostgreSQL acceptance passed、pg_dump completed、pg_restore completed、schema version after restore=12、13个AgentX表行数一致（schema_version=1 session=1 run=1 run_event=7 run_idempotency=1 其余审批/配额/成本/OAuth/SIEM/vote=0 migration_history=12）、POSTGRES BACKUP/RESTORE DRILL PASSED。一次性agentx-pg-backup/agentx-pg-verify容器已清理，docker ps无残留。这是恢复演练，不是down migration/PITR/生产定时备份/回滚验证/零停机；不改旧迁移/生产代码/测试计数。本轮不改代码/测试；Node沿用v0.262 25/25/tsc0；默认SQLite Maven沿用v0.260当前v0.259树329/325/4 skipped；浏览器沿用v0.260当前树新JAR双浏览器日志。
 
+- Chat发送结束清理AbortController（v0.265）：Chat sendMessage finally原只清_abort=null不abort controller。v0.257起带caller signal的waitForRun超时以wait_timeout reject但不abort caller signal，因此Chat的10s wait超时后内部那次挂起getRun可能继续在途；成功结束后controller也未释放。现finally仅当this._abort===controller时清空并controller.abort()。不影响Stop/newSession/断开连接等既有abort路径；所有请求仍共用同一controller.signal，终态处理后取消尾部请求。Chat首测新增断言：发送完成、isSending=false后messageRequests[0].signal.aborted===true；Node总数仍25。环境注意：本轮pwsh默认node指向Node14（无node:test），Node测试/tsc/浏览器脚本显式用C:\Users\Administrator\AppData\Local\ms-playwright-go\1.50.1\node.exe（v22.13.1）并置于PATH。Node25/25、tsc0，日志target/node-v0265-*.log。0.259 JAR Edge真实浏览器复验exit0，target/browser-acceptance-v0265-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_4995fdaf46ef40d68edea5c97f4c7054、chatRun=run_d2b29b8b79574867afadae765b9b7d7a、iframeRun=run_a192a45db408429993d1bd8e3604f276）。无Java改动：默认Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
+
 ## 验证
 
 ```powershell

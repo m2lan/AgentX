@@ -375,7 +375,10 @@ export class AgentXChatElement extends BaseElement {
         this._dispatchError(error);
       }
     } finally {
-      if (this._abort === controller) this._abort = null;
+      if (this._abort === controller) {
+        this._abort = null;
+        controller.abort();
+      }
       this._sending = false;
       this._setBusy(false);
     }

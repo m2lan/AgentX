@@ -167,6 +167,7 @@ test('Web Component creates a session, streams text into a bubble and emits even
     request.authorization === 'Bearer embed-token' || request.path.endsWith('/events/stream')));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
   assert.equal(element.isSending, false);
+  assert.equal(messageRequests[0].signal.aborted, true);
   element.remove();
 });
 

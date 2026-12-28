@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.264（当前树 PostgreSQL 备份/恢复演练）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.265（Chat 发送结束清理 AbortController）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 329/329 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -274,6 +274,7 @@
 - SDK 类型声明 JSDoc 同步（v0.262）：`.d.mts` 构造函数注释记录 baseUrl 禁 userinfo/query/fragment 与 token 非空白/无 CR-LF；`waitForRun` 注释记录 timeout 也约束挂起 getRun、无 signal 时 deadline abort、有 signal 时原 signal 透传且超时仅 reject `wait_timeout`；仅类型注释改动，Node/tsc 复验通过。
 - 当前树 PostgreSQL 16 实库复验（v0.263）：`verify-postgres.ps1 -HostPort 55527 -MavenRepoLocal target\build-m2` 在 v0.262 当前树通过 **329/329、0 skipped**，`PostgreSQL acceptance passed`，一次性 `agentx-pg-verify` 容器已清理；日志 `target/postgres-acceptance-v0263.log`。
 - 当前树 PostgreSQL 备份/恢复演练（v0.264）：`verify-postgres-backup-restore.ps1 -HostPort 55528 -MavenRepoLocal target\build-m2 -MavenSettings target\local-build-settings.xml` 通过 **329/329、0 skipped**后 `pg_dump -Fc`/`pg_restore`；恢复库 schema 版本 12、13 个 AgentX 表行数一致；一次性容器已清理；日志 `target/postgres-backup-restore-v0264.log`。
+- Chat 发送结束清理 AbortController（v0.265）：`sendMessage` 的 finally 在 `_abort === controller` 时清 `_abort` 并 `controller.abort()`；释放成功结束后仍残留的 controller，也可中止 `waitForRun` 超时后仍在途的单次 getRun（caller signal 超时不自动 abort）。Chat 测试断言完成后请求 signal.aborted=true；Node 25/25、tsc 0；Edge 复验 exit 0。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -351,7 +352,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.264.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.265.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
