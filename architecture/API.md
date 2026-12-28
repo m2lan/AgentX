@@ -191,7 +191,7 @@ data: {"runId":"run_...","sequence":5,"type":"run.completed","occurredAt":"...",
 
 ### GET /v1/runs/{runId}/approvals（v0.161 增加 status 过滤）
 
-返回 run 的所有写工具审批记录，按创建时间排序。run owner 可访问；同 tenant/workspace/agent 且 embed token 带 `approver` 角色的主体也可访问（v0.15）。其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner/审批人用于决定；它不出现在 SSE 或普通 run 事件中。v0.161 可选 `status=pending|approved|rejected|cancelled|expired|executed|failed`（大小写不敏感，其它值 400）：沿用同一授权，并先执行既有非 RUNNING run 的 PENDING→CANCELLED 归一化，再按精确状态返回同一 `ToolApprovalView[]`（不增字段、参数保密规则不变）。
+返回 run 的所有写工具审批记录，按创建时间排序。run owner 可访问；同 tenant/workspace/agent 且 embed token 带 `approver` 角色的主体也可访问（v0.15）。其他主体返回 `404`。`arguments` 是该次写工具调用参数，会返回给 owner/审批人用于决定；它不出现在 SSE 或普通 run 事件中。v0.161 可选 `status=pending|approved|rejected|cancelled|expired|executed|failed`（大小写不敏感，其它值 400）：沿用同一授权，并先执行既有非 RUNNING run 的 PENDING→CANCELLED 归一化，再按精确状态返回同一 `ToolApprovalView[]`（不增字段、参数保密规则不变）。v0.167 另可选 `toolName`：trim 后必须为 1–128 字符，否则 400；按审批记录的精确工具名过滤，可与 status 同时使用（AND），仍在既有授权/PENDING 归一化之后执行，不改变返回字段或顺序。
 
 推荐交互：客户端订阅 SSE，收到 `approval.requested`（`data.approvalId`）后调用本接口获取 `arguments` 并展示确认框，批准后调用下面的 approve/reject，随后会收到 `approval.decided`；也可在 `tool.call.started` 后主动查询作为兜底。
 

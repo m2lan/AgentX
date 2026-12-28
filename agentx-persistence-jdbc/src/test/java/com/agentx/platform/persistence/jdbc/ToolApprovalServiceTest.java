@@ -105,6 +105,16 @@ class ToolApprovalServiceTest {
             service.list(created.run().runId(), "executed").stream()
                 .map(ToolApproval::approvalId).toList());
         assertTrue(service.list(created.run().runId(), "PENDING").isEmpty());
+        assertEquals(List.of(completed.approvalId()),
+            service.list(created.run().runId(), "EXECUTED", " create_refund ").stream()
+                .map(ToolApproval::approvalId).toList());
+        assertTrue(service.list(created.run().runId(), null, "create_note").isEmpty());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.list(created.run().runId(), null, "   ")).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.list(created.run().runId(), null, "x".repeat(129))).code());
         assertEquals(PlatformException.Code.INVALID_REQUEST,
             assertThrows(PlatformException.class,
                 () -> service.list(created.run().runId(), "bogus")).code());

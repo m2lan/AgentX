@@ -282,6 +282,8 @@
 
 - Node 第二宿主 SDK 验收重跑（v0.166）：构建 agentx-server-0.165.0-SNAPSHOT.jar 后运行 verify-embed-sdk-acceptance.ps1；临时 Echo+SQLite/loopback，Node宿主仅AgentXEmbedClient走 createSession→startRun→streamRun(SSE)→waitForRun→listEvents；输出 session=sess_52cca5e8f1ee4aed8cb5a9ec87ebb2c8、run=run_76bb4511601849b5aec76436302e07e0、terminal=run.completed、lastSequence=7、EMBED SDK NODE HOST ACCEPTANCE PASSED；日志 target/embed-sdk-acceptance-v0166.log。无生产改动；Maven326/322/4 skipped、PG326/326（v0.161生产代码，55499）、Node23/23沿用。
 
+- 审批列表 toolName 过滤（v0.167）：GET /v1/runs/{runId}/approvals 新增可选 toolName，与 status 组合 AND。ToolApprovalService新增runId,status,toolName与actor,runId,status,toolName重载，旧重载委托；toolName非null strip后1..128否则400 invalid_request，先requireViewableRun再既有PENDING→CANCELLED归一化再精确过滤，同ToolApproval/View字段顺序和参数保密。ApprovalController接toolName；SDK listApprovals(runId,{status,toolName})依次附加非null query，d.mts toolName?:string。测试扩ToolApprovalServiceTest（executed+create_refund trim、create_note空、blank/129 invalid）与SDK query顺序；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55501）。
+
 ## 验证
 
 ```powershell

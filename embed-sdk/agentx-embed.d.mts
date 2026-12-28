@@ -151,6 +151,7 @@ export class AgentXEmbedClient {
   listEvents(runId: string, options?: { after?: number }): Promise<RunEvent[]>;
   listApprovals(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
+    toolName?: string;
   }): Promise<ToolApprovalView[]>;
   listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
   getCurrentLimits(): Promise<CurrentLimitsView>;

@@ -181,9 +181,10 @@ export class AgentXEmbedClient {
     );
   }
 
-  listApprovals(runId, { status } = {}) {
+  listApprovals(runId, { status, toolName } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
+    if (toolName !== undefined && toolName !== null) query.set('toolName', toolName);
     const suffix = query.size > 0 ? `?${query}` : '';
     return this.request(
       'GET',

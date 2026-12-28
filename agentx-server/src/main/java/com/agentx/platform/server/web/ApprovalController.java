@@ -58,10 +58,11 @@ public class ApprovalController {
     public List<ToolApprovalView> list(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
-        @RequestParam(name = "status", required = false) String status
+        @RequestParam(name = "status", required = false) String status,
+        @RequestParam(name = "toolName", required = false) String toolName
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.list(principal, runId, status).stream().map(this::view).toList();
+        return approvals.list(principal, runId, status, toolName).stream().map(this::view).toList();
     }
 
     @GetMapping("/runs/{runId}/approvals/{approvalId}/votes")
