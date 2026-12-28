@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.221）
+# 验收运行手册与当前状态（v0.222）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -177,6 +177,7 @@
 | SDK 审批与审批投票自动翻页迭代器（v0.219） | 通过（2026-12-28） | 新增 `iterateApprovals`/`iterateApprovalVotes` async generator，逐页 yield 并在 nextCursor=null 停止，cursor 未前进抛错；Node 23/23、tsc 0；仅 SDK/测试/文档，无服务端改动 |
 | SDK 会话与 run 列表自动翻页迭代器（v0.220） | 通过（2026-12-28） | 新增 `iterateSessions`/`iterateRuns`/`iterateOwnedRuns` async generator，透传过滤与分页，cursor 未前进抛错；新增 Node 测试覆盖三页及 query/Auth；Node 基线 **24/24**、tsc 0；无服务端改动 |
 | SDK 待审批队列与审计列表自动翻页迭代器（v0.221） | 通过（2026-12-28） | 新增 `iteratePendingApprovals`/`iterateAuditToolCalls` async generator，逐页 yield、nextCursor=null 停止、cursor 未前进抛错；扩展现有 Node mock 覆盖三页与 query/Auth，Node 24/24、tsc 0；无服务端改动 |
+| 分页迭代器 cursor 未前进保护测试（v0.222） | 通过（2026-12-28） | 新增 Node 测试覆盖全部 8 个 async iterator 在服务端返回相同 cursor 时抛固定错误且每个只发 1 次请求；SDK 12、Node 基线 **25/25**、tsc 0；仅测试无生产改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -206,7 +207,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.221.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.222.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1062,6 +1063,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 
 `AgentXEmbedClient` 新增 `async *iteratePendingApprovals({toolName,externalUserId,cursor,pageSize=50}={})`：循环 `listPendingApprovals` 透传过滤，`nextCursor===null` return；已有 cursor 且未前进抛 `Approval pagination cursor did not advance`。新增 `async *iterateAuditToolCalls({runId,externalUserId,toolName,eventType,from,to,cursor,pageSize=100}={})`：循环 `listAuditToolCalls`，未前进抛 `Audit pagination cursor did not advance`。不重试/不缓存 token/不绕过角色、scope、过滤、cursor；`.d.mts` 声明 `AsyncGenerator<ToolApprovalView,...>`/`AsyncGenerator<ToolCallAuditView,...>`，embed-sdk README 同步；无服务端/API/schema 改动。
 扩展现有 Node mock（SDK 11、Node 总 24）：pending approvals pageSize=2 首屏 apr_2/apr_3 + pending_next_2，二屏 apr_4 无头，断言 id 与 query `?limit=2&toolName=create_refund&externalUserId=alice`/`...&cursor=pending_next_2`；audit pageSize=2 首屏 call_1/call_2 + audit_next_2，二屏 call_3 无头，断言 id/query `?limit=2&runId=run_1&eventType=tool.call.started`/`...&cursor=audit_next_2` 与 Auth。Node **24/24**、tsc strict NodeNext exit 0，日志 `target/node-v0221-*.log`。无 Java 改动：Maven 沿用 v0.214 **329/325/4 skipped**，PostgreSQL 16 沿用 v0.216 **329/329**（端口 55525）。
+
+## 178. 分页迭代器 cursor 未前进保护测试（已验证，v0.222）
+
+新增 Node 测试 `pagination iterators reject cursors that do not advance`：mock server 对每个分页路径返回一条 item 和与请求相同的 next cursor（events 用 after=3 / header `X-AgentX-Run-Event-Next-After: 3`）；依次消费 `iterateEvents`、`iterateApprovals`、`iterateApprovalVotes`、`iterateSessions`、`iterateRuns`、`iterateOwnedRuns`、`iteratePendingApprovals`、`iterateAuditToolCalls`，断言抛对应固定 `... pagination cursor did not advance` 错误；断言总共只发 8 次请求（每个迭代器一次）以防重复循环。仅测试/文档，无 SDK 行为/服务端/API/schema 改动；SDK 测试 12，Node 总 **25**。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0222-*.log`；无 Java 改动：Maven 沿用 v0.214 **329/325/4 skipped**，PostgreSQL 16 沿用 v0.216 **329/329**（端口 55525）。
 
 ## 解除阻塞后需要补的记录
 

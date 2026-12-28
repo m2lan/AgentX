@@ -940,3 +940,61 @@ test('approval helpers use the public approval endpoints and pending cursor head
     ]);
   });
 });
+
+test('pagination iterators reject cursors that do not advance', async () => {
+  const seen = [];
+  const headers = new Map([
+    ['/v1/runs/run_1/events', ['X-AgentX-Run-Event-Next-After', '3']],
+    ['/v1/runs/run_1/approvals', ['X-AgentX-Approval-Next-Cursor', 'same']],
+    ['/v1/runs/run_1/approvals/apr_1/votes',
+      ['X-AgentX-Approval-Vote-Next-Cursor', 'same']],
+    ['/v1/sessions', ['X-AgentX-Session-Next-Cursor', 'same']],
+    ['/v1/sessions/sess_1/runs', ['X-AgentX-Run-Next-Cursor', 'same']],
+    ['/v1/runs', ['X-AgentX-Run-Next-Cursor', 'same']],
+    ['/v1/approvals/pending', ['X-AgentX-Approval-Next-Cursor', 'same']],
+    ['/v1/audit/tool-calls', ['X-AgentX-Audit-Next-Cursor', 'same']],
+  ]);
+  await withServer((request, response) => {
+    const [path, search] = request.url.split('?');
+    seen.push(search ? `${path}?${search}` : path);
+    const header = headers.get(path);
+    if (!header) {
+      json(response, 404, { code: 'not_found', message: 'not found' });
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': 'application/json',
+      [header[0]]: header[1],
+    });
+    response.end(JSON.stringify([{}]));
+  }, async (baseUrl) => {
+    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    const failingIterations = [
+      [() => client.iterateEvents('run_1', { after: 3, pageSize: 1 }),
+        'Event pagination cursor did not advance'],
+      [() => client.iterateApprovals('run_1', { cursor: 'same', pageSize: 1 }),
+        'Approval pagination cursor did not advance'],
+      [() => client.iterateApprovalVotes('run_1', 'apr_1', {
+        cursor: 'same', pageSize: 1,
+      }), 'Approval vote pagination cursor did not advance'],
+      [() => client.iterateSessions({ cursor: 'same', pageSize: 1 }),
+        'Session pagination cursor did not advance'],
+      [() => client.iterateRuns('sess_1', { cursor: 'same', pageSize: 1 }),
+        'Run pagination cursor did not advance'],
+      [() => client.iterateOwnedRuns({ cursor: 'same', pageSize: 1 }),
+        'Run pagination cursor did not advance'],
+      [() => client.iteratePendingApprovals({ cursor: 'same', pageSize: 1 }),
+        'Approval pagination cursor did not advance'],
+      [() => client.iterateAuditToolCalls({ cursor: 'same', pageSize: 1 }),
+        'Audit pagination cursor did not advance'],
+    ];
+    for (const [start, message] of failingIterations) {
+      await assert.rejects(async () => {
+        for await (const item of start()) {
+          void item;
+        }
+      }, new RegExp(message));
+    }
+    assert.equal(seen.length, failingIterations.length);
+  });
+});

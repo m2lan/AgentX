@@ -392,6 +392,8 @@
 
 - 嵌入 SDK 待审批队列与审计列表自动翻页迭代器（v0.221）：新增async *iteratePendingApprovals({toolName,externalUserId,cursor,pageSize=50}={})循环listPendingApprovals透传过滤，nextCursor===null return；已有cursor且nextCursor===cursor抛"Approval pagination cursor did not advance"。新增async *iterateAuditToolCalls({runId,externalUserId,toolName,eventType,from,to,cursor,pageSize=100}={})循环listAuditToolCalls，未前进抛"Audit pagination cursor did not advance"。不重试/不缓存token/不绕过角色/scope/过滤/cursor；d.mts声明AsyncGenerator<ToolApprovalView,...>/AsyncGenerator<ToolCallAuditView,...>；README同步；无服务端/API/schema改动。扩展现有Node mock（SDK11/总24）：pending approvals pageSize2首屏apr_2/apr_3+pending_next_2、二屏apr_4无头，断言id与query；audit pageSize2首屏call_1/call_2+audit_next_2、二屏call_3无头，断言id/query/Auth。Node24/24、tsc0；日志target/node-v0221-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 分页迭代器 cursor 未前进保护测试（v0.222）：新增Node测试"pagination iterators reject cursors that do not advance"：mock对每个分页路径返回一条item和与请求相同next cursor（events用after=3/header X-AgentX-Run-Event-Next-After:3）；依次消费iterateEvents/iterateApprovals/iterateApprovalVotes/iterateSessions/iterateRuns/iterateOwnedRuns/iteratePendingApprovals/iterateAuditToolCalls断言抛对应固定"... pagination cursor did not advance"错误；断言总请求数恰8（每个迭代器1次）防重复循环。仅测试/文档，无SDK行为/服务端改动；SDK测试12、Node总25；Node25/25、tsc0，日志target/node-v0222-*.log；无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell
