@@ -13,7 +13,7 @@ const submitting = ref(false);
 async function submit(): Promise<void> {
   error.value = '';
   if (!form.username.trim() || !form.password) {
-    error.value = '请输入审批人用户名和password';
+    error.value = '请输入审批人用户名和密码';
     return;
   }
   submitting.value = true;
@@ -28,7 +28,7 @@ async function submit(): Promise<void> {
     form.password = '';
     if (caught instanceof ConsoleApiError) {
       error.value = caught.status === 401
-        ? '审批人用户名或password不正确，或没有可用的审批身份'
+        ? '审批人用户名或密码不正确，或没有可用的审批身份'
         : caught.message;
     } else {
       error.value = '登录失败，请稍后重试';
@@ -55,7 +55,7 @@ async function submit(): Promise<void> {
         autocomplete="username"
         data-testid="approver-username"
       />
-      <label for="approver-password">password</label>
+      <label for="approver-password">密码</label>
       <input
         id="approver-password"
         v-model="form.password"
