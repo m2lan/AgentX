@@ -309,12 +309,14 @@ export class AgentXChatElement extends BaseElement {
         } else {
           const session = await client.createSession({
             title: this.getAttribute('session-title') || 'AgentX chat',
+            signal: controller.signal,
           });
           this._sessionId = session.sessionId;
         }
       }
       const started = await client.startRun(this._sessionId, message, {
         idempotencyKey,
+        signal: controller.signal,
       });
       this._runId = started.runId;
       this._dispatch('agentx-run-started', {

@@ -38,6 +38,7 @@ function fakeTransport({ failSession = false } = {}) {
       authorization: init.headers?.Authorization,
       headers: init.headers,
       body: init.body,
+      signal: init.signal,
     });
     if (url.pathname === '/v1/sessions') {
       return failSession
@@ -155,6 +156,11 @@ test('Web Component creates a session, streams text into a bubble and emits even
   const startRequest = requests.find(
     (request) => request.path === '/v1/sessions/sess_chat/runs');
   assert.equal(startRequest.headers['Idempotency-Key'], 'chat-idem-1');
+  assert.ok(requests[0].signal instanceof AbortSignal);
+  const messageRequests = requests.filter(
+    (request) => request.path !== '/v1/sessions/sess_chat/rename');
+  assert.ok(messageRequests.length >= 4);
+  assert.ok(messageRequests.every((request) => request.signal === requests[0].signal));
   assert.ok(requests.every((request) =>
     request.authorization === 'Bearer embed-token' || request.path.endsWith('/events/stream')));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);

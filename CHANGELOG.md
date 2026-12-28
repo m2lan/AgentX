@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.236 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.237 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -235,3 +235,4 @@
 - **v0.234**：SDK 其余读取方法（会话/审批/配额/用户连接/审计汇总/导出）支持 AbortSignal。
 - **v0.235**：SDK 写请求/授权与审计交付方法也支持 AbortSignal（仅透传，不改变服务端语义）。
 - **v0.236**：当前树默认 Maven 测试再跑 329（4 skipped），构建并使用 0.235 JAR 完成 Edge 浏览器 smoke。
+- **v0.237**：`<agentx-chat>` 的初始 createSession/startRun 也使用同一 AbortSignal。

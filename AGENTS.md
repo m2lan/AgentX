@@ -422,6 +422,8 @@
 
 - 当前树Maven与0.235 JAR浏览器复验（v0.236）：v0.226–v0.235仅SDK取消语义/文档但POM已推进，在v0.235当前树跑mvn -s target\local-build-settings.xml test→329 run/0 failures/0 errors/4 skipped（target/maven-test-v0236.log）；mvn -DskipTests package→BUILD SUCCESS生成agentx-server-0.235.0-SNAPSHOT.jar（58621372 bytes，target/build-v0236.log）；以该0.235新JAR跑Edge159真实无头smoke exit0（target/browser-acceptance-v0236-full.log：browserName=msedge、sdkRun=run_2f143838e6fa451bb8b509d9e59792c2、chatRun=run_d7374ef14548427c8fab9d46ab0382a0、iframeRun=run_55e3a68d2d634200948302c3484ebcb9）。不改代码/测试；PostgreSQL16基线仍沿用v0.225 329/329(55526)，本轮未重跑PG；Node沿用v0.235 25/25/tsc0；4个skipped是既有PG profile跳过不能消除。
 
+- Chat初始请求AbortSignal传播（v0.237）：agentx-chat.mjs的sendMessage在client.createSession({title,signal:controller.signal})和client.startRun(...,{idempotencyKey,signal:controller.signal})传同一controller.signal；与既有streamRun/waitForRun一致，一次发送的全部网络请求共用同一取消信号。不改变重试/自动取消/服务端运行取消/显式cancel()语义；abort只是本地fetch取消信号不能撤销服务端已接受动作。chat Node测试fake transport记录init.signal；既有首次发送用例追加断言（总25不变）：createSession.signal是AbortSignal，且除后来rename请求外全部消息请求signal严格等于createSession的signal（≥4次）。Node25/25、tsc0，日志target/node-v0237-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0237-full.log（browserName=msedge、sdkRun=run_44ed5487b8a24037971b32880fdab5ea、chatRun=run_a075fa4193f444c4924f0055a483ad5f、iframeRun=run_fcee7f0d734d47f29a28a131b117a0d8）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped，PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell
