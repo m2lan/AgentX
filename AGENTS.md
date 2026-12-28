@@ -430,6 +430,8 @@
 
 - SDK取消契约文档汇总（v0.240）：embed-sdk README顶部新增取消与AbortSignal总览：所有公开网络方法接受可选signal并透传fetch；waitForRun每次轮询GET共用同一signal；agentx-chat一次发送的createSession/startRun/streamRun/waitForRun共用同一controller.signal；opaque cursor迭代器每轮throwIfAborted；AbortSignal仅取消客户端等待/传输不能撤销服务端已接受动作，不自动重试/重连；Chat新消息清空旧runId，当前startRun返回runId前Stop禁用，可用后Stop调服务端cancelRun。README当前边界补v0.230–v0.235全网络方法signal、v0.237–v0.238 Chat行为及v0.228/v0.233/v0.239双浏览器smoke现状。仅文档/版本，无代码/测试/API/DB改动；沿用v0.238 Node25/25/tsc0、v0.236 Maven329/325/4 skipped、PG v0.225 329/329。
 
+- 当前树PostgreSQL16实库复验（v0.241）：最近一次PG全量为v0.225，之后v0.226–v0.240改SDK取消/Chat/文档并推进POM，未重跑实库。在v0.240当前树运行scripts\verify-postgres.ps1 -HostPort 55526 -MavenRepoLocal 'target\build-m2'，日志target/postgres-acceptance-v0241.log；结果329 run/0 failures/0 errors/0 skipped，PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55526/agentx_test；脚本清理一次性agentx-pg-verify容器，docker ps确认无残留。本轮不改代码/测试/迁移/配置；默认SQLite Maven沿用v0.236当前树329/325/4 skipped，Node沿用v0.238 25/25/tsc0，真实浏览器沿用v0.238 Edge/v0.239 Chrome日志。该验收仍是当前树回归，不改变真实外部MCP/业务系统阻塞状态。
+
 ## 验证
 
 ```powershell
