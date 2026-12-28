@@ -290,9 +290,14 @@ export class AgentXEmbedClient {
       `/v1/runs/${encodeURIComponent(runId)}/events${suffix}`,
     );
     const rawNextAfter = headers.get('X-AgentX-Run-Event-Next-After');
+    const nextAfter = rawNextAfter == null ? null : Number(rawNextAfter);
+    if (nextAfter !== null
+        && (!Number.isSafeInteger(nextAfter) || nextAfter < 0)) {
+      throw new Error('Event pagination cursor did not advance');
+    }
     return {
       items: body,
-      nextAfter: rawNextAfter == null ? null : Number(rawNextAfter),
+      nextAfter,
     };
   }
 
@@ -306,8 +311,7 @@ export class AgentXEmbedClient {
       });
       for (const event of page.items) yield event;
       if (page.nextAfter === null) return;
-      if (!Number.isSafeInteger(page.nextAfter) || page.nextAfter < 0
-          || (cursor !== undefined && cursor !== null && page.nextAfter <= cursor)) {
+      if (cursor !== undefined && cursor !== null && page.nextAfter <= cursor) {
         throw new Error('Event pagination cursor did not advance');
       }
       cursor = page.nextAfter;

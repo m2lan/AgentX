@@ -402,6 +402,8 @@
 
 - SDK 事件 cursor 数值合法性校验（v0.226）：iterateEvents在page.nextAfter!==null后要求Number.isSafeInteger(nextAfter)为true且>=0；若已有after cursor还要求nextAfter>cursor（严格递增）；否则抛既有固定"Event pagination cursor did not advance"且不更新cursor/不继续请求。选项/正常行为/错误文案/d.mts/服务端头不变；opaque迭代器继续ADR0224 seen Set。扩展现有Node guard测试（Node总25）：mock events头改为not-a-number，调iterateEvents('run_1',{after:0,pageSize:1})断言抛Event pagination cursor did not advance且期间只发1次请求。Node25/25、tsc0，日志target/node-v0226-*.log。0.225 JAR真实浏览器复验exit0，完整输出target/browser-acceptance-v0226-full.log（sdkRun=run_c813514f48974ece8074327cd0a7689b、chatRun=run_3a0f5bae88a74df4bc4b3ca1f7de2180、iframeRun=run_67523a1c840443069ec34130b80730ee、eventsAutoPaginated=true、sessionsIterated=true、runsIterated=true、ownedRunsIterated=true）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- listEventsPage边界cursor数值校验（v0.227）：v0.226只在iterateEvents校验，直接listEventsPage仍可能返回nextAfter:NaN。现在listEventsPage解析X-AgentX-Run-Event-Next-After后立即要求nextAfter为null或非负安全整数，否则抛既有固定"Event pagination cursor did not advance"不返回NaN；iterateEvents保留已有after时严格递增校验，移除重复整数检查。选项/响应头/错误文案/d.mts不变。Node guard测试补充直接client.listEventsPage('run_1',{after:0,limit:1})对not-a-number头抛错且1次请求，原iterateEvents断言保留也1次；Node总仍25，Node25/25、tsc0，日志target/node-v0227-*.log。0.225 JAR真实浏览器复验exit0，完整输出target/browser-acceptance-v0227-full.log（sdkRun=run_1c457eaacf8d41cfadb2f729efae21c9、chatRun=run_6cf8b84079754c53a0d507e01eece4f7、iframeRun=run_9be5c02943014a3aa65f4721c89277d3、eventsAutoPaginated=true、sessionsIterated=true、runsIterated=true、ownedRunsIterated=true）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.226）
+# 验收运行手册与当前状态（v0.227）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -182,6 +182,7 @@
 | SDK 不透明 cursor 多页循环保护（v0.224） | 通过（2026-12-28） | 新增共享 `iterateCursorPages`，已见 cursor Set 检测 7 个 opaque cursor 迭代器的任意重复（含 a→b→a）；扩展 Node 测试验证两页循环抛错；Node 25/25、tsc 0；0.223 JAR 浏览器复验 exit 0 |
 | 当前树 Maven/PostgreSQL 基线重验（v0.225） | 通过（2026-12-28） | 多轮 SDK/文档改动后重跑默认 Maven **329 run / 325 pass / 4 skipped**；PostgreSQL 16（55526）**329/329**，容器清理；无源码/测试/配置改动 |
 | SDK 事件 cursor 数值合法性校验（v0.226） | 通过（2026-12-28） | `iterateEvents` 要求 nextAfter 非负安全整数且严格递增；mock 畸形 `not-a-number` 只发一次请求即抛固定错误；Node 25/25、tsc 0；0.225 JAR 浏览器复验 exit 0 |
+| listEventsPage 边界 cursor 数值校验（v0.227） | 通过（2026-12-28） | 数值校验下沉到 `listEventsPage`，直接调用者也拒绝 `not-a-number` 不返回 NaN；Node guard 测试补充直接 page 断言；Node 25/25、tsc 0；0.225 JAR 浏览器复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -211,7 +212,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.226.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.227.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1089,6 +1090,11 @@ v0.215–v0.224 多轮纯 SDK/测试/文档增量后重新验证当前树（Java
 ## 182. SDK 事件 cursor 数值合法性校验（已验证，v0.226）
 
 `iterateEvents` 在 `page.nextAfter !== null` 后要求 `Number.isSafeInteger(nextAfter)` 且 `nextAfter >= 0`，已有 after 时还须严格 `nextAfter > cursor`；否则抛既有固定 `Event pagination cursor did not advance`，不更新 cursor/不继续请求。选项/正常翻页/错误文案/d.mts/服务端响应头不变；opaque 迭代器仍用 ADR 0224 已见 Set。扩展现有 Node guard 测试（Node 总 25）：mock events 响应头改为 `not-a-number`，调 `iterateEvents('run_1',{after:0,pageSize:1})` 断言抛固定错误且期间只发 1 次请求。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0226-*.log`；0.225 JAR 真实浏览器 smoke 复验 exit 0，完整输出 `target/browser-acceptance-v0226-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`sdkRun=run_c813514f48974ece8074327cd0a7689b`、`chatRun=run_3a0f5bae88a74df4bc4b3ca1f7de2180`、`iframeRun=run_67523a1c840443069ec34130b80730ee`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
+
+## 183. listEventsPage 边界 cursor 数值校验（已验证，v0.227）
+
+v0.226 只在 `iterateEvents` 内校验，直接调用 `listEventsPage` 仍可能拿到 `nextAfter: NaN`。v0.227 将 `X-AgentX-Run-Event-Next-After` 的非负安全整数校验前移到 `listEventsPage`：不合法即抛既有固定 `Event pagination cursor did not advance`，不返回 NaN cursor；`iterateEvents` 保留已有 after 时 `nextAfter > cursor` 严格递增校验（移除重复整数检查）。选项/响应头/错误文案/d.mts 不变。
+Node guard 测试补充直接 `client.listEventsPage('run_1',{after:0,limit:1})` 对畸形 `not-a-number` 头抛错且只发 1 次请求；原 `iterateEvents` 断言保留并仍只发 1 次。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0227-*.log`。0.225 JAR 真实浏览器复验 exit 0，完整输出 `target/browser-acceptance-v0227-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`sdkRun=run_1c457eaacf8d41cfadb2f729efae21c9`、`chatRun=run_6cf8b84079754c53a0d507e01eece4f7`、`iframeRun=run_9be5c02943014a3aa65f4721c89277d3`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
 
 ## 解除阻塞后需要补的记录
 

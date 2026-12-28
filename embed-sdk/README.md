@@ -161,6 +161,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.223：真实无头浏览器 smoke 用 pageSize=1 的 `iterateSessions`/`iterateRuns`/`iterateOwnedRuns` 跨页读取，并断言 id 顺序与完整 list 结果一致。
 - v0.224：7 个 opaque cursor 迭代器共享 `iterateCursorPages` 保护，记录已见 cursor 并拒绝任意重复（包括 a→b→a 循环）；事件迭代器继续使用严格递增 `nextAfter` 校验。错误文案不变。
 - v0.226：`iterateEvents` 同时要求 `nextAfter` 为非负安全整数且严格大于当前 after；畸形响应头（如 `not-a-number`）抛 `Event pagination cursor did not advance`，不发第二次请求。
+- v0.227：上述数值校验下沉到 `listEventsPage`，直接使用 page 方法的 host 也不会收到 NaN cursor；`iterateEvents` 仍负责严格递增校验。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -182,7 +183,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.226.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.227.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

@@ -1027,6 +1027,12 @@ test('pagination iterators reject cursors that do not advance', async () => {
     assert.equal(seen.length - beforeCycle, 2);
     malformedEvents = true;
     const beforeMalformed = seen.length;
+    await assert.rejects(
+      client.listEventsPage('run_1', { after: 0, limit: 1 }),
+      /Event pagination cursor did not advance/,
+    );
+    assert.equal(seen.length - beforeMalformed, 1);
+    const beforeMalformedIteration = seen.length;
     await assert.rejects(async () => {
       for await (const item of client.iterateEvents('run_1', {
         after: 0, pageSize: 1,
@@ -1034,6 +1040,6 @@ test('pagination iterators reject cursors that do not advance', async () => {
         void item;
       }
     }, /Event pagination cursor did not advance/);
-    assert.equal(seen.length - beforeMalformed, 1);
+    assert.equal(seen.length - beforeMalformedIteration, 1);
   });
 });

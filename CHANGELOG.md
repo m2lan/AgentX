@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.226 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.227 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -225,3 +225,4 @@
 - **v0.224**：SDK opaque cursor 迭代器改用已见 cursor Set，防多页循环；真实浏览器复验通过。
 - **v0.225**：当前树 Maven/PostgreSQL 16 基线重验通过（329）。
 - **v0.226**：SDK `iterateEvents` 校验 nextAfter 非负安全整数，拒绝畸形事件 cursor；浏览器复验通过。
+- **v0.227**：nextAfter 数值校验下沉到 `listEventsPage`，直接 page 调用同样受保护。
