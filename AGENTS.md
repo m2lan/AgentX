@@ -414,6 +414,8 @@
 
 - 其余SDK列表与迭代器AbortSignal（v0.232）：listSessions/listRuns/listOwnedRuns/listApprovals/listApprovalsPage/listApprovalVotes/listApprovalVotesPage/listAuditToolCalls/listPendingApprovals接受signal并透传request/requestWithMeta→fetch；对应7个opaque cursor迭代器接受signal传list调用并作为第4参传给iterateCursorPages，helper每轮loadPage前signal?.throwIfAborted()；过滤/pageSize/cursor行为不变。d.mts在以上options补signal?:AbortSignal；README同步。未给单对象/OAuth/配额/汇总/导出/交付方法加signal。Node事件用例扩展（总25不变）：预中止iterateApprovals不发fetch并AbortError；listSessions自定义fetch记录init.signal并等abort，断言等于controller.signal、在途AbortError且只1次。Node25/25、tsc0，日志target/node-v0232-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0232-full.log（browserName=msedge、sdkRun=run_a7152022447f4097bf214bcf0a9cce7d、chatRun=run_d79b88c301d546ffbf4959d4bf750836、iframeRun=run_a81910e953584f8cb1435832f56f5251）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- Chrome当前树AbortSignal回归（v0.233）：v0.230–v0.232连续修改SDK signal传播/迭代取消后，用当前v0.232 SDK/验收页和0.225.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器）；无源码/测试/配置改动。结果browserName=chrome、BROWSER SDK ACCEPTANCE PASSED，exit0；证据target/browser-acceptance-v0233-chrome-full.log（sdkRun=run_3a6f5efcb0114e0cadd0e39747a31a42、chatRun=run_2c4d518440004e6a8842132afb6758d3、iframeRun=run_16f160949b61451086849c2e3d3be264）。与Edge v0.232复验target/browser-acceptance-v0232-full.log共同覆盖两浏览器。无Java/SDK/测试改动，Node沿用v0.232 25/25/tsc0、Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell
