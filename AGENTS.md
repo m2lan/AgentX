@@ -556,3 +556,15 @@ mvn -pl agentx-core -am test
 当前测试通过直接启动 Spring 应用和 JDK HttpClient 做端到端验证；这是为了避开本机 JUnit 6 launcher 缓存缺失，不改变生产代码。新增测试应优先覆盖多租户越权、状态迁移和失败恢复，而不仅是正常回复。
 
 PostgreSQL 实库验收测试（`PostgresJdbcAcceptanceTest` / `PostgresServerApiAcceptanceTest`）默认在缺少 `AGENTX_PG_TEST_URL` 时跳过；提交涉及 JDBC、迁移或并发改动的代码前应运行 `./scripts/verify-postgres.ps1`（脚本默认启动一次性 Docker PostgreSQL 16 并在结束后清理；也可用 `-JdbcUrl` 指向已有实例）。若本机默认 `localRepository` 在仓库外不可写，可传 `-MavenRepoLocal <绝对路径>`。
+
+## v0.299 · Agent 配置、发布版本与控制台约束
+
+- 托管 Agent 的归属始终是 `(tenant_id, workspace_id, agent_id)`；作用域只来自服务端控制台会话，不能信任请求体/查询参数/模型参数。同 `agentId` 可在不同租户独立存在；未知或越界资源返回 404。
+- 草稿必须先校验修订号再保存（条件 UPDATE）；过期修订返回 409 且不覆盖。发布必须在单个事务内校验修订、校验只读工具绑定并原子分配版本；同一修订并发发布最多成功一次。已发布版本只能追加，不提供更新/删除；回退只能“复制旧版本到新草稿后再发布”，不得覆盖旧版本。
+- `agentx_run.agent_version` 在 Run 入队时固定；Worker 必须按该版本在不可变版本表读取提示词/模型引用/只读绑定。已托管但未发布的 Agent 起始必须 409 失败关闭，禁止回退全局配置；旧 Run（null）与未托管 Agent 保持全局配置兼容。版本缺失时 Run 固定失败，不重试写操作。提示词与模型配置不得从对外 `/v1` 参数或模型输出注入。
+- Agent 版本只控制服务端模型引用 `default`、系统提示词和**只读**工具名绑定。编辑器/发布只能绑定只读目录中的工具；`ManagedAgentReadOnlyTools` 必须在所有 provider 作用域、连接器 allowlist、角色门和访问策略之后取交集，空绑定无只读工具，绑定不能把未授权工具变可见。写工具仍必须走 `WriteToolProvider`、审批门禁、四眼/quorum/幂等路径，不得由 Agent 配置绕过，也不能把写工具加入可绑定列表。
+- 控制台默认 `agentx.console.enabled=false`。管理路由 `/console/api/**` 与现有 admin-key `/v1/admin/**` 完全分开；不得接受或下发 `X-AgentX-Admin-Key`，不得把管理接口实现为可转发任意路径的代理。会话 Cookie 必须 HttpOnly、SameSite=Strict、Path=/console，HTTPS 或配置强制时 Secure；写请求必须校验会话 CSRF 与同源 Origin；无/过期会话 401、缺权限/CSRF/跨站 403、越界 404。会话目前是单实例内存态，不可宣称分布式会话或完整用户管理。
+- 试点管理员/审批人凭据只来自部署配置或环境变量；不得写入源码、前端产物、日志或默认配置。审批人与管理员使用不同 Cookie 和不同会话存储；管理员会话不能签发带 `approver` 的 token，审批人也不能进入 Agent 管理接口。审批页面只通过公开 `/v1` 审批端点与现有 SDK 操作；不引入审批权限绕过、条件批准或自动批准。
+- 调试 token 必须是短时 embed token，作用域固定为会话租户/工作区及目标 Agent，外部用户为 `console-debug:<管理员用户名>`，不带审批/审计角色，只在页面内存中使用；Agent 未发布不得签发（409）。调试运行列表仍只允许该主体查看自己的 Run，不能跨管理员/租户读取。前端不得把模型文本当 HTML，不得在 localStorage/sessionStorage 保存管理员密钥或调试 token。
+- `agentx.runtime=contract` 是本地验收确定性替身，回复只含发布版本、提示词 SHA-256 前缀与授权链暴露的只读工具名，不是语言模型，不调用写工具；`agentx.console.acceptance.enabled` 默认 false，启用时仅注册一个需要管理员会话+CSRF 的验收种子接口，用于产生 RUNNING Run + PENDING 审批，不执行写工具，不属于生产功能。
+- 前端产物（`agentx-console/dist`）需在验收前由 `agentx-console` 的 `npm test` / `npm run typecheck` / `npm run build` 生成；`verify-all.ps1 -Profile Local` 已纳入这些步骤，Full 才纳入 `verify-console-acceptance.ps1`。不要把 `verify-all` 的阻塞伪报为成功：缺 Node 22、Docker、Edge/Chrome 时返回非零并在报告中标记 BLOCKED；子步骤失败必须停止并指明失败步骤。报告与脚本测试不得输出令牌、口令、提示词正文或原始工具参数。

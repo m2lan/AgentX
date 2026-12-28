@@ -9,3 +9,5 @@ data/
 agentx.db*
 acceptance/mcp-sdk/node_modules/
 embed-sdk/node_modules/
+agentx-console/node_modules/
+agentx-console/dist/

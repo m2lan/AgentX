@@ -136,10 +136,13 @@ public final class AgentScopeRuntime implements AgentRuntime {
                 allowedWriteTools == null ? List.of() : allowedWriteTools,
                 request
             );
+            String effectiveSystemPrompt = request.agentConfig() == null
+                ? systemPrompt
+                : request.agentConfig().systemPrompt();
             ReActAgent.Builder builder = ReActAgent.builder()
                 .name("agentx-assistant")
                 .description("AgentX Platform runtime")
-                .sysPrompt(systemPrompt)
+                .sysPrompt(effectiveSystemPrompt)
                 .model(model)
                 .maxIters(maxIters)
                 .maxRetries(maxRetries);

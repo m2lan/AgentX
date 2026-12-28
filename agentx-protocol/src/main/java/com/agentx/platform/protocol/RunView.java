@@ -9,6 +9,7 @@ public record RunView(
     String reply,
     String error,
     Instant createdAt,
-    Instant completedAt
+    Instant completedAt,
+    Long agentVersion
 ) {
 }

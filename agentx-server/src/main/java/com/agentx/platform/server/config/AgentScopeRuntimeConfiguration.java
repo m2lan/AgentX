@@ -6,6 +6,7 @@ import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.policy.PolicyEnforcedReadOnlyToolProvider;
 import com.agentx.platform.core.policy.PolicyEnforcedWriteToolProvider;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.ManagedAgentReadOnlyTools;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import io.agentscope.core.model.Model;
@@ -39,8 +40,9 @@ public class AgentScopeRuntimeConfiguration {
         @Value("${agentx.agentscope.max-retries:1}") int maxRetries
     ) {
         return createRuntime(
-            PolicyEnforcedReadOnlyToolProvider.enforce(
-                combineTools(toolProviders), accessPolicy),
+            ManagedAgentReadOnlyTools.enforce(
+                PolicyEnforcedReadOnlyToolProvider.enforce(
+                    combineTools(toolProviders), accessPolicy)),
             PolicyEnforcedWriteToolProvider.enforce(
                 combineWriteTools(writeToolProviders), accessPolicy),
             approvalGate,

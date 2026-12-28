@@ -37,7 +37,9 @@ $tables = @(
     'agentx_oauth_user_connection',
     'agentx_audit_siem_cursor',
     'agentx_tool_approval_vote',
-    'agentx_schema_migration_history'
+    'agentx_schema_migration_history',
+    'agentx_agent_definition',
+    'agentx_agent_version'
 )
 $started = $false
 $previousMavenArgs = $env:MAVEN_ARGS

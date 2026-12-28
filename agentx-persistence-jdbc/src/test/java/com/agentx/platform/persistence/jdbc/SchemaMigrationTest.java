@@ -91,6 +91,9 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_tool_approval_vote"));
         assertTrue(columnExists(env.jdbc(), "agentx_tool_approval", "decision_reason"));
         assertTrue(columnExists(env.jdbc(), "agentx_tool_approval_vote", "reason"));
+        assertTrue(tableExists(env.jdbc(), "agentx_agent_definition"));
+        assertTrue(tableExists(env.jdbc(), "agentx_agent_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "agent_version"));
     }
 
     @Test
@@ -100,6 +103,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_quota_window");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
+        dropManagedAgentSchema(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 5 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -121,6 +125,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_audit_siem_cursor");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
+        dropManagedAgentSchema(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 8 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -136,6 +141,7 @@ class SchemaMigrationTest {
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_tool_approval_vote");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
+        dropManagedAgentSchema(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 9 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -194,12 +200,29 @@ class SchemaMigrationTest {
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
+        dropManagedAgentSchema(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 11 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
 
         assertTrue(columnExists(env.jdbc(), "agentx_tool_approval", "decision_reason"));
         assertTrue(columnExists(env.jdbc(), "agentx_tool_approval_vote", "reason"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV12DatabaseByAddingManagedAgentTablesAndRunVersion() {
+        Env env = env("v12-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropManagedAgentSchema(env.jdbc());
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 12 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_agent_definition"));
+        assertTrue(tableExists(env.jdbc(), "agentx_agent_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_run", "agent_version"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }
@@ -342,6 +365,12 @@ class SchemaMigrationTest {
         TransactionTemplate transactions =
             new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         return new Env(dataSource, jdbc, transactions);
+    }
+
+    private static void dropManagedAgentSchema(JdbcTemplate jdbc) {
+        jdbc.execute("DROP TABLE IF EXISTS agentx_agent_version");
+        jdbc.execute("DROP TABLE IF EXISTS agentx_agent_definition");
+        jdbc.execute("ALTER TABLE agentx_run DROP COLUMN agent_version");
     }
 
     private static void apply(javax.sql.DataSource dataSource, String path) {

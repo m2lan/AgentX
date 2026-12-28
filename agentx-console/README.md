@@ -1,0 +1,66 @@
+# AgentX 管理控制台（试点）
+
+Vue 3 + TypeScript + Vite 的独立试点前端，由 AgentX 服务端从 `agentx.console.static-dir` 提供静态产物。控制台默认关闭，不是完整 RBAC/SSO 后台。
+
+## 开发与检查
+
+要求 Node 22+。
+
+```powershell
+cd agentx-platform/agentx-console
+npm ci
+npm test          # Vitest 组件/API 测试
+npm run typecheck # vue-tsc --noEmit
+npm run build     # 产物在 dist/
+```
+
+本地开发可运行 `npm run dev`；Vite 将 `/console/api` 与 `/v1` 代理到 `AGENTX_CONSOLE_DEV_BACKEND`（默认 `http://127.0.0.1:8080`），生产由服务端同源提供。
+
+## 启动服务端（默认关闭）
+
+在仓库根目录构建服务端后，用环境变量启用；口令必须是随机值（至少 12 字符），不要写入源码或提交：
+
+```powershell
+$env:AGENTX_SIGNING_SECRET = '<set-in-local-env-at-least-32-bytes>'
+$env:AGENTX_ADMIN_KEY = '<set-in-local-env-at-least-24-chars>'
+$env:AGENTX_CONSOLE_ENABLED = 'true'
+$env:AGENTX_CONSOLE_STATIC_DIR = '<absolute path>/agentx-console/dist'
+$env:AGENTX_CONSOLE_ADMIN_USERNAME = 'pilot-admin'
+$env:AGENTX_CONSOLE_ADMIN_PASSWORD = '<random pilot admin password>'
+$env:AGENTX_CONSOLE_TENANT_ID = 'tenant-local'
+$env:AGENTX_CONSOLE_WORKSPACE_ID = 'workspace-local'
+
+# 可选：独立审批人（与管理员不同身份；不配置时审批入口隐藏）
+$env:AGENTX_CONSOLE_APPROVER_USERNAME = 'pilot-approver'
+$env:AGENTX_CONSOLE_APPROVER_PASSWORD = '<random approver password>'
+$env:AGENTX_CONSOLE_APPROVER_TENANT_ID = 'tenant-local'
+$env:AGENTX_CONSOLE_APPROVER_WORKSPACE_ID = 'workspace-local'
+$env:AGENTX_CONSOLE_APPROVER_AGENT_ID = 'support-assistant'
+$env:AGENTX_CONSOLE_APPROVER_EXTERNAL_USER_ID = 'approver-local'
+
+java -jar agentx-server\target\agentx-server-0.299.0-SNAPSHOT.jar
+# 浏览器访问 http://127.0.0.1:8080/console/
+```
+
+会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console；HTTPS 或 `AGENTX_CONSOLE_COOKIE_SECURE=true` 时 Secure。写请求需同源 Origin 与会话内 CSRF token；管理员与审批人使用不同 Cookie。会话在单实例内存中，默认 30 分钟过期，服务重启/多实例部署需要重新登录。
+
+`AGENTX_CONSOLE_ACCEPTANCE_ENABLED=true` 只用于本地浏览器验收，会注册审批种子接口，不执行写工具；生产保持默认 false。`agentx.runtime=contract` 只是验收用确定性运行时，不是语言模型。
+
+## 真实浏览器验收
+
+```powershell
+cd agentx-platform
+npm --prefix agentx-console ci
+npm --prefix agentx-console run build
+./scripts/verify-console-acceptance.ps1 `
+  -ServerJar agentx-server\target\agentx-server-0.299.0-SNAPSHOT.jar `
+  -NodePath 'D:\project\nvm\v22.17.1\node.exe'
+```
+
+脚本启动本地官方 MCP SDK 对端和真实服务端（临时 SQLite/密钥），用真实无头 Edge/Chrome 验证登录、空列表、创建草稿、只读工具绑定、发布 v1/v2、双窗口修订冲突、固定版本调试（提示词摘要/工具集合）、取消、刷新后事件回放、审批人拒绝/批准和注销重放；finally 清理服务端、MCP 进程、浏览器 profile 与临时数据库。输出不包含口令或 token。完整说明见 [服务端 README](../README.md) 与 [ADR 0299](../architecture/0299-agent-configuration-and-console.md)。
+
+## 当前边界
+
+- 只允许绑定只读工具；写工具继续由服务端审批门禁管理，编辑器不提供写工具勾选。
+- 首版只有一个服务端模型引用 `default`；浏览器不接触模型端点、密钥或管理员 API Key。
+- 没有 Agent/版本删除、完整 RBAC/SSO、在线编辑连接器配置、真实 ERP 写入或生产部署承诺。

@@ -40,7 +40,8 @@ public final class JdbcRunStore implements RunStore {
 
     private static final String RUN_COLUMNS = """
         run_id, session_id, tenant_id, workspace_id, external_user_id, agent_id,
-        input_text, status, reply, error, created_at, completed_at, roles_json
+        input_text, status, reply, error, created_at, completed_at, roles_json,
+        agent_version
         """;
     private static final TypeReference<Set<String>> ROLES_TYPE = new TypeReference<>() {
     };
@@ -75,8 +76,8 @@ public final class JdbcRunStore implements RunStore {
                         INSERT INTO agentx_run
                             (run_id, session_id, tenant_id, workspace_id, external_user_id,
                              agent_id, input_text, status, reply, error, created_at, completed_at,
-                             roles_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             roles_json, agent_version)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                     queuedRun.runId(),
                     queuedRun.sessionId(),
@@ -90,7 +91,8 @@ public final class JdbcRunStore implements RunStore {
                     queuedRun.error(),
                     JdbcValues.timestamp(queuedRun.createdAt()),
                     JdbcValues.timestamp(queuedRun.completedAt()),
-                    writeRoles(queuedRun.roles())
+                    writeRoles(queuedRun.roles()),
+                    queuedRun.agentVersion()
                 );
                 appendEvent(queuedRun.runId(), RunEventTypes.RUN_QUEUED,
                     queuedRun.createdAt(), null, null);
@@ -697,6 +699,8 @@ public final class JdbcRunStore implements RunStore {
     }
 
     private AgentRun mapRun(ResultSet resultSet, int rowNumber) throws SQLException {
+        long agentVersionValue = resultSet.getLong("agent_version");
+        Long agentVersion = resultSet.wasNull() ? null : agentVersionValue;
         return new AgentRun(
             resultSet.getString("run_id"),
             resultSet.getString("session_id"),
@@ -710,7 +714,8 @@ public final class JdbcRunStore implements RunStore {
             resultSet.getString("error"),
             JdbcValues.instant(resultSet, "created_at"),
             JdbcValues.instant(resultSet, "completed_at"),
-            readRoles(resultSet.getString("roles_json"))
+            readRoles(resultSet.getString("roles_json")),
+            agentVersion
         );
     }
 

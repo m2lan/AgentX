@@ -1,5 +1,8 @@
 package com.agentx.platform.persistence.jdbc;
 
+import com.agentx.platform.core.agent.AgentDraft;
+import com.agentx.platform.core.agent.AgentRecord;
+import com.agentx.platform.core.agent.AgentVersion;
 import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
@@ -137,6 +140,64 @@ class PostgresJdbcAcceptanceTest {
             "SELECT COUNT(*) FROM agentx_schema_version", Long.class));
         assertEquals(0, jdbc.queryForObject(
             "SELECT COUNT(*) FROM agentx_schema_version WHERE locked_by IS NOT NULL", Integer.class));
+    }
+
+    @Test
+    void concurrentAgentPublishOnPostgresCreatesOneImmutableVersion() throws Exception {
+        JdbcAgentDefinitionStore store = new JdbcAgentDefinitionStore(
+            jdbc, transactions, JsonMapper.builder().build());
+        store.create(new AgentRecord(
+            "tenant-pg", "workspace-1", "agent-pg",
+            new AgentDraft("Support", "", "Prompt v1", "default", List.of(),
+                1L, Instant.now(), "admin"),
+            0L, null, 0L, Instant.now(), "admin"));
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Object>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                final int index = i;
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    try {
+                        return store.publish(
+                            "tenant-pg", "workspace-1", "agent-pg", 1,
+                            Instant.now().plusSeconds(index), "publisher-" + index);
+                    } catch (PlatformException error) {
+                        return error;
+                    }
+                }));
+            }
+            ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            int successes = 0;
+            int conflicts = 0;
+            for (Future<Object> future : futures) {
+                Object result = future.get(30, TimeUnit.SECONDS);
+                if (result instanceof AgentVersion) {
+                    successes++;
+                } else if (result instanceof PlatformException error
+                    && error.code() == PlatformException.Code.CONFLICT) {
+                    conflicts++;
+                }
+            }
+            assertEquals(1, successes);
+            assertEquals(1, conflicts);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, (long) jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_agent_version "
+                + "WHERE tenant_id = 'tenant-pg' AND agent_id = 'agent-pg'", Long.class));
+        AgentRecord record = store.find("tenant-pg", "workspace-1", "agent-pg").orElseThrow();
+        assertEquals(1L, record.latestVersion());
+        assertEquals(1L, record.publishedVersion());
+        assertEquals("Prompt v1",
+            store.findVersion("tenant-pg", "workspace-1", "agent-pg", 1)
+                .orElseThrow().systemPrompt());
     }
 
     @Test

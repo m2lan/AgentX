@@ -119,7 +119,10 @@ try {
     & node (Join-Path $repoRoot 'embed-sdk\acceptance\browser-host.mjs') *> $hostLog
     $nodeExit = $LASTEXITCODE
     if (Test-Path $hostLog) {
-        Get-Content $hostLog -Tail 30 | ForEach-Object { $_ }
+        # Print the complete safe acceptance log so the success marker and
+        # final browser summary remain visible to callers such as the matrix
+        # wrapper even as the number of checks grows.
+        Get-Content $hostLog | ForEach-Object { $_ }
     }
     if ($nodeExit -ne 0) {
         throw "Browser embed SDK acceptance failed with exit code $nodeExit"

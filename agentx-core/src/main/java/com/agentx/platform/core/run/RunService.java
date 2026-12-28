@@ -1,12 +1,14 @@
 package com.agentx.platform.core.run;
 
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.agent.AgentCatalog;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.pricing.ModelCostEstimator;
 import com.agentx.platform.core.quota.QuotaScope;
 import com.agentx.platform.core.quota.RunQuotaService;
 import com.agentx.platform.core.runtime.AgentRuntime;
+import com.agentx.platform.core.runtime.AgentRunConfiguration;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.ModelUsage;
@@ -61,6 +63,7 @@ public final class RunService {
     private final Duration cancelCheckInterval;
     private final RunQuotaService quotas;
     private final ModelCostEstimator costEstimator;
+    private final AgentCatalog agentCatalog;
 
     public RunService(
         SessionService sessions,
@@ -169,6 +172,23 @@ public final class RunService {
         RunQuotaService quotas,
         ModelCostEstimator costEstimator
     ) {
+        this(sessions, runs, runtime, clock, runtimeTimeout, historyPolicy, maxTotalTokens,
+            cancelCheckInterval, quotas, costEstimator, AgentCatalog.unmanaged());
+    }
+
+    public RunService(
+        SessionService sessions,
+        RunStore runs,
+        AgentRuntime runtime,
+        Clock clock,
+        Duration runtimeTimeout,
+        ConversationHistoryPolicy historyPolicy,
+        long maxTotalTokens,
+        Duration cancelCheckInterval,
+        RunQuotaService quotas,
+        ModelCostEstimator costEstimator,
+        AgentCatalog agentCatalog
+    ) {
         this.sessions = sessions;
         this.runs = runs;
         this.runtime = runtime;
@@ -186,6 +206,7 @@ public final class RunService {
         this.cancelCheckInterval = cancelCheckInterval;
         this.quotas = quotas;
         this.costEstimator = costEstimator;
+        this.agentCatalog = agentCatalog == null ? AgentCatalog.unmanaged() : agentCatalog;
     }
 
     public RunStartResult start(
@@ -210,6 +231,14 @@ public final class RunService {
                 return new RunStartResult(run, false);
             }
         }
+        Long agentVersion = null;
+        if (agentCatalog != null) {
+            AgentRunConfiguration configuration = agentCatalog.resolveForStart(
+                session.tenantId(), session.workspaceId(), session.agentId()).orElse(null);
+            if (configuration != null) {
+                agentVersion = configuration.version();
+            }
+        }
         if (quotas != null) {
             quotas.checkRunStart(principal);
         }
@@ -227,7 +256,8 @@ public final class RunService {
             null,
             now,
             null,
-            principal.roles()
+            principal.roles(),
+            agentVersion
         );
         RunCreation creation = runs.create(queued, normalizedKey);
         AgentRun run = creation.run();
@@ -268,6 +298,23 @@ public final class RunService {
             return persisted;
         }
         AgentSession session = sessions.requireExisting(running.sessionId());
+        AgentRunConfiguration agentConfig = null;
+        if (persisted.agentVersion() != null) {
+            try {
+                agentConfig = agentCatalog.findVersion(
+                    persisted.tenantId(),
+                    persisted.workspaceId(),
+                    persisted.agentId(),
+                    persisted.agentVersion()
+                ).orElse(null);
+            } catch (RuntimeException unavailable) {
+                agentConfig = null;
+            }
+            if (agentConfig == null) {
+                return failIfStillRunning(
+                    running, workerId, null, "Agent configuration is not available");
+            }
+        }
         RuntimeRequest request = new RuntimeRequest(
             running.runId(),
             session.sessionId(),
@@ -278,7 +325,8 @@ public final class RunService {
             running.input(),
             session.context(),
             conversationHistory(running),
-            persisted.roles()
+            persisted.roles(),
+            agentConfig
         );
         StringBuilder reply = new StringBuilder();
         AtomicLong usedTokens = new AtomicLong();

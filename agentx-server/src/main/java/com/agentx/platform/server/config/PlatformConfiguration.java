@@ -6,6 +6,7 @@ import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.pricing.ModelCostEstimator;
 import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.agent.AgentCatalog;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.audit.AuditStore;
@@ -250,7 +251,8 @@ public class PlatformConfiguration {
         @Value("${agentx.run.timeout-ms:300000}") long timeoutMs,
         @Value("${agentx.run.cancel-check-interval-ms:250}") long cancelCheckIntervalMs,
         RunQuotaService quotaService,
-        ModelCostEstimator costEstimator
+        ModelCostEstimator costEstimator,
+        AgentCatalog agentCatalog
     ) {
         return new RunService(
             sessions,
@@ -262,7 +264,8 @@ public class PlatformConfiguration {
             maxTotalTokens,
             Duration.ofMillis(cancelCheckIntervalMs),
             quotaService,
-            costEstimator
+            costEstimator,
+            agentCatalog
         );
     }
 }

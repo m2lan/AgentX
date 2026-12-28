@@ -652,6 +652,33 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 当前审计查询提供 v0.28 的时间窗有界聚合（只返回按事件类型与工具名分组的计数）与 v0.45/v0.53 的 SIEM webhook 手动/可选内部调度投递。scoped auditor 查询仍没有保留期配置、后台导出任务、时间分桶或客户端自选排序；admin-key-only 全局视图另有 v0.132/v0.133 的跨 scope 列表与同步导出、v0.122 的全局聚合，以及 v0.145 的 UTC hour/day 时间线（只返回计数与工具名，窗口最长 31 天）。`toolName` 过滤由 JDBC 适配器在已按作用域/时间/游标收窄的有序结果上精确匹配并提前停止；调度查询不按工具名过滤。v0.53 的 V9 迁移只为 `agentx_audit_siem_cursor` 增加行，不改变既有审计查询语义。
 
+## Agent 配置、发布版本与控制台（v0.299，AX-005～015）
+
+公开 `/v1/**` 路由与既有字段保持兼容；`RunView` 仅追加 `agentVersion`（Long，null 表示旧版未托管运行）。托管 Agent 在 Run 入队时固定已发布版本，Worker 按版本读取提示词与只读工具绑定；已托管但未发布返回 `409 Agent is not published`，旧 Run 不被新发布改变。
+
+控制台路由位于 `/console/api/**`，默认 `agentx.console.enabled=false` 时返回 404；使用服务端同源会话 Cookie（HttpOnly、SameSite=Strict、Path=/console，HTTPS 时 Secure）与每会话 CSRF token，写请求需 `X-AgentX-CSRF-Token`。不接受 `X-AgentX-Admin-Key`，也不把管理员密钥发给浏览器。
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `POST /console/api/auth/login` | 校验部署配置中的试点管理员身份，建立会话并返回 `{username,tenantId,workspaceId,csrfToken,expiresAt,approvalEntryAvailable}` |
+| `GET /console/api/auth/session` | 返回当前管理员会话；无/过期 401 |
+| `POST /console/api/auth/logout` | 注销；旧 Cookie 重放 401 |
+| `POST /console/api/auth/approver/login`、`/logout`、`GET /session` | 独立审批人会话；与管理员会话分离 |
+| `POST /console/api/approvals/token` | 仅审批人会话可签发短时带 `approver` 角色的 embed token（不是 admin key） |
+| `GET /console/api/workspace` | 当前作用域的数据库健康布尔值、HTTP/MCP 工具计数、模型引用选项和审批入口可用性 |
+| `GET /console/api/connectors/catalog?query=` | 当前作用域的配置工具目录（名称/来源/读写/是否可绑定） |
+| `GET /console/api/agents?limit=&cursor=` | 按 `(updatedAt DESC, agentId DESC)` 分页的 Agent 摘要列表，limit 1..200 默认 50 |
+| `POST /console/api/agents` | 创建草稿；body `{agentId,name,description,systemPrompt,modelRef,tools}`；重复 409 |
+| `GET /console/api/agents/{agentId}` | 当前草稿与最新已发布版本；越界/未知 404 |
+| `PUT /console/api/agents/{agentId}/draft` | 按 `revision` 条件保存草稿；旧修订 409 |
+| `POST /console/api/agents/{agentId}/publish` | 校验只读工具绑定后发布不可变版本；body `{revision}`；重复/旧修订 409，写工具或不可用工具 400 |
+| `GET /console/api/agents/{agentId}/versions` | 返回 `{items:[AgentVersionView]}`，版本号降序 |
+| `POST /console/api/agents/{agentId}/versions/{version}/restore-draft` | 将旧版本复制为新的草稿修订（body `{revision}` 为当前草稿修订）；不改变已发布版本 |
+| `GET /console/api/agents/{agentId}/tools?query=` | 当前 Agent 作用域的可绑定只读目录 |
+| `POST /console/api/agents/{agentId}/debug-token` | 返回受限短时调试 embed token；Agent 未发布 409 |
+
+只有 `agentx.console.acceptance.enabled=true`（本地浏览器验收专用，默认 false）时才注册 `POST /console/api/acceptance/approvals`，仅用于创建“运行中 Run + PENDING 审批”的合成种子；它不执行写工具，不属于生产 API。`agentx.runtime=contract` 是同样的验收用确定性运行时，不是语言模型。
+
 ## 下一步协议扩展
 
 - 顺序多级审批、审批条件和写操作补偿。

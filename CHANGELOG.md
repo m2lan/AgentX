@@ -1,6 +1,19 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.298 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.299 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+
+## 工程验收与 Agent 管理控制台（v0.299）
+
+- **AX-001 发布与记录规则**：本轮功能变更提升 Maven 版本到 `0.299.0-SNAPSHOT` 并同步版本记录；纯复验不修改 POM，不追加复验型 ADR；设计取舍记录在 [ADR 0299](architecture/0299-agent-configuration-and-console.md)。
+- **AX-002/003 统一验收脚本与报告**：新增 `scripts/verify-all.ps1 -Profile Local|Full` 与 `scripts/verify-all.tests.ps1`。检查 Java 17/Maven/Node 22/Full 所需 Docker 与浏览器，支持 `-MavenSettings`、`-MavenRepoLocal`、`-NodePath`；只打包一次，按根 POM 精确选择 JAR 并校验 manifest/SHA-256，向每个依赖 JAR 的脚本传入同一路径与摘要；`target/verification/<run>/report.json` 和 `summary.md` 记录提交、工作区状态、版本、环境、JAR、步骤耗时与结果并做敏感模式检查；成功 0、失败 1、缺环境阻塞 2。自测覆盖成功、子命令失败、缺 Node/缺 Docker 阻塞和 Full 参数接线（含旧 JAR 干扰与两次运行不改版本化文件）。`embed-sdk` 增加锁定依赖的 `npm test` 与 `npm run typecheck`。
+- **AX-005/006 数据与访问契约、配置服务与 JDBC**：新增核心 Agent 草稿/不可变版本/记录模型、`AgentService`、`AgentDefinitionStore`、`PersistentAgentCatalog` 与 `ReadOnlyToolCatalog`；V13 追加 `agentx_agent_definition`、`agentx_agent_version` 和 `agentx_run.agent_version`。草稿按修订号条件更新，冲突 409；发布在一个事务内校验修订/只读绑定并原子递增版本，并发发布只成功一次；支持版本列表、恢复旧版本到新草稿后重新发布。覆盖 SQLite 重启、H2 并发、V12→V13 升级和 PostgreSQL 并发发布测试。
+- **AX-007 控制台认证与骨架**：新增 `agentx-console/`（Vue 3 + TypeScript + Vite）及 `/console/api/**` 服务端接口。默认 `agentx.console.enabled=false`；试点管理员/审批人凭据只来自部署配置；同源会话 Cookie（HttpOnly、SameSite=Strict，HTTPS 时 Secure）、每会话 CSRF、Origin 校验、401/403/404 语义和注销后重放拒绝。浏览器不保存管理员密钥；前端不写入 localStorage/sessionStorage。
+- **AX-008 Agent 页面**：列表、创建草稿、草稿编辑、只读工具选择、发布确认、版本历史、恢复旧版本、草稿/已发布差异、未保存提示与 409 冲突提示；Vitest 覆盖冲突保持本地编辑、发布确认、空列表与请求失败，真实浏览器覆盖双窗口同时编辑冲突。
+- **AX-011 运行接入发布版本**：Run 入队时固定已发布版本并持久化 `agent_version`；Worker 按版本加载不可变配置并放入 `RuntimeRequest.agentConfig`；`AgentScopeRuntime` 使用版本提示词；`ManagedAgentReadOnlyTools` 在既有 provider/策略/角色之后按绑定工具名取交集。旧 Run/未托管 Agent 继续全局配置；已托管未发布的 Agent 起始返回 409；幂等重放保留原版本；版本缺失时 Run 固定失败而不回退。
+- **AX-012 工作台与连接器目录**：`/console/api/workspace` 返回当前作用域数据库健康、HTTP/MCP 只读/写工具计数与模型引用；Agent 工具目录读取同一管理配置/MCP 快照并按作用域过滤，标识来源与只读/可绑定；`contract` 验收运行时配合真实 HTTP/MCP 配置验证实际工具集合。
+- **AX-013 调试对话与运行详情**：控制台通过受限短时 embed token 和现有 SDK 发起会话/发送/取消/SSE/回放；显示 Run、固定版本、终态与工具生命周期事件，运行列表只显示该调试主体有权查看的 Run。真实浏览器验收在可控运行时下验证 v1/v2 提示词摘要与工具集合、取消、刷新后持久化事件回放及冲突错误展示；公共回复和日志不包含密钥、提示词正文或原始工具参数。
+- **AX-014 受限审批页面**：独立审批人 Cookie/登录与独立 embed token 角色；审批页只通过 SDK 展示待办、授权详情、票数、可选理由并批准/拒绝，冲突后刷新；平台管理员会话不能进入审批页或签发审批 token。复用现有四眼/quorum/审批门禁；既有运行时与 HTTP 写工具测试证明拒绝不调用、批准至多一次合成写入。
+- **AX-015 端到端回归与交付**：新增 `scripts/verify-console-acceptance.ps1` 与 `agentx-console/acceptance/console-e2e.mjs`，真实无头 Edge/Chrome 浏览器覆盖登录、空列表、创建、连接器目录、发布 v1/v2、双窗口冲突、固定版本调试、取消、刷新回放、独立审批拒绝/批准和注销重放；前端测试/类型检查/构建纳入 Local，控制台端到端纳入 Full。更新 README 快速开始/测试/排错与当前边界、API、AGENTS 开发约束和本 ADR；验收报告在 `target/verification/<run>/`。
 
 ## 运行与治理基础（v0.12–v0.22）
 

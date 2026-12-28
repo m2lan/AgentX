@@ -45,7 +45,8 @@ final class ApiViews {
             run.reply(),
             run.error(),
             run.createdAt(),
-            run.completedAt()
+            run.completedAt(),
+            run.agentVersion()
         );
     }
 

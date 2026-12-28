@@ -16,6 +16,30 @@ agentx:
   history:
     max-runs: ${AGENTX_HISTORY_MAX_RUNS:10}
     max-chars: ${AGENTX_HISTORY_MAX_CHARS:32000}
+  agents:
+    # Single preconfigured model reference option for the pilot agent editor.
+    model-refs: ${AGENTX_AGENTS_MODEL_REFS:default}
+  console:
+    # Pilot console is disabled by default. It never accepts the admin API key.
+    enabled: ${AGENTX_CONSOLE_ENABLED:false}
+    static-dir: ${AGENTX_CONSOLE_STATIC_DIR:agentx-console/dist}
+    admin:
+      username: ${AGENTX_CONSOLE_ADMIN_USERNAME:pilot-admin}
+      password: ${AGENTX_CONSOLE_ADMIN_PASSWORD:}
+      tenant-id: ${AGENTX_CONSOLE_TENANT_ID:tenant-local}
+      workspace-id: ${AGENTX_CONSOLE_WORKSPACE_ID:workspace-local}
+    approvers:
+      - username: ${AGENTX_CONSOLE_APPROVER_USERNAME:}
+        password: ${AGENTX_CONSOLE_APPROVER_PASSWORD:}
+        tenant-id: ${AGENTX_CONSOLE_APPROVER_TENANT_ID:}
+        workspace-id: ${AGENTX_CONSOLE_APPROVER_WORKSPACE_ID:}
+        agent-id: ${AGENTX_CONSOLE_APPROVER_AGENT_ID:}
+        external-user-id: ${AGENTX_CONSOLE_APPROVER_EXTERNAL_USER_ID:}
+    session-ttl-minutes: ${AGENTX_CONSOLE_SESSION_TTL_MINUTES:30}
+    debug-token-ttl-seconds: ${AGENTX_CONSOLE_DEBUG_TOKEN_TTL_SECONDS:900}
+    cookie-secure: ${AGENTX_CONSOLE_COOKIE_SECURE:false}
+    acceptance:
+      enabled: ${AGENTX_CONSOLE_ACCEPTANCE_ENABLED:false}
   run:
     max-total-tokens: ${AGENTX_RUN_MAX_TOTAL_TOKENS:0}
     timeout-ms: ${AGENTX_RUN_TIMEOUT_MS:300000}

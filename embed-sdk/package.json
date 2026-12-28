@@ -3,7 +3,15 @@
   "private": true,
   "type": "module",
   "description": "Zero-runtime-dependency ES module SDK and optional Web Component for AgentX",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/agentx-embed.test.mjs test/agentx-chat.test.mjs test/iframe-config.test.mjs test/iframe-host.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
   "devDependencies": {
-    "jsdom": "^27.4.0"
+    "jsdom": "^27.4.0",
+    "typescript": "5.9.3"
   }
 }

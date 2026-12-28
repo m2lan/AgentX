@@ -32,6 +32,7 @@ param(
     [string]$ContainerName = "agentx-pg-verify",
     [int]$HostPort = 55432,
     [string]$Image = "postgres:16-alpine",
+    [string]$MavenSettings = "",
     [string]$MavenRepoLocal = "",
     [switch]$KeepContainer
 )
@@ -87,6 +88,9 @@ try {
     Push-Location $repoRoot
     try {
         $mvnArgs = @()
+        if (-not [string]::IsNullOrWhiteSpace($MavenSettings)) {
+            $mvnArgs += @("-s", $MavenSettings)
+        }
         if (-not [string]::IsNullOrWhiteSpace($MavenRepoLocal)) {
             $mvnArgs += "-Dmaven.repo.local=$MavenRepoLocal"
         }
