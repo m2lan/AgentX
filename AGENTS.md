@@ -410,6 +410,8 @@
 
 - waitForRun向getRun传递AbortSignal（v0.230）：getRun(runId,{signal}={})将signal传入request→fetch，返回RunView/错误行为不变；waitForRun每次轮询this.getRun(runId,{signal})与轮询间delay共用同一signal，超时wait_timeout不变；d.mts同步getRun(runId:string,options?:{signal?:AbortSignal}):Promise<RunView>。Node扩展现有waitForRun用例（总25不变）：自定义fetch记录init.signal并等待abort；断言等于controller.signal，controller.abort()后waitForRun以error.name==='AbortError'拒绝。Node25/25、tsc0，日志target/node-v0230-*.log。0.225 JAR Edge真实浏览器复验exit0，target/browser-acceptance-v0230-full.log（browserName=msedge、sdkRun=run_43452dd363254c2c897502dc6b78b90d、chatRun=run_266e2619263949399de188ab6cf17309、iframeRun=run_0804d751f5e045d39fc3774b87f4417a）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- 事件列表与分页迭代AbortSignal（v0.231）：listEvents(runId,{after,type,limit,signal})将signal传入request；listEventsPage(...)传入requestWithMeta；返回结构/cursor校验不变。iterateEvents(...{signal})每轮发请求前signal?.throwIfAborted()并把signal传listEventsPage；取消沿用标准AbortSignal/AbortError；d.mts三者补signal?:AbortSignal。Node事件用例补充（总25不变）：预中止iterateEvents不发fetch并以AbortError拒绝；自定义fetch记录init.signal并等abort，断言等于controller.signal、listEventsPage在途以AbortError拒绝；listEvents传signal且仍解析JSON。其他list/迭代器signal不在本次范围；无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0231-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0231-full.log（browserName=msedge、sdkRun=run_2dd45e42197944898f9fc7f4af661f1c、chatRun=run_31c1c0a10a4a444c9c55133752e40645、iframeRun=run_a8ef8545311d4998ad4184739a5c58b6）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell

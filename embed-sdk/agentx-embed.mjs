@@ -267,7 +267,7 @@ export class AgentXEmbedClient {
     return this.request('POST', `/v1/runs/${encodeURIComponent(runId)}/cancel`);
   }
 
-  listEvents(runId, { after, type, limit } = {}) {
+  listEvents(runId, { after, type, limit, signal } = {}) {
     const query = new URLSearchParams();
     if (after !== undefined && after !== null) query.set('after', String(after));
     if (type !== undefined && type !== null) query.set('type', type);
@@ -276,10 +276,11 @@ export class AgentXEmbedClient {
     return this.request(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/events${suffix}`,
+      { signal },
     );
   }
 
-  async listEventsPage(runId, { after, type, limit } = {}) {
+  async listEventsPage(runId, { after, type, limit, signal } = {}) {
     const query = new URLSearchParams();
     if (after !== undefined && after !== null) query.set('after', String(after));
     if (type !== undefined && type !== null) query.set('type', type);
@@ -288,6 +289,7 @@ export class AgentXEmbedClient {
     const { body, headers } = await this.requestWithMeta(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/events${suffix}`,
+      { signal },
     );
     const rawNextAfter = headers.get('X-AgentX-Run-Event-Next-After');
     const nextAfter = rawNextAfter == null ? null : Number(rawNextAfter);
@@ -301,13 +303,15 @@ export class AgentXEmbedClient {
     };
   }
 
-  async *iterateEvents(runId, { after, type, pageSize = 100 } = {}) {
+  async *iterateEvents(runId, { after, type, pageSize = 100, signal } = {}) {
     let cursor = after;
     for (;;) {
+      signal?.throwIfAborted();
       const page = await this.listEventsPage(runId, {
         after: cursor,
         type,
         limit: pageSize,
+        signal,
       });
       for (const event of page.items) yield event;
       if (page.nextAfter === null) return;

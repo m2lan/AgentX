@@ -685,6 +685,72 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
     }
     assert.equal(seenPath, '/v1/runs/run_1/events/stream?after=2&type=run.completed');
   });
+
+  const preAborted = new AbortController();
+  preAborted.abort();
+  let preAbortedRequests = 0;
+  const preAbortedClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async () => {
+      preAbortedRequests += 1;
+      throw new Error('fetch must not run for an aborted iterator');
+    },
+  });
+  await assert.rejects(async () => {
+    for await (const event of preAbortedClient.iterateEvents('run_1', {
+      signal: preAborted.signal,
+    })) {
+      void event;
+    }
+  }, (error) => error?.name === 'AbortError');
+  assert.equal(preAbortedRequests, 0);
+
+  const inFlight = new AbortController();
+  let eventSignal = null;
+  let eventFetchCalls = 0;
+  const inFlightClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      eventFetchCalls += 1;
+      eventSignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('fetch was not aborted')), 500);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    },
+  });
+  const pendingPage = inFlightClient.listEventsPage('run_1', {
+    after: 0,
+    signal: inFlight.signal,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(eventSignal, inFlight.signal);
+  inFlight.abort();
+  await assert.rejects(pendingPage, (error) => error?.name === 'AbortError');
+  assert.equal(eventFetchCalls, 1);
+
+  const readController = new AbortController();
+  let readSignal = null;
+  const readClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      readSignal = init.signal;
+      return new Response('[]', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  assert.deepEqual(await readClient.listEvents('run_1', {
+    signal: readController.signal,
+  }), []);
+  assert.equal(readSignal, readController.signal);
 });
 
 test('waitForRun polls until a terminal status and honours the timeout', async () => {

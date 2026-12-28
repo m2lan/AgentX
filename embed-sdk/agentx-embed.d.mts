@@ -184,16 +184,19 @@ export class AgentXEmbedClient {
     after?: number;
     type?: string;
     limit?: number;
+    signal?: AbortSignal;
   }): Promise<RunEvent[]>;
   listEventsPage(runId: string, options?: {
     after?: number;
     type?: string;
     limit?: number;
+    signal?: AbortSignal;
   }): Promise<{ items: RunEvent[]; nextAfter: number | null }>;
   iterateEvents(runId: string, options?: {
     after?: number;
     type?: string;
     pageSize?: number;
+    signal?: AbortSignal;
   }): AsyncGenerator<RunEvent, void, void>;
   listApprovals(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';

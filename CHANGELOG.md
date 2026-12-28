@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.230 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.231 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -229,3 +229,4 @@
 - **v0.228**：Windows Edge 159 与 Chrome 159 分别通过真实无头浏览器 smoke，并输出实际浏览器名。
 - **v0.229**：README 当前边界同步 CORS 已暴露头、SDK 新辅助方法及双浏览器/AX 树现状。
 - **v0.230**：`getRun`/`waitForRun` 传递 AbortSignal，取消可中止在途 GET。
+- **v0.231**：SDK 事件列表/分页/迭代支持 AbortSignal。
