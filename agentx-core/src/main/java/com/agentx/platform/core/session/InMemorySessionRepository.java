@@ -87,6 +87,25 @@ public final class InMemorySessionRepository implements SessionRepository {
         String titleContains,
         Instant updatedAfter
     ) {
+        return listOwned(
+            tenantId, workspaceId, externalUserId, agentId,
+            beforeUpdatedAt, beforeSessionId, limit, titleContains,
+            updatedAfter, null);
+    }
+
+    @Override
+    public List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains,
+        Instant updatedAfter,
+        Instant updatedBefore
+    ) {
         return sessions.values().stream()
             .filter(session -> session.tenantId().equals(tenantId)
                 && session.workspaceId().equals(workspaceId)
@@ -97,6 +116,8 @@ public final class InMemorySessionRepository implements SessionRepository {
                     && session.title().toLowerCase(Locale.ROOT).contains(titleContains)))
             .filter(session -> updatedAfter == null
                 || session.updatedAt().isAfter(updatedAfter))
+            .filter(session -> updatedBefore == null
+                || session.updatedAt().isBefore(updatedBefore))
             .filter(session -> beforeUpdatedAt == null
                 || session.updatedAt().isBefore(beforeUpdatedAt)
                 || (session.updatedAt().equals(beforeUpdatedAt)

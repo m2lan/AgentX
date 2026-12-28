@@ -127,6 +127,14 @@ class SessionServiceTest {
             alice, 10, null, "REPORT", base.plusMillis(500));
         assertEquals(List.of("sess_b"),
             recentTitled.items().stream().map(AgentSession::sessionId).toList());
+        SessionPage older = service.list(
+            alice, 10, null, null, null, base.plusSeconds(1));
+        assertEquals(List.of("sess_a"),
+            older.items().stream().map(AgentSession::sessionId).toList());
+        SessionPage olderReport = service.list(
+            alice, 10, null, "REPORT", null, base.plusSeconds(2));
+        assertEquals(List.of("sess_b", "sess_a"),
+            olderReport.items().stream().map(AgentSession::sessionId).toList());
 
         AgentSession renamed = service.rename(alice, "sess_a", "  Renamed  ");
         assertEquals("Renamed", renamed.title());

@@ -81,12 +81,14 @@ public class SessionController {
         @RequestParam(name = "limit", required = false) Integer limit,
         @RequestParam(name = "cursor", required = false) String cursor,
         @RequestParam(name = "title", required = false) String title,
-        @RequestParam(name = "updatedAfter", required = false) String updatedAfter
+        @RequestParam(name = "updatedAfter", required = false) String updatedAfter,
+        @RequestParam(name = "updatedBefore", required = false) String updatedBefore
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         SessionPage page = sessions.list(
             principal, limit, cursor, title,
-            updatedAfter == null ? null : parseInstant(updatedAfter));
+            updatedAfter == null ? null : parseInstant(updatedAfter, "updatedAfter"),
+            updatedBefore == null ? null : parseInstant(updatedBefore, "updatedBefore"));
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
@@ -94,12 +96,12 @@ public class SessionController {
         return response.body(page.items().stream().map(ApiViews::session).toList());
     }
 
-    private static Instant parseInstant(String value) {
+    private static Instant parseInstant(String value, String field) {
         try {
             return OffsetDateTime.parse(value).toInstant();
         } catch (DateTimeParseException exception) {
             throw PlatformException.invalid(
-                "updatedAfter must be an ISO-8601 timestamp with offset");
+                field + " must be an ISO-8601 timestamp with offset");
         }
     }
 }

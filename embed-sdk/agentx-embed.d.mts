@@ -136,6 +136,7 @@ export class AgentXEmbedClient {
     cursor?: string;
     title?: string;
     updatedAfter?: string;
+    updatedBefore?: string;
   }): Promise<{ items: SessionView[]; nextCursor: string | null }>;
   listRuns(sessionId: string, options?: {
     limit?: number;

@@ -340,6 +340,8 @@
 
 - run 列表 createdBefore 严格上界（v0.195）：GET /v1/sessions/{sessionId}/runs新增可选createdBefore（带偏移ISO-8601 instant否则400并指出字段）；RunStore.listBySession新增七参重载(...status,Instant createdAfter,Instant createdBefore)，旧六参/五参委托null；InMemory按createdAt.isBefore严格过滤、JdbcRunStore SQL created_at < ? 参数化；与status/createdAfter/keyset/limit继续AND，ownership/limit/cursor/status校验不变；RunService.listRuns七参重载旧六参委托；RunController.parseInstant(value,field)支持两个字段；SDK listRuns新增createdBefore非null时追加在createdAfter后，d.mts同步。测试RunServiceTest succeeded+createdBefore=base+2s仅run_b，PlatformApiTest invalid createdBefore 400，SDK query含编码的createdAfter后createdBefore；无schema/迁移/游标变化。默认Maven326/322/4 skipped、Node23/tsc0、PostgreSQL16端口55510 326/326全绿（v0195 logs）。
 
+- session 列表 updatedBefore 严格上界（v0.196）：GET /v1/sessions新增可选updatedBefore（带偏移ISO-8601 instant否则400并指出字段）；SessionRepository.listOwned新增十参重载(...titleContains,Instant updatedAfter,Instant updatedBefore)，旧九参与兼容委托null；InMemory按updatedAt.isBefore严格过滤、JdbcSessionRepository参数化SQL updated_at<?；与五字段scope/title/updatedAfter/keyset/limit继续AND，校验不变；SessionService.list新增六参重载旧五参委托；SessionController.parseInstant(value,field)覆盖两字段；SDK listSessions新增updatedBefore非null时追加在updatedAfter后，d.mts同步。测试SessionServiceTest updatedBefore=base+1s严格排除等时sess_b只留sess_a、title=REPORT+updatedBefore=base+2s返回sess_b/sess_a，PlatformApiTest invalid updatedBefore 400，SDK query含编码的updatedAfter后updatedBefore；无schema/迁移/新事件。默认Maven326/322/4 skipped、Node23/tsc0、PostgreSQL16端口55511 326/326全绿（v0196 logs）。
+
 ## 验证
 
 ```powershell

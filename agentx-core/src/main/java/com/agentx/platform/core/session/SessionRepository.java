@@ -67,12 +67,34 @@ public interface SessionRepository {
         String titleContains,
         Instant updatedAfter
     ) {
-        if (updatedAfter == null) {
+        return listOwned(
+            tenantId, workspaceId, externalUserId, agentId,
+            beforeUpdatedAt, beforeSessionId, limit, titleContains,
+            updatedAfter, null);
+    }
+
+    /**
+     * Same owned keyset read, optionally narrowed by title and strict
+     * updatedAt lower/upper bounds before limiting.
+     */
+    default List<AgentSession> listOwned(
+        String tenantId,
+        String workspaceId,
+        String externalUserId,
+        String agentId,
+        Instant beforeUpdatedAt,
+        String beforeSessionId,
+        int limit,
+        String titleContains,
+        Instant updatedAfter,
+        Instant updatedBefore
+    ) {
+        if (updatedAfter == null && updatedBefore == null) {
             return listOwned(
                 tenantId, workspaceId, externalUserId, agentId,
                 beforeUpdatedAt, beforeSessionId, limit, titleContains);
         }
         throw new UnsupportedOperationException(
-            "Session updatedAfter filtering is not supported");
+            "Session updatedAt range filtering is not supported");
     }
 }

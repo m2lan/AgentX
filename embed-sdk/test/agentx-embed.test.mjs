@@ -132,6 +132,7 @@ test('listSessions sends optional query and unwraps the next cursor header', asy
       limit: 25,
       title: 'First report',
       updatedAfter: '2026-12-01T00:00:00Z',
+      updatedBefore: '2026-12-31T00:00:00Z',
     });
     assert.deepEqual(first.items.map((item) => item.sessionId), ['sess_1']);
     assert.equal(first.nextCursor, null);
@@ -147,7 +148,7 @@ test('listSessions sends optional query and unwraps the next cursor header', asy
     assert.equal(seen[0].method, 'GET');
     assert.equal(seen[0].path, '/v1/sessions');
     assert.equal(seen[0].search,
-      '?limit=25&title=First+report&updatedAfter=2026-12-01T00%3A00%3A00Z');
+      '?limit=25&title=First+report&updatedAfter=2026-12-01T00%3A00%3A00Z&updatedBefore=2026-12-31T00%3A00%3A00Z');
     assert.equal(seen[0].authorization, 'Bearer embed-token');
     assert.equal(seen[1].path, '/v1/sessions');
     assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space&title=page+two');
