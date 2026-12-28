@@ -146,6 +146,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.202：新增 `AgentXEmbedClient.listOwnedRuns({limit?,cursor?,status?,createdAfter?,createdBefore?})`，只调用公开 `GET /v1/runs`，返回 `{items,nextCursor}`（`X-AgentX-Run-Next-Cursor`），其余 query 按既有 listRuns 顺序附加；`.d.mts` 同步。
 - v0.203：真实无头浏览器 smoke 调 `listOwnedRuns` 的真实服务窗口过滤与非法 `createdBefore` 400，输出 `ownedRunsListed=true`。
 - v0.204：新增 `AgentXEmbedClient.listEventsPage(runId,{after?,type?,limit?})`，返回 `{items,nextAfter}`；`nextAfter` 来自 `X-AgentX-Run-Event-Next-After`（无则 null），可直接作下一次 `after`；既有 `listEvents` 不变。
+- v0.205：真实无头浏览器 smoke 验证 `listEventsPage` 截断页 `nextAfter`、按 `nextAfter` 续取与末页 `null`，并确认 CORS 可读该响应头。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -167,7 +168,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.204.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.205.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

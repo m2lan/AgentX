@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.204 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.205 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -203,3 +203,4 @@
 - **v0.202**：新增 `GET /v1/runs` 跨 session 当前主体 run 列表（keyset、status、createdAt 上下界）与 SDK `listOwnedRuns`。
 - **v0.203**：真实浏览器 smoke 验证 `listOwnedRuns` 的真实服务过滤与非法时间 400。
 - **v0.204**：run events `limit` 截断时新增 `X-AgentX-Run-Event-Next-After` 响应头与 SDK `listEventsPage`。
+- **v0.205**：真实浏览器 smoke 验证 events `nextAfter` 响应头、续页与末页 null。

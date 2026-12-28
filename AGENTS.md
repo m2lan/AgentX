@@ -358,6 +358,8 @@
 
 - run events 截断后续 sequence（v0.204）：新增core record RunEventPage(items,nextAfter)；RunService.eventsAfterPage复用requireOwned/after/type/limit校验，过滤后filtered.size()>limit则前limit条且nextAfter=最后sequence否则null；旧eventsAfter委托items()行为不变。RunController.events返回ResponseEntity<List<RunEvent>>：无过滤参数runs.events无头；否则eventsAfterPage，仅nextAfter!=null设X-AgentX-Run-Event-Next-After；NEXT_EVENT_AFTER_HEADER加入CORS exposedHeaders不使用*或credentials。SDK listEventsPage(runId,{after,type,limit})用requestWithMeta返回{items,nextAfter}（无头null），旧listEvents不变，d.mts/README同步。测试PlatformApiTest截断header=3、后续limit50无头；SDK mock limit1头断言{items,nextAfter:3}与无头null并保留listEvents query/Auth/SSE断言。不是授权凭证，不改scope；无schema/迁移/事件字段。默认Maven326/322/4 skipped、Node23/tsc0、PG16端口55513 326/326全绿（v0204 logs）。
 
+- 真实浏览器 events 分页响应头验收（v0.205）：browser-host.html在既有listEvents limit检查后调client.listEventsPage(started.runId,{type:'message.delta',limit:1})断言items.length===1/type delta/nextAfter===items[0].sequence；再调listEventsPage({type:'message.delta',after:deltaPage.nextAfter})断言返回counts.message.delta-1条、sequence均大于上一游标、nextAfter===null；报告新增eventsPageCursor=true。仅验收无生产改动；0.204 JAR实跑exit0，完整node输出保存target/browser-acceptance-v0205-full.log（sdkRun=run_d61be5817f8140bb8ba7880c97f2536e、chatRun=run_e86e62942eee441d824e496e8f55dc13、iframeRun=run_11de388b9dc944b388065e7b5d585a5d、sdkEvents={queued1,started1,delta4,completed1}、lastSequence=7、eventsPageCursor=true/eventsLimitFiltered=true/ownedRunsListed=true/chatIsSendingState=true/chatIdempotencyReplayed=true/theme=#111827）；target/browser-acceptance-v0205.log只是脚本末30行片段。无Java改动，Maven沿用v0.204 326/322/4 skipped、Node/tsc23/0、PG v0.204 326/326（55513）保持。
+
 ## 验证
 
 ```powershell

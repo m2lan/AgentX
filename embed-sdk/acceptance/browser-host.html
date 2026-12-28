@@ -141,6 +141,27 @@ try {
         || event.sequence <= limitedDeltaEvents[0].sequence)) {
     throw new Error('listEvents limit page did not continue after the first sequence');
   }
+  const deltaPage = await client.listEventsPage(started.runId, {
+    type: 'message.delta',
+    limit: 1,
+  });
+  if (!Array.isArray(deltaPage.items)
+      || deltaPage.items.length !== 1
+      || deltaPage.items[0].type !== 'message.delta'
+      || deltaPage.nextAfter !== deltaPage.items[0].sequence) {
+    throw new Error('listEventsPage did not expose the next after sequence');
+  }
+  const remainingDeltaPage = await client.listEventsPage(started.runId, {
+    type: 'message.delta',
+    after: deltaPage.nextAfter,
+  });
+  if (!Array.isArray(remainingDeltaPage.items)
+      || remainingDeltaPage.items.length !== counts['message.delta'] - 1
+      || remainingDeltaPage.items.some((event) =>
+        event.type !== 'message.delta' || event.sequence <= deltaPage.nextAfter)
+      || remainingDeltaPage.nextAfter !== null) {
+    throw new Error('listEventsPage did not continue without a next after on the final page');
+  }
   let invalidEventLimitStatus = 0;
   let invalidEventLimitCode = '';
   try {
@@ -670,6 +691,7 @@ try {
     `eventsAfterFiltered=true`,
     `eventsTypeFiltered=true`,
     `eventsLimitFiltered=true`,
+    `eventsPageCursor=true`,
     `streamEventsTypeFiltered=true`,
     `streamEventsTypeUnknownClosed=true`,
     `sseErrorNegotiation=true`,
