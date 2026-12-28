@@ -488,6 +488,8 @@
 
 - SDK fetch加固后Chrome回归（v0.269）：v0.268为SDK普通fetch与SSE fetch显式设置cache:'no-store'、redirect:'error'，已通过Node单测/Node第二宿主与Edge复验；本轮用当前v0.268 SDK/验收页与0.266.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（Playwright自带Node v22.13.1置于PATH），无源码/测试/配置改动。日志target/browser-acceptance-v0269-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_e9a42124b23b49e69fccdcf082a07beb、chatRun=run_faa83aa4f70141698cd19a663271f605、iframeRun=run_b6a87fd727f74999b703bd236ca99003，exit0。与Edge v0.268复验target/browser-acceptance-v0268-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.268 25/25/tsc0；Maven沿用v0.267当前树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
 
+- 服务端API响应统一no-store（v0.270）：v0.268在SDK侧设置fetch cache:'no-store'，但服务端/v1/**的多数JSON响应此前未显式Cache-Control，非SDK客户端或缓存层仍可能按默认规则处理敏感会话/运行/审批读取。现在WebCorsConfiguration新增独立WebMvcConfigurer，注册只作用于/v1/**的HandlerInterceptor，在preHandle设置Cache-Control: no-store；流式SSE在响应提交前同样设置该头。保持既有CORS白名单/暴露头/鉴权/业务语义不变，不影响非/v1路径；导出等已设no-store的控制器结果保持一致。CorsApiTest.exposesOnlyTheCursorResponseHeadersToAllowedOrigins的/v1/audit/tool-calls真实HTTP响应新增断言Cache-Control含no-store。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.269.0-SNAPSHOT.jar（58623476 bytes，日志target/maven-package-v0270.log）。本轮不改嵌入SDK；Node沿用v0.268 25/25/tsc0、Node第二宿主与Edge/Chrome日志；PG沿用v0.263/264 329/329/0 skipped。
+
 ## 验证
 
 ```powershell

@@ -197,6 +197,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.266：Chat controller 清理后 Chrome 真实浏览器完整 smoke 再次通过。
 - v0.268：SDK 普通请求与 SSE 请求显式使用 `cache:'no-store'`、`redirect:'error'`；不缓存敏感 API 响应，不自动跟随重定向。
 - v0.269：SDK fetch 加固后 Chrome 真实浏览器完整 smoke 再次通过。
+- v0.270：服务端对 `/v1/**` 响应统一设置 `Cache-Control: no-store`，与 SDK 的 fetch `cache:'no-store'` 形成双保险。
 
 ## 测试
 
@@ -217,7 +218,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.269.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.270.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

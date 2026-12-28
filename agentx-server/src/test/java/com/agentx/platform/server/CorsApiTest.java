@@ -85,6 +85,9 @@ class CorsApiTest {
         assertEquals(200, response.statusCode(), response.body());
         assertEquals(Optional.of(ORIGIN),
             response.headers().firstValue("Access-Control-Allow-Origin"));
+        assertTrue(
+            response.headers().firstValue("Cache-Control").orElse("").contains("no-store"),
+            response.headers().map().toString());
         String exposed =
             response.headers().firstValue("Access-Control-Expose-Headers").orElse("").toLowerCase();
         assertTrue(exposed.contains("x-agentx-audit-next-cursor"), exposed);
