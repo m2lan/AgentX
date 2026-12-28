@@ -201,10 +201,13 @@ export class AgentXEmbedClient {
     );
   }
 
-  listApprovalVotes(runId, approvalId) {
+  listApprovalVotes(runId, approvalId, { limit } = {}) {
+    const query = new URLSearchParams();
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    const suffix = query.size > 0 ? `?${query}` : '';
     return this.request(
       'GET',
-      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/votes`,
+      `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/votes${suffix}`,
     );
   }
 

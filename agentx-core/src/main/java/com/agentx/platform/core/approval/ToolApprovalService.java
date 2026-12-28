@@ -422,11 +422,31 @@ public final class ToolApprovalService implements ToolApprovalGate {
      * mismatched approval is reported as not found without leaking its run.
      */
     public List<ApprovalVote> votes(Principal actor, String runId, String approvalId) {
+        return votes(actor, runId, approvalId, null);
+    }
+
+    /**
+     * Returns vote history in its existing order, optionally capped after the
+     * same run/approval visibility checks.
+     */
+    public List<ApprovalVote> votes(
+        Principal actor,
+        String runId,
+        String approvalId,
+        Integer requestedLimit
+    ) {
         requireViewableRun(actor, runId);
         approvals.findById(approvalId)
             .filter(found -> found.runId().equals(runId))
             .orElseThrow(() -> PlatformException.notFound("Approval not found"));
-        return approvals.votes(approvalId);
+        if (requestedLimit != null && (requestedLimit < 1 || requestedLimit > 200)) {
+            throw PlatformException.invalid("limit must be between 1 and 200");
+        }
+        List<ApprovalVote> votes = approvals.votes(approvalId);
+        if (requestedLimit != null && votes.size() > requestedLimit) {
+            return votes.subList(0, requestedLimit);
+        }
+        return votes;
     }
 
     /**

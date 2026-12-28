@@ -71,10 +71,11 @@ public class ApprovalController {
     public List<ApprovalVoteView> votes(
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
-        @PathVariable String approvalId
+        @PathVariable String approvalId,
+        @RequestParam(name = "limit", required = false) Integer limit
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return approvals.votes(principal, runId, approvalId).stream()
+        return approvals.votes(principal, runId, approvalId, limit).stream()
             .map(vote -> new ApprovalVoteView(
                 vote.approverExternalUserId(), vote.decidedAt(), vote.reason()))
             .toList();

@@ -164,6 +164,16 @@ class ToolApprovalServiceTest {
         assertEquals("second review", votes.get(1).reason());
         assertEquals("second review", quorum.votes(
             owner, created.run().runId(), pending.approvalId()).get(1).reason());
+        var limitedVotes = quorum.votes(
+            owner, created.run().runId(), pending.approvalId(), 1);
+        assertEquals(1, limitedVotes.size());
+        assertEquals("alice", limitedVotes.get(0).approverExternalUserId());
+        assertEquals(PlatformException.Code.INVALID_REQUEST, assertThrows(
+            PlatformException.class,
+            () -> quorum.votes(owner, created.run().runId(), pending.approvalId(), 0)).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST, assertThrows(
+            PlatformException.class,
+            () -> quorum.votes(owner, created.run().runId(), pending.approvalId(), 201)).code());
         Principal otherTenant = new Principal(
             "tenant-b", "workspace-1", "bob", "agent-1", "embed",
             Instant.now().plusSeconds(60), Set.of("approver"));

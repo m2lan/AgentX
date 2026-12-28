@@ -160,7 +160,11 @@ export class AgentXEmbedClient {
     toolName?: string;
     limit?: number;
   }): Promise<ToolApprovalView[]>;
-  listApprovalVotes(runId: string, approvalId: string): Promise<ApprovalVoteView[]>;
+  listApprovalVotes(
+    runId: string,
+    approvalId: string,
+    options?: { limit?: number }
+  ): Promise<ApprovalVoteView[]>;
   getCurrentLimits(): Promise<CurrentLimitsView>;
   listUserConnections(): Promise<OAuthUserConnectionView[]>;
   startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;

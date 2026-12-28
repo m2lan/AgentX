@@ -328,6 +328,8 @@
 
 - 真实浏览器聊天幂等键重放验收（v0.189）：browser-host.html定义固定测试键browser-chat-idempotency-v0189，调用chat.sendMessage(message,{idempotencyKey:chatIdempotencyKey})；完成后用client.startRun(chatRun.sessionId,message,{idempotencyKey:chatIdempotencyKey})重放，断言replayedChatRun.runId===chatRun.runId；报告新增chatIdempotencyReplayed=true。仅既有服务端幂等语义+新增组件参数验收，无服务端字段/事件，0.188 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0189.log，chatIdempotencyReplayed=true/chatSendReturnedRun=true/chatIdentityGetters=true/eventsLimitFiltered=true/approvalLimitFiltered=true/streamEventsTypeFiltered=true/theme=#111827）。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
 
+- 审批投票历史 limit 上限（v0.190）：GET /v1/runs/{runId}/approvals/{approvalId}/votes新增可选limit（整数1..200否则400 invalid_request）；ToolApprovalService.votes(actor,runId,approvalId)保留委托新四参(...requestedLimit)，先requireViewableRun与原approval归属校验（404不变）再limit校验；approvals.votes读取后按既有(decidedAt,approverExternalUserId)升序返回前N条subList，不改票信息/理由/事件/权限，不新增游标/响应头/字段。ApprovalController.votes接limit；SDK listApprovalVotes(runId,approvalId,{limit})仅非null追加query，d.mts同步options。测试ToolApprovalServiceTest quorum两条票后votes(...,1)仅首票alice、0/201 INVALID_REQUEST；SDK query为?limit=1。无schema/迁移/新事件；Maven326/322/4 skipped（v0190）、Node23/tsc0；Docker engine仍不可用，PG未重跑最后成功v0.175 326/326。
+
 ## 验证
 
 ```powershell
