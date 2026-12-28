@@ -222,6 +222,19 @@ public final class ToolApprovalService implements ToolApprovalGate {
         String requestedStatus,
         String requestedToolName
     ) {
+        return list(runId, requestedStatus, requestedToolName, null);
+    }
+
+    /**
+     * Lists approvals for a run, optionally narrowed by exact status/tool name
+     * and capped after filtering. The existing storage order is preserved.
+     */
+    public List<ToolApproval> list(
+        String runId,
+        String requestedStatus,
+        String requestedToolName,
+        Integer requestedLimit
+    ) {
         ToolApprovalStatus status = null;
         if (requestedStatus != null) {
             try {
@@ -240,6 +253,9 @@ public final class ToolApprovalService implements ToolApprovalGate {
                     "toolName filter must be between 1 and 128 characters");
             }
         }
+        if (requestedLimit != null && (requestedLimit < 1 || requestedLimit > 200)) {
+            throw PlatformException.invalid("limit must be between 1 and 200");
+        }
         AgentRun run = runs.findById(runId)
             .orElseThrow(() -> PlatformException.notFound("Run not found"));
         if (run.status() != RunStatus.RUNNING) {
@@ -251,15 +267,19 @@ public final class ToolApprovalService implements ToolApprovalGate {
             }
         }
         List<ToolApproval> found = approvals.findByRun(runId);
-        if (status == null && toolName == null) {
+        if (status == null && toolName == null && requestedLimit == null) {
             return found;
         }
         ToolApprovalStatus filter = status;
         String toolFilter = toolName;
-        return found.stream()
+        List<ToolApproval> filtered = found.stream()
             .filter(approval -> filter == null || approval.status() == filter)
             .filter(approval -> toolFilter == null || toolFilter.equals(approval.toolName()))
             .toList();
+        if (requestedLimit != null && filtered.size() > requestedLimit) {
+            return filtered.subList(0, requestedLimit);
+        }
+        return filtered;
     }
 
     /**
@@ -288,8 +308,22 @@ public final class ToolApprovalService implements ToolApprovalGate {
         String requestedStatus,
         String requestedToolName
     ) {
+        return list(actor, runId, requestedStatus, requestedToolName, null);
+    }
+
+    /**
+     * Lists viewable run approvals with the same authorization, narrowed by
+     * exact status/tool name and optionally capped after filtering.
+     */
+    public List<ToolApproval> list(
+        Principal actor,
+        String runId,
+        String requestedStatus,
+        String requestedToolName,
+        Integer requestedLimit
+    ) {
         requireViewableRun(actor, runId);
-        return list(runId, requestedStatus, requestedToolName);
+        return list(runId, requestedStatus, requestedToolName, requestedLimit);
     }
 
     /**

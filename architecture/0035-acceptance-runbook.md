@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.185）
+# 验收运行手册与当前状态（v0.186）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -141,6 +141,7 @@
 | 运行事件列表 limit 上限（v0.183） | 通过（2026-12-28） | `RunServiceTest` type+limit 首条及 0/501 invalid；`PlatformApiTest` after=2&type=message.delta&limit=1 仅 seq3（不含4）、limit=0 为400；SDK query；Maven 326/322，Node 23；Docker engine 仍不可用，PG 未重跑（最后 326/326 为 v0.175） |
 | 真实浏览器事件 limit 续页验收（v0.184） | 通过（2026-12-28） | 0.183 JAR 实跑 exit 0：type+limit=1 返回一条 delta，以其 sequence 作 after 续取 counts-1 条且 sequence 更大，limit=0 得 400 `invalid_request`；新增 `eventsLimitFiltered=true`；仅验收无生产改动 |
 | Web Component null 返回契约测试（v0.185） | 通过（2026-12-28） | chat 429 测试直接 `sendMessage` 与 error 事件并行，断言 error 详情且结果为 `null`；`_sending=false` 时 `cancel()` 返回 `null`；Node 23/tsc 0；仅测试无生产改动 |
+| run 审批列表 limit 上限（v0.186） | 通过（2026-12-28） | `ToolApprovalApiTest` 两审批后 `?limit=1` 仅 apr_api_1、不含 apr_api_2，0/201 为 400；SDK query `?status=pending&toolName=create_refund&limit=1`；Maven 326/322，Node 23；PG 因 Docker 不可用未重跑 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -170,7 +171,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.185.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.186.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -862,6 +863,11 @@ Node 仍 **23/23**（`target/node-v0180-*.log`）、tsc strict NodeNext exit 0�
 ## 141. Web Component null 返回契约测试（已验证，v0.185）
 
 `agentx-chat.test.mjs` 的 429 错误流程从表单 submit 改为 `const pending=element.sendMessage('hello')`，与 `agentx-error` Promise 并行等待并断言 `result===null`、error 详情不变；其他测试仍覆盖表单 submit。Escape 取消测试在成功返回 RunView 且再次调用后设 `_sending=false`，断言 `await element.cancel()===null`。仅测试/文档，无生产/API/DB 改动。Node **23/23**（`target/node-v0185-*.log`）、tsc strict NodeNext exit 0；无 Java 改动：Maven 沿用 v0.183 **326/322/4 skipped**；Docker Desktop 引擎仍不可用，PG 沿用最后成功 v0.175 **326/326**（端口 55505）。
+
+## 142. run 审批列表 limit 上限（已验证，v0.186）
+
+`GET /v1/runs/{runId}/approvals` 新增可选 `limit`（整数 1–200，否则 400 `invalid_request`）。`ToolApprovalService.list(runId,status,toolName)` 保留委托新四参 `(runId,status,toolName,Integer requestedLimit)`；授权版新增五参 `(actor,runId,status,toolName,limit)`，旧四参委托 null。保持 `requireViewableRun`、非 RUNNING run 的 PENDING→CANCELLED 归一化、status/toolName 校验与 AND 过滤；limit 在副作用前校验，归一化后过滤并按存储原创建顺序返回前 N 条（`subList`），不新增响应头/字段/游标/权限/事件。`ApprovalController.list` 接 limit；SDK `listApprovals(runId,{status,toolName,limit})` 仅非 null 时按 status→toolName→limit 附加 query，`.d.mts` 加 `limit?: number`。无 schema/迁移/新事件。
+`ToolApprovalApiTest` 在两审批后断言 `?limit=1` 仅返回 apr_api_1（不含 apr_api_2）、limit 0/201 为 400；SDK 测试 query 为 `?status=pending&toolName=create_refund&limit=1`。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0186.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0186-*.log`）。Docker Desktop 引擎仍不可用（本轮 `docker version` npipe 失败），PG 未重跑；最后成功 v0.175 **326/326**（端口 55505）。
 
 ## 解除阻塞后需要补的记录
 

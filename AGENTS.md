@@ -320,6 +320,8 @@
 
 - Web Component null 返回契约测试（v0.185）：chat 429测试改为直接 const pending=element.sendMessage('hello') 与errorEvent Promise并行等待，断言error详情且result===null（不再用submit helper）；Escape取消测试在成功RunView后设element._sending=false并断言await element.cancel()===null。仅测试无生产改动；Node23/tsc0（node-v0185 logs），Maven沿用v0.183 326/322/4 skipped，PG沿用最后成功v0.175 326/326。
 
+- run 审批列表 limit 上限（v0.186）：GET /v1/runs/{runId}/approvals新增可选limit（整数1..200否则400 invalid_request）；ToolApprovalService.list(runId,status,toolName)保留委托新四参(runId,status,toolName,Integer limit)，有授权版新增五参(actor,runId,status,toolName,limit)且旧四参委托null；保持requireViewableRun、非RUNNING PENDING→CANCELLED归一化、status/toolName校验与AND过滤；limit校验在副作用前；归一化后过滤并按存储原创建顺序返回前N条subList，不新增游标/响应头/字段/权限/新事件。ApprovalController.list接limit；SDK listApprovals({status,toolName,limit})按status→toolName→limit非null追query，d.mts limit?:number。测试ToolApprovalApiTest两审批后limit=1仅apr_api_1不含apr_api_2、0/201为400，SDK query= ?status=pending&toolName=create_refund&limit=1。无schema/迁移/新事件；Maven326/322/4 skipped（v0186）、Node23/tsc0；Docker engine仍不可用，PG未重跑最后成功v0.175 326/326。
+
 ## 验证
 
 ```powershell

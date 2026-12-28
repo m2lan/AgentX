@@ -612,8 +612,9 @@ test('approval helpers use the public approval endpoints and pending cursor head
     const filteredApprovals = await client.listApprovals('run_1', {
       status: 'pending',
       toolName: 'create_refund',
+      limit: 1,
     });
     assert.equal(filteredApprovals[0].approvalId, 'apr_1');
-    assert.equal(seen.at(-1).search, '?status=pending&toolName=create_refund');
+    assert.equal(seen.at(-1).search, '?status=pending&toolName=create_refund&limit=1');
   });
 });

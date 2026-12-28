@@ -107,6 +107,14 @@ class ToolApprovalApiTest {
             ToolApprovalStatus.PENDING, Instant.now(), null, null, null, null);
         approvals.createPending(second, Instant.now());
 
+        HttpResponse<String> limitedApprovals = send(
+            "GET", runPath + "?limit=1", aliceToken);
+        assertEquals(200, limitedApprovals.statusCode(), limitedApprovals.body());
+        assertTrue(limitedApprovals.body().contains("\"approvalId\":\"apr_api_1\""));
+        assertTrue(!limitedApprovals.body().contains("\"approvalId\":\"apr_api_2\""));
+        assertEquals(400, send("GET", runPath + "?limit=0", aliceToken).statusCode());
+        assertEquals(400, send("GET", runPath + "?limit=201", aliceToken).statusCode());
+
         assertEquals(200, send("POST", "/v1/runs/" + queued.runId() + "/cancel", aliceToken).statusCode());
         HttpResponse<String> afterCancel = send("GET", runPath, aliceToken);
         assertEquals(200, afterCancel.statusCode(), afterCancel.body());
