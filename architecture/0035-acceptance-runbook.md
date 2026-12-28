@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.187）
+# 验收运行手册与当前状态（v0.188）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -143,6 +143,7 @@
 | Web Component null 返回契约测试（v0.185） | 通过（2026-12-28） | chat 429 测试直接 `sendMessage` 与 error 事件并行，断言 error 详情且结果为 `null`；`_sending=false` 时 `cancel()` 返回 `null`；Node 23/tsc 0；仅测试无生产改动 |
 | run 审批列表 limit 上限（v0.186） | 通过（2026-12-28） | `ToolApprovalApiTest` 两审批后 `?limit=1` 仅 apr_api_1、不含 apr_api_2，0/201 为 400；SDK query `?status=pending&toolName=create_refund&limit=1`；Maven 326/322，Node 23；PG 因 Docker 不可用未重跑 |
 | 真实浏览器审批列表 limit 验收（v0.187） | 通过（2026-12-28） | 0.186 JAR 实跑 exit 0：Echo run `listApprovals({limit:1})` 为空数组、`limit=0` 400 `invalid_request`；新增 `approvalLimitFiltered=true`；截断由 v0.186 Maven 测试覆盖；仅验收无生产改动 |
+| Web Component sendMessage 可选幂等键（v0.188） | 通过（2026-12-28） | chat 首测试传 `{idempotencyKey:'chat-idem-1'}`，断言 `/v1/sessions/sess_chat/runs` 请求头 `Idempotency-Key` 为该值；Node 23/tsc 0；无 Java 改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -172,7 +173,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.187.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.188.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -874,6 +875,11 @@ Node 仍 **23/23**（`target/node-v0180-*.log`）、tsc strict NodeNext exit 0�
 
 `embed-sdk/acceptance/browser-host.html` 在审批 toolName 非法值检查后调用 `client.listApprovals(runId,{limit:1})`，断言仍为空数组（Echo run 无审批）；调用 `{limit:0}` 捕获 error 断言 `status===400`、`code==='invalid_request'`；报告新增 `approvalLimitFiltered=true`。仅公共查询，无新服务端行为/字段/事件；临时服务/SQLite/loopback/profile finally 清理。截断由 v0.186 的 `ToolApprovalApiTest` 覆盖（两个审批、limit=1 仅首个）。
 0.186 JAR 实跑 `./scripts/verify-browser-embed-acceptance.ps1` exit 0：`approvalLimitFiltered=true`、`approvalStatusFiltered=true`、`approvalToolNameFiltered=true`、`eventsLimitFiltered=true`、`streamEventsTypeFiltered=true`、`chatIdentityGetters=true`、`lastSequence=7`、`theme=#111827`，日志 `target/browser-acceptance-v0187.log`（脚本未保留 run ID 行）。无 Java 改动：Maven 沿用 v0.186 **326/322/4 skipped**；Node/tsc 沿用 v0.186 **23/23**、tsc 0；Docker Desktop 引擎仍不可用，PG 未重跑，最后成功 v0.175 **326/326**（端口 55505）。
+
+## 144. Web Component sendMessage 可选幂等键（已验证，v0.188）
+
+`AgentXChatElement.sendMessage(text, options = {})` 对 `options ?? {}` 解构 `idempotencyKey`，调用 `client.startRun(sessionId,message,{idempotencyKey})`；`undefined` 时沿用 SDK `defaultIdempotencyKey()`，非空值由服务端按既有 `Idempotency-Key` 规则校验（客户端不校验/不截断）。错误/取消/重复发送返回 null、事件/DOM 行为不变；幂等范围是同一 session（组件新建 session 后重试需宿主固定 session）。`agentx-chat.d.mts` 更新 `sendMessage(text?,options?:{idempotencyKey?:string}) : Promise<RunView|null>`，embed README 同步。
+`agentx-chat.test.mjs` 首次 sendMessage 传 `{idempotencyKey:'chat-idem-1'}`，断言 `/v1/sessions/sess_chat/runs` 请求头 `Idempotency-Key==='chat-idem-1'`，仍验证返回值/事件/DOM；其余用默认行为。Node 仍 **23/23**（`target/node-v0188-*.log`）、tsc strict NodeNext exit 0。无 Java 改动：Maven 沿用 v0.186 **326/322/4 skipped**；Docker Desktop 引擎仍不可用，PG 未重跑，最后成功 v0.175 **326/326**（端口 55505）。v0.187 的真实浏览器 smoke 已覆盖默认 sendMessage 路径；本轮可选 header 透传由 Node 单测覆盖。
 
 ## 解除阻塞后需要补的记录
 

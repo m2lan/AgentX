@@ -283,7 +283,8 @@ export class AgentXChatElement extends BaseElement {
    * Sends one message. When called from the form it uses the textarea;
    * programmatic callers may pass the text explicitly.
    */
-  async sendMessage(text) {
+  async sendMessage(text, options = {}) {
+    const { idempotencyKey } = options ?? {};
     const message = (text ?? this._textarea.value).trim();
     if (!message || this._sending) return null;
     const client = this._ensureClient();
@@ -308,7 +309,9 @@ export class AgentXChatElement extends BaseElement {
           this._sessionId = session.sessionId;
         }
       }
-      const started = await client.startRun(this._sessionId, message);
+      const started = await client.startRun(this._sessionId, message, {
+        idempotencyKey,
+      });
       this._runId = started.runId;
       this._dispatch('agentx-run-started', {
         runId: started.runId,

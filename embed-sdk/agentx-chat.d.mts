@@ -28,7 +28,10 @@ export class AgentXChatElement extends HTMLElement {
   readonly runId: string | null;
   newSession(): void;
   cancel(): Promise<RunView | null>;
-  sendMessage(text?: string): Promise<RunView | null>;
+  sendMessage(
+    text?: string,
+    options?: { idempotencyKey?: string }
+  ): Promise<RunView | null>;
   renameSession(title: string): Promise<SessionView>;
   addEventListener<K extends keyof AgentXChatEventMap>(
     type: K,

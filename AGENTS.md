@@ -324,6 +324,8 @@
 
 - 真实浏览器审批列表 limit 验收（v0.187）：browser-host.html在审批toolName非法检查后调用client.listApprovals(runId,{limit:1})断言仍为空数组（Echo无审批）；listApprovals({limit:0})捕获error断言status=400/code=invalid_request；报告新增approvalLimitFiltered=true。仅公开查询无新服务端行为/字段/事件；0.186 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0187.log，approvalLimitFiltered=true/approvalStatusFiltered=true/approvalToolNameFiltered=true/eventsLimitFiltered=true/chatIdentityGetters=true）。截断由v0.186 Maven ToolApprovalApiTest覆盖。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
 
+- Web Component sendMessage 可选幂等键（v0.188）：AgentXChatElement.sendMessage(text, options={}) 对options??{}解构idempotencyKey，调用client.startRun(sessionId,message,{idempotencyKey})；undefined沿用SDK default（不传值给服务端，由SDK生成默认键）；非空由服务端按既有Idempotency-Key校验（客户端不校验/截断）；错误/取消/重复发送返回null、事件/DOM不变；不改服务端语义。d.mts sendMessage(text?,options?:{idempotencyKey?:string}) Promise<RunView|null>，embed README同步；幂等范围是同一session，组件新建session重试需固定session。chat首测试传{idempotencyKey:'chat-idem-1'}断言POST /v1/sessions/sess_chat/runs请求头Idempotency-Key为chat-idem-1 logs），无Java改动，Maven沿用v0.186 326/322/4 skipped，PG最后成功v0.175 326/326。
+
 ## 验证
 
 ```powershell

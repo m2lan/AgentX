@@ -126,7 +126,7 @@ test('Web Component creates a session, streams text into a bubble and emits even
   });
   await assert.rejects(element.renameSession('too early'), /No active session/);
 
-  const pending = element.sendMessage('hello');
+  const pending = element.sendMessage('hello', { idempotencyKey: 'chat-idem-1' });
   const [run, returnedRun] = await Promise.all([completed, pending]);
   assert.deepEqual(returnedRun, run);
   const renamed = await element.renameSession('  New title  ');
@@ -150,6 +150,9 @@ test('Web Component creates a session, streams text into a bubble and emits even
   assert.deepEqual(seenEvents, ['run.started', 'message.delta', 'message.delta', 'run.completed']);
   assert.equal(requests[0].authorization, 'Bearer embed-token');
   assert.equal(requests[0].method, 'POST');
+  const startRequest = requests.find(
+    (request) => request.path === '/v1/sessions/sess_chat/runs');
+  assert.equal(startRequest.headers['Idempotency-Key'], 'chat-idem-1');
   assert.ok(requests.every((request) =>
     request.authorization === 'Bearer embed-token' || request.path.endsWith('/events/stream')));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
