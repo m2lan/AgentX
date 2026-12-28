@@ -89,6 +89,38 @@ try {
   if (!Array.isArray(noEventsAfter) || noEventsAfter.length !== 0) {
     throw new Error('listEvents after lastSequence was not empty');
   }
+  const deltaEvents = await client.listEvents(started.runId, { type: 'message.delta' });
+  if (!Array.isArray(deltaEvents)
+      || deltaEvents.length !== counts['message.delta']
+      || deltaEvents.some((event) => event.type !== 'message.delta')) {
+    throw new Error('listEvents type did not return only message.delta events');
+  }
+  const completedEvents = await client.listEvents(started.runId, {
+    after: lastSequence - 1,
+    type: 'run.completed',
+  });
+  if (!Array.isArray(completedEvents)
+      || completedEvents.length !== 1
+      || completedEvents[0].type !== 'run.completed') {
+    throw new Error('listEvents after and type did not return only the final event');
+  }
+  const unknownTypeEvents = await client.listEvents(started.runId, {
+    type: 'no.such-browser-event',
+  });
+  if (!Array.isArray(unknownTypeEvents) || unknownTypeEvents.length !== 0) {
+    throw new Error('listEvents unknown type was not empty');
+  }
+  let invalidEventTypeStatus = 0;
+  let invalidEventTypeCode = '';
+  try {
+    await client.listEvents(started.runId, { type: '   ' });
+  } catch (error) {
+    invalidEventTypeStatus = error?.status || 0;
+    invalidEventTypeCode = error?.code || '';
+  }
+  if (invalidEventTypeStatus !== 400 || invalidEventTypeCode !== 'invalid_request') {
+    throw new Error('listEvents did not reject a blank type filter');
+  }
   const approvals = await client.listApprovals(started.runId);
   const pendingApprovals = await client.listApprovals(started.runId, {
     status: 'pending',
@@ -432,6 +464,7 @@ try {
     `sdkEvents=${JSON.stringify(counts)}`,
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
+    `eventsTypeFiltered=true`,
     `approvalStatusFiltered=true`,
     `approvalToolNameFiltered=true`,
     `sessionsListed=true`,

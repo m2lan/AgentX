@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.173）
+# 验收运行手册与当前状态（v0.174）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -129,6 +129,7 @@
 | 会话运行列表 createdAfter 过滤（v0.171） | 通过（2026-12-28） | `RunServiceTest`/`JdbcRunStoreListBySessionTest` 验证 status+after 与严格边界；`PlatformApiTest` 畸形 instant 400；SDK query encoding；Maven 326/322，PG 326/326（端口 55503），Node 23 |
 | 真实浏览器运行 createdAfter 过滤验收（v0.172） | 通过（2026-12-28） | 0.171 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `runsCreatedAfterFiltered=true`；status+过去下界包含本次 run、未来下界空、非法 instant 400 |
 | 运行事件 type 过滤（v0.173） | 通过（2026-12-28） | `RunServiceTest` message.delta 过滤返回 3/4、未知型空、blank/65 invalid；`PlatformApiTest` after=2&type=message.delta 仅 delta 且空白 type 400；SDK query；Maven 326/322，PG 326/326（端口 55504），Node 23 |
+| 真实浏览器事件 type 过滤验收（v0.174） | 通过（2026-12-28） | 0.173 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `eventsTypeFiltered=true`；delta 数一致、after+type 仅终态、未知型空、空白 type 400 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -158,7 +159,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.173.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.174.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -793,6 +794,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 
 `GET /v1/runs/{runId}/events` 新增可选 `type`：trim 后必须 1–64 字符，否则 400 `invalid_request`。`RunService` 新增 `eventsAfter(principal,runId,afterSequence,String requestedType)`，旧三参重载委托 null；先 `requireOwned`，再校验 type，调用既有 `runs.eventsAfter` 后按公共 `RunEvent.type` 精确过滤，可与 after 组合 AND，未知类型返回空数组，不报错。`RunController.events` 接 `type`；after/type 均缺省保留 `runs.events`，仅 type 时用 after=0 后过滤；无新事件/字段/schema/迁移，不改变 sequence 升序与权限。
 SDK `listEvents(runId,{after,type})` 仅非 undefined/null 时依次附加 after、type query，`.d.mts` 加 `type?: string`。测试扩 `RunServiceTest`（message.delta→[3,4]、未知空、空白/65 `INVALID_REQUEST`）、`PlatformApiTest`（after=2&type=message.delta 仅 delta、不含 run.completed、空白 type 400）、SDK listEvents（`?after=2&type=run.completed`）。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0173c.log`），Node **23/23**、tsc strict NodeNext exit 0；Docker PostgreSQL 16 **326/326**（`-HostPort 55504`，一次性容器已清理，`target/postgres-acceptance-v0173.log`）。
+
+## 130. 真实浏览器事件 type 过滤验收（已验证，v0.174）
+
+`embed-sdk/acceptance/browser-host.html` 在 events after 检查后调用 `listEvents(runId,{type:'message.delta'})`，断言返回数量等于 SSE 统计的 message.delta 数量且每项 type 正确；调用 `listEvents(runId,{after:lastSequence-1,type:'run.completed'})` 断言仅一条终态；调用未知类型 `no.such-browser-event` 断言空数组；`type:'   '` 捕获 error.status/code 断言 400/`invalid_request`；报告新增 `eventsTypeFiltered=true`。只验证公共事件过滤，不新增事件/字段/权限；仍仅公开 embed API、临时 SQLite/loopback/临时浏览器 profile，finally 清理；无生产/API/DB 改动。
+`./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.173.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_87af8ec93429411886ff633d4baa814d`、`chatRun=run_33134da0e01f4087989d7b9971493ba6`、`iframeRun=run_455fea57aef6402cb96b7d8d5138993d`，`eventsTypeFiltered=true`、`eventsAfterFiltered=true`、`runsCreatedAfterFiltered=true`、`sessionsUpdatedAfterFiltered=true`、`approvalToolNameFiltered=true`、`imeEnterGuarded=true`，日志 `target/browser-acceptance-v0174.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.173 生产代码，端口 55504），Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 

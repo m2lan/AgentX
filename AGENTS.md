@@ -296,6 +296,8 @@
 
 - 运行事件 type 过滤（v0.173）：GET /v1/runs/{runId}/events 新增可选 type，trim后1..64否则400 invalid_request；先requireOwned再调用既有runs.eventsAfter后按RunEvent.type精确过滤，未知型空；可与after组合AND，缺省返回全部。RunService新增eventsAfter(...,String)重载旧三参委托null；RunController当after/type均空仍events，仅type用after=0，其他after逻辑不变。SDK listEvents(runId,{after,type})仅非null追加type query（after后），d.mts type?:string。测试扩RunServiceTest delta序列3/4、未知空、blank/65 invalid；PlatformApiTest after=2&type=message.delta无completed、blank type400；SDK query；无schema/迁移/新事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55504）。
 
+- 真实浏览器事件 type 过滤验收（v0.174）：browser-host.html 在 after 检查后调用 listEvents({type:'message.delta'}) 断言数量等于SSE counts且全type；after:lastSequence-1+type:'run.completed'仅一条终态；未知型no.such-browser-event空；type:'   '捕获error.status/code断言400/invalid_request；报告eventsTypeFiltered=true。仅公共过滤无新事件/字段/权限；0.173 JAR实跑通过（sdkRun=run_87af8ec93429411886ff633d4baa814d，chatRun=run_33134da0e01f4087989d7b9971493ba6，iframeRun=run_455fea57aef6402cb96b7d8d5138993d），日志target/browser-acceptance-v0174.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.173生产代码，55504）、Node23沿用。
+
 ## 验证
 
 ```powershell
