@@ -127,6 +127,35 @@ class ToolApprovalApiTest {
         assertEquals(400, send("GET", runPath + "?limit=0", aliceToken).statusCode());
         assertEquals(400, send("GET", runPath + "?limit=201", aliceToken).statusCode());
 
+        ToolApproval votePageApproval = new ToolApproval(
+            "apr_votes_page", queued.runId(), "call_vote", "create_refund",
+            Map.of("orderId", "o-vote", "amount", 3),
+            ToolApprovalStatus.PENDING, Instant.now(), null, null, null, null);
+        approvals.createPending(votePageApproval, Instant.now());
+        approvals.approveWithQuorum(
+            "apr_votes_page", "voter-a", 2, Instant.now().plusSeconds(1));
+        approvals.approveWithQuorum(
+            "apr_votes_page", "voter-b", 2, Instant.now().plusSeconds(2));
+        String votePath = runPath + "/apr_votes_page/votes";
+        HttpResponse<String> firstVotePage = send(
+            "GET", votePath + "?limit=1", aliceToken);
+        assertEquals(200, firstVotePage.statusCode(), firstVotePage.body());
+        assertTrue(firstVotePage.body().contains("\"approverExternalUserId\":\"voter-a\""));
+        assertTrue(!firstVotePage.body().contains("\"approverExternalUserId\":\"voter-b\""));
+        String voteCursor = firstVotePage.headers()
+            .firstValue("X-AgentX-Approval-Vote-Next-Cursor").orElse(null);
+        assertTrue(voteCursor != null);
+        HttpResponse<String> secondVotePage = send(
+            "GET", votePath + "?limit=1&cursor=" + voteCursor, aliceToken);
+        assertEquals(200, secondVotePage.statusCode(), secondVotePage.body());
+        assertTrue(secondVotePage.body().contains("\"approverExternalUserId\":\"voter-b\""));
+        assertTrue(!secondVotePage.body().contains("\"approverExternalUserId\":\"voter-a\""));
+        assertTrue(secondVotePage.headers()
+            .firstValue("X-AgentX-Approval-Vote-Next-Cursor").isEmpty());
+        assertEquals(400, send(
+            "GET", votePath + "?limit=1&cursor=not-a-cursor", aliceToken).statusCode());
+        approvals.complete("apr_votes_page", true, Instant.now());
+
         assertEquals(200, send("POST", "/v1/runs/" + queued.runId() + "/cancel", aliceToken).statusCode());
         HttpResponse<String> afterCancel = send("GET", runPath, aliceToken);
         assertEquals(200, afterCancel.statusCode(), afterCancel.body());
@@ -149,7 +178,7 @@ class ToolApprovalApiTest {
 
         // Retention redacts terminal arguments while keeping the approval rows.
         approvals.complete("apr_api_1", true, Instant.now());
-        assertEquals(2, context.getBean(
+        assertEquals(3, context.getBean(
             com.agentx.platform.core.approval.ToolApprovalService.class)
             .redactTerminalArgumentsBefore(Instant.now().plusSeconds(1)));
         HttpResponse<String> redacted = send("GET", runPath, aliceToken);

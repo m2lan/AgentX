@@ -364,6 +364,8 @@
 
 - 审批投票历史 cursor 分页（v0.207）：新增core ApprovalVoteCursor(decidedAt,approverExternalUserId) v1 URL-safe base64且approver id内层base64避免冒号歧义、ApprovalVotePage(items,nextCursor)。ToolApprovalService.votesPage(Principal,runId,approvalId,limit,cursor)先requireViewableRun再findById且runId匹配否则404，limit1..200否则400，cursor长度上限复用MAX_CURSOR_LENGTH非法400 invalid_request；在approvals.votes既有(decidedAt,approverExternalUserId)升序上严格过滤cursor之后；limit截断nextCursor为最后一条位置否则null（未带limit无next）。旧votes(...limit)委托votesPage(...null).items()。ApprovalController.votes返回ResponseEntity<List<ApprovalVoteView>>新增cursor，截断设新常量X-AgentX-Approval-Vote-Next-Cursor，无截断/无limit不设，加入CORS exposedHeaders不使用*，不是授权凭证且每次重做归属/可见性。SDK listApprovalVotesPage(runId,approvalId,{limit,cursor})返回{items,nextCursor}；listApprovalVotes仍数组但透传cursor，d.mts/README同步。测试JDBC ToolApprovalServiceTest两票limit=1第一页alice+next、第二页bob+null、invalid cursor400；SDK mock votes page query ?limit=1&cursor=vote_cur、header->vote_next，旧listApprovalVotes(limit=1)仍数组；无schema/迁移/新事件。默认Maven326/322/4 skipped、Node23/tsc0、PG16端口55515 326/326全绿（v0207 logs）。
 
+- 审批投票 cursor HTTP 路由验收（v0.208）：ToolApprovalApiTest在同一run取消前追加第三审批apr_votes_page(call_vote,合成orderId=o-vote,amount=3)，通过ToolApprovalStore.approveWithQuorum写voter-a(+1s)/voter-b(+2s)两票（第二达到门槛2）；GET votes?limit=1断言200/只含voter-a/X-AgentX-Approval-Vote-Next-Cursor非空；用cursor GET limit=1&cursor只含voter-b且无该头；cursor=not-a-cursor 400。随后approvals.complete("apr_votes_page",true,Instant.now())变EXECUTED，使既有取消/脱敏检查成立；脱敏预期终止审批数2->3。仅测试无生产/API/DB变更。默认Maven326/322/4 skipped（maven-test-v0208.log），PG16首次端口55516因Windows临时SQLite agentx-queue.db关闭被占用致既有PersistenceRestartTest清理失败（非断言），同代码重跑端口55517 326/326全绿（postgres-acceptance-v0208-rerun.log，容器清理）；Node/tsc沿用v0.207 23/0。
+
 ## 验证
 
 ```powershell
