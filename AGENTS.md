@@ -398,6 +398,8 @@
 
 - SDK 不透明 cursor 多页循环保护（v0.224）：agentx-embed.mjs新增共享async function* iterateCursorPages(loadPage,cursor,stalledMessage)：Set记录初始cursor（若有）与每页nextCursor；nextCursor===null return；若已在Set则抛调用方固定"... pagination cursor did not advance"；否则加入Set继续。7个opaque cursor迭代器（iterateApprovals/iterateApprovalVotes/iterateSessions/iterateRuns/iterateOwnedRuns/iteratePendingApprovals/iterateAuditToolCalls）改用yield* helper；参数/过滤/pageSize默认/错误文案/d.mts不变。iterateEvents继续数值nextAfter<=cursor严格递增保护。扩展现有Node guard测试：先验证8个相同cursor各发1次共8请求并抛错；再mock sessions为cycle-a→cycle-b→cycle-a，断言iterateSessions({cursor:'cycle-a'})第2次请求后抛Session pagination cursor did not advance。Node总测试仍25，Node25/25、tsc0，日志target/node-v0224-*.log。0.223 JAR真实浏览器复验exit0，完整输出target/browser-acceptance-v0224-full.log（sdkRun=run_3be08c50e95c410aa11e18b7d0b0bccf、chatRun=run_76736ce6b75a4fe28d66efa9432893e9、iframeRun=run_f5bacdf9ef934617884cf24e8bef194a、eventsAutoPaginated=true、sessionsIterated=true、runsIterated=true、ownedRunsIterated=true）。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 当前树 Maven/PostgreSQL 基线重验（v0.225）：v0.215–v0.224多轮纯SDK/测试/文档增量后（Java源自v0.214未变）重新运行默认Maven 329 run/325 pass/4 skipped（target/maven-test-v0225.log）；PG16端口55526全量329/329、PostgreSQL acceptance passed、容器清理（target/postgres-acceptance-v0225.log）；SDK侧沿用v0.224 Node25/25、tsc0与浏览器target/browser-acceptance-v0224-full.log exit0。无源码/测试/配置改动。
+
 ## 验证
 
 ```powershell

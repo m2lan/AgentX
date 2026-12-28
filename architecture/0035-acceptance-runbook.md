@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.224）
+# 验收运行手册与当前状态（v0.225）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -180,6 +180,7 @@
 | 分页迭代器 cursor 未前进保护测试（v0.222） | 通过（2026-12-28） | 新增 Node 测试覆盖全部 8 个 async iterator 在服务端返回相同 cursor 时抛固定错误且每个只发 1 次请求；SDK 12、Node 基线 **25/25**、tsc 0；仅测试无生产改动 |
 | 真实浏览器会话与 run 自动翻页验收（v0.223） | 通过（2026-12-28） | 0.222 JAR 实跑 exit 0：pageSize=1 的 `iterateSessions`/`iterateRuns`/`iterateOwnedRuns` 跨多页读取并逐一对比完整 list，输出 `sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`；完整证据 `target/browser-acceptance-v0223-full.log` |
 | SDK 不透明 cursor 多页循环保护（v0.224） | 通过（2026-12-28） | 新增共享 `iterateCursorPages`，已见 cursor Set 检测 7 个 opaque cursor 迭代器的任意重复（含 a→b→a）；扩展 Node 测试验证两页循环抛错；Node 25/25、tsc 0；0.223 JAR 浏览器复验 exit 0 |
+| 当前树 Maven/PostgreSQL 基线重验（v0.225） | 通过（2026-12-28） | 多轮 SDK/文档改动后重跑默认 Maven **329 run / 325 pass / 4 skipped**；PostgreSQL 16（55526）**329/329**，容器清理；无源码/测试/配置改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -209,7 +210,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.224.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.225.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1079,6 +1080,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 
 `agentx-embed.mjs` 新增共享 `async function* iterateCursorPages(loadPage,cursor,stalledMessage)`：用 Set 记录初始 cursor（若有）与每页 `nextCursor`；`nextCursor===null` return；若已在 Set 中抛调用方传入的固定 `... pagination cursor did not advance`；否则加入 Set 继续。7 个 opaque cursor 迭代器（iterateApprovals/iterateApprovalVotes/iterateSessions/iterateRuns/iterateOwnedRuns/iteratePendingApprovals/iterateAuditToolCalls）改用 `yield*` helper；参数/过滤/pageSize 默认/错误文案/d.mts 不变，iterateEvents 继续数值 `nextAfter<=cursor` 严格递增保护。
 扩展现有 Node guard 测试：先验证 8 个相同 cursor 各发 1 次共 8 次请求并抛错；再切换 sessions mock 为 `cycle-a`→`cycle-b`→`cycle-a`，断言 `iterateSessions({cursor:'cycle-a'})` 在第 2 次请求后抛 `Session pagination cursor did not advance`。Node 总测试仍 25、Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0224-*.log`。0.223 JAR 真实浏览器复验 exit 0，完整输出 `target/browser-acceptance-v0224-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`sdkRun=run_3be08c50e95c410aa11e18b7d0b0bccf`、`chatRun=run_76736ce6b75a4fe28d66efa9432893e9`、`iframeRun=run_f5bacdf9ef934617884cf24e8bef194a`、`eventsAutoPaginated=true`、`sessionsIterated=true`、`runsIterated=true`、`ownedRunsIterated=true`。无 Java 改动：Maven 沿用 v0.214 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.216 **329/329**（端口 55525）。
+
+## 181. 当前树 Maven/PostgreSQL 基线重验（已验证，v0.225）
+
+v0.215–v0.224 多轮纯 SDK/测试/文档增量后重新验证当前树（Java 源文件自 v0.214 未变）：默认 Maven 全量 `target/maven-test-v0225.log` **329 run / 325 pass / 0 failures / 0 errors / 4 skipped**；真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55526` 全量 **329/329**、`PostgreSQL acceptance passed`、一次性容器清理（`target/postgres-acceptance-v0225.log`）。SDK 侧沿用 v0.224：Node **25/25**、tsc strict NodeNext exit 0、真实浏览器 `target/browser-acceptance-v0224-full.log` exit 0。无新源码改动，仅当前树基线重验。
 
 ## 解除阻塞后需要补的记录
 
