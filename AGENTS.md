@@ -336,6 +336,8 @@
 
 - Node 第二宿主 SDK limit 查询验收（v0.193）：扩展embed-sdk/acceptance/node-host.mjs，在既有SSE→waitForRun→listEvents完成态核查后调用client.listEvents(started.runId,{limit:1})断言1条（只验数量）、client.listApprovals(started.runId,{limit:1})断言仍空数组；成功日志新增listLimits=true。不改服务端/SDK实现；0.192 JAR实跑EMBED SDK NODE HOST ACCEPTANCE PASSED，session=sess_95156fba58f2426b95388d6d3061597a，run=run_ef4f11ee25fb4a928736c6ba8fbd20fe，lastSequence=7，listLimits=true，日志target/embed-sdk-acceptance-v0193.log。无Java改动，Maven沿用v0.190 326/322/4 skipped，Node/tsc23/0，PG实库v0.191 326/326与v0.192演练保持通过。
 
+- 审批投票 limit 变更后的浏览器回归验收（v0.194）：在v0.190修改ToolApprovalService.votes/ApprovalController.votes并已过Maven+H2与PostgreSQL后，用当前v0.192 JAR运行verify-browser-embed-acceptance.ps1真实无头浏览器smoke退出0；chatIdempotencyReplayed=true、chatSendReturnedRun=true、chatIdentityGetters=true、eventsLimitFiltered=true、approvalLimitFiltered=true、streamEventsTypeFiltered=true、streamEventsTypeUnknownClosed=true、approvalStatusFiltered=true、approvalToolNameFiltered=true、sessionsTitleFiltered=true、runsCreatedAfterFiltered=true、a11ySemantics=true、axTreeSemantics=true、lastSequence=7、theme=#111827、browser=headless-windows；日志target/browser-acceptance-v0194.log（未保留run ID）。仅验收无代码改动；Maven326/322/4 skipped、Node23/tsc0、PG实库v0.191 326/326与v0.192演练保持。
+
 ## 验证
 
 ```powershell
