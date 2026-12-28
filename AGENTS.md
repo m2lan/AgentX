@@ -434,6 +434,8 @@
 
 - SDK空opaque cursor拒绝（v0.242）：共享iterateCursorPages原来只在nextCursor===null结束，空字符串会继续发cursor=请求。现nextCursor!==null后要求typeof字符串且length>0，否则立即抛既有Session/Run/Approval/Approval vote/Audit pagination cursor did not advance，不再发下一请求；非空继续seen Set循环检测与keyset透传。Node guard测试（总25不变）末段sessions mock返回空X-Session-Next-Cursor，iterateSessions({pageSize:1})断言固定文案且1次请求（先关闭cycle mock保证独立）。无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0242-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0242-full.log（browserName=msedge、sdkRun=run_ec33de8c571a4098b9417236d240cf66、chatRun=run_7f3fadde0fa44ba6aa57d2a0847585b4、iframeRun=run_250999e792b341aba43ca11ed34b3e3c）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
 
+- SDK事件cursor ASCII数字格式校验（v0.243）：listEventsPage的rawNextAfter为null时nextAfter=null；否则必须匹配^\d+$才Number(rawNextAfter)，不匹配直接非法并抛既有Event pagination cursor did not advance；随后保留Number.isSafeInteger且>=0，iterateEvents保留严格递增。合法服务端十进制sequence行为不变。Node guard测试扩展（总25不变）：malformedEvents布尔改为可配置malformedEventCursor头值，遍历not-a-number、空字符串、纯空白、1e2、-1、1.5、9007199254740992；每值分别断言listEventsPage与iterateEvents抛固定错误且各只1次请求。d.mts不变；无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0243-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0243-full.log（browserName=msedge、sdkRun=run_162988a085494654a2b5b49df71a443b、chatRun=run_ee4e0df28df94289af485c7b8385242d、iframeRun=run_30f0812a9376439bb60cbd3c386cbc6a）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
+
 ## 验证
 
 ```powershell

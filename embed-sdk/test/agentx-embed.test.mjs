@@ -1160,7 +1160,7 @@ test('pagination iterators reject cursors that do not advance', async () => {
   const seen = [];
   let cycleSessions = false;
   let emptySessions = false;
-  let malformedEvents = false;
+  let malformedEventCursor = null;
   const headers = new Map([
     ['/v1/runs/run_1/events', ['X-AgentX-Run-Event-Next-After', '3']],
     ['/v1/runs/run_1/approvals', ['X-AgentX-Approval-Next-Cursor', 'same']],
@@ -1180,10 +1180,10 @@ test('pagination iterators reject cursors that do not advance', async () => {
       json(response, 404, { code: 'not_found', message: 'not found' });
       return;
     }
-    if (path === '/v1/runs/run_1/events' && malformedEvents) {
+    if (path === '/v1/runs/run_1/events' && malformedEventCursor !== null) {
       response.writeHead(200, {
         'Content-Type': 'application/json',
-        'X-AgentX-Run-Event-Next-After': 'not-a-number',
+        'X-AgentX-Run-Event-Next-After': malformedEventCursor,
       });
       response.end(JSON.stringify([{}]));
       return;
@@ -1250,22 +1250,26 @@ test('pagination iterators reject cursors that do not advance', async () => {
     }, /Session pagination cursor did not advance/);
     assert.equal(seen.length - beforeCycle, 2);
     cycleSessions = false;
-    malformedEvents = true;
-    const beforeMalformed = seen.length;
-    await assert.rejects(
-      client.listEventsPage('run_1', { after: 0, limit: 1 }),
-      /Event pagination cursor did not advance/,
-    );
-    assert.equal(seen.length - beforeMalformed, 1);
-    const beforeMalformedIteration = seen.length;
-    await assert.rejects(async () => {
-      for await (const item of client.iterateEvents('run_1', {
-        after: 0, pageSize: 1,
-      })) {
-        void item;
-      }
-    }, /Event pagination cursor did not advance/);
-    assert.equal(seen.length - beforeMalformedIteration, 1);
+    for (const badCursor of [
+      'not-a-number', '', ' ', '1e2', '-1', '1.5', '9007199254740992',
+    ]) {
+      malformedEventCursor = badCursor;
+      const beforeMalformed = seen.length;
+      await assert.rejects(
+        client.listEventsPage('run_1', { after: 0, limit: 1 }),
+        /Event pagination cursor did not advance/,
+      );
+      assert.equal(seen.length - beforeMalformed, 1);
+      const beforeMalformedIteration = seen.length;
+      await assert.rejects(async () => {
+        for await (const item of client.iterateEvents('run_1', {
+          after: 0, pageSize: 1,
+        })) {
+          void item;
+        }
+      }, /Event pagination cursor did not advance/);
+      assert.equal(seen.length - beforeMalformedIteration, 1);
+    }
     emptySessions = true;
     const beforeEmpty = seen.length;
     await assert.rejects(async () => {

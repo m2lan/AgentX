@@ -318,7 +318,8 @@ export class AgentXEmbedClient {
       { signal },
     );
     const rawNextAfter = headers.get('X-AgentX-Run-Event-Next-After');
-    const nextAfter = rawNextAfter == null ? null : Number(rawNextAfter);
+    const nextAfter = rawNextAfter == null ? null
+      : (/^\d+$/.test(rawNextAfter) ? Number(rawNextAfter) : NaN);
     if (nextAfter !== null
         && (!Number.isSafeInteger(nextAfter) || nextAfter < 0)) {
       throw new Error('Event pagination cursor did not advance');
