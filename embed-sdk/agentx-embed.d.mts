@@ -150,7 +150,11 @@ export class AgentXEmbedClient {
   ): Promise<RunView>;
   getRun(runId: string): Promise<RunView>;
   cancelRun(runId: string): Promise<RunView>;
-  listEvents(runId: string, options?: { after?: number; type?: string }): Promise<RunEvent[]>;
+  listEvents(runId: string, options?: {
+    after?: number;
+    type?: string;
+    limit?: number;
+  }): Promise<RunEvent[]>;
   listApprovals(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
     toolName?: string;

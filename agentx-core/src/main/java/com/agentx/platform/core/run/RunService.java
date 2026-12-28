@@ -459,7 +459,7 @@ public final class RunService {
     }
 
     public List<RunEvent> eventsAfter(Principal principal, String runId, long afterSequence) {
-        return eventsAfter(principal, runId, afterSequence, null);
+        return eventsAfter(principal, runId, afterSequence, null, null);
     }
 
     /**
@@ -472,6 +472,20 @@ public final class RunService {
         long afterSequence,
         String requestedType
     ) {
+        return eventsAfter(principal, runId, afterSequence, requestedType, null);
+    }
+
+    /**
+     * Returns events after a sequence, optionally narrowed by exact type and
+     * capped to an optional page size after filtering.
+     */
+    public List<RunEvent> eventsAfter(
+        Principal principal,
+        String runId,
+        long afterSequence,
+        String requestedType,
+        Integer requestedLimit
+    ) {
         requireOwned(principal, runId);
         String type = null;
         if (requestedType != null) {
@@ -481,12 +495,19 @@ public final class RunService {
                     "type filter must be between 1 and 64 characters");
             }
         }
-        List<RunEvent> events = runs.eventsAfter(runId, afterSequence);
-        if (type == null) {
-            return events;
+        if (requestedLimit != null && (requestedLimit < 1 || requestedLimit > 500)) {
+            throw PlatformException.invalid("limit must be between 1 and 500");
         }
-        String filter = type;
-        return events.stream().filter(event -> filter.equals(event.type())).toList();
+        List<RunEvent> events = runs.eventsAfter(runId, afterSequence);
+        List<RunEvent> filtered = events;
+        if (type != null) {
+            String filter = type;
+            filtered = events.stream().filter(event -> filter.equals(event.type())).toList();
+        }
+        if (requestedLimit != null && filtered.size() > requestedLimit) {
+            return filtered.subList(0, requestedLimit);
+        }
+        return filtered;
     }
 
     public AgentRun cancel(Principal principal, String runId) {

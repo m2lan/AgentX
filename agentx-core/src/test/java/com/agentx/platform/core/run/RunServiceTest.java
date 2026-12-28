@@ -326,6 +326,15 @@ class RunServiceTest {
         List<RunEvent> deltas = service.eventsAfter(
             ALICE, run.runId(), 0, RunEventTypes.MESSAGE_DELTA);
         assertEquals(List.of(3L, 4L), deltas.stream().map(RunEvent::sequence).toList());
+        assertEquals(List.of(3L), service.eventsAfter(
+            ALICE, run.runId(), 0, RunEventTypes.MESSAGE_DELTA, 1).stream()
+            .map(RunEvent::sequence).toList());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.eventsAfter(ALICE, run.runId(), 0, null, 0)).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class,
+                () -> service.eventsAfter(ALICE, run.runId(), 0, null, 501)).code());
         assertTrue(service.eventsAfter(
             ALICE, run.runId(), 0, "not.a.real.type").isEmpty());
         assertEquals(PlatformException.Code.INVALID_REQUEST,

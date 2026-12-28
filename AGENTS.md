@@ -314,6 +314,8 @@
 
 - 当前树 Maven/Node 基线重验（v0.182）：在 v0.181 后重新运行 mvn -s target\local-build-settings.xml test 与全部4个Node测试文件，无生产/测试改动：Maven326 run/322 pass/0 failures/0 errors/4 skipped（target/maven-test-v0182.log），Node23/23（target/node-v0182-*.log）；PostgreSQL因Docker Desktop engine不可用未重跑，最后成功仍v0.175的326/326（55505）。
 
+- 运行事件列表 limit 上限（v0.183）：GET /v1/runs/{runId}/events新增可选limit（整数1..500否则400 invalid_request）；RunService.eventsAfter新增五参(..., requestedType, Integer requestedLimit)，旧重载委托null；先requireOwned+type校验（不变），再limit校验；runs.eventsAfter读取后type过滤再按sequence升序截取前N条，不新增响应头/字段；调用方可用最后一条sequence作下次after。RunController.events接limit，after/type/limit均null仍原events；SDK listEvents({after,type,limit})依次非null追加query，d.mts limit?:number。测试扩RunServiceTest type+limit首条与0/501 invalid、PlatformApiTest after=2&type=message.delta&limit=1仅seq3不含4与limit0为400、SDK query；无schema/迁移/新事件。Maven326/322/4 skipped（v0183）、Node23/tsc0；PG未重跑Docker engine不可用，最后成功v0.175 326/326。
+
 ## 验证
 
 ```powershell

@@ -177,10 +177,11 @@ export class AgentXEmbedClient {
     return this.request('POST', `/v1/runs/${encodeURIComponent(runId)}/cancel`);
   }
 
-  listEvents(runId, { after, type } = {}) {
+  listEvents(runId, { after, type, limit } = {}) {
     const query = new URLSearchParams();
     if (after !== undefined && after !== null) query.set('after', String(after));
     if (type !== undefined && type !== null) query.set('type', type);
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     const suffix = query.size > 0 ? `?${query}` : '';
     return this.request(
       'GET',

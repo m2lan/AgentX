@@ -105,13 +105,15 @@ public class RunController {
         @RequestHeader(name = "Authorization", required = false) String authorization,
         @PathVariable String runId,
         @RequestParam(name = "after", required = false) Long after,
-        @RequestParam(name = "type", required = false) String type
+        @RequestParam(name = "type", required = false) String type,
+        @RequestParam(name = "limit", required = false) Integer limit
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        if (after == null && type == null) {
+        if (after == null && type == null && limit == null) {
             return runs.events(principal, runId);
         }
-        return runs.eventsAfter(principal, runId, after == null ? 0L : after, type);
+        return runs.eventsAfter(
+            principal, runId, after == null ? 0L : after, type, limit);
     }
 
     @GetMapping(path = "/runs/{runId}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
