@@ -318,6 +318,8 @@
 
 - 真实浏览器事件 limit 续页验收（v0.184）：browser-host.html在 events type检查后调用listEvents({type:'message.delta',limit:1})断言恰好1条delta；再以该sequence作after+同type调用listEvents，断言返回counts['message.delta']-1条、全delta且sequence严格更大；listEvents({limit:0})捕获error.status/code断言400/invalid_request；报告eventsLimitFiltered=true。仅公共查询无新事件/字段/权限；0.183 JAR实跑exit0（iframeRun=run_e198c8647abf4da7b08f02d7c2869f61，日志未保留sdkRun/chatRun行，target/browser-acceptance-v0184.log），eventsLimitFiltered=true/eventsTypeFiltered=true/chatIdentityGetters=true。无Java改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
 
+- Web Component null 返回契约测试（v0.185）：chat 429测试改为直接 const pending=element.sendMessage('hello') 与errorEvent Promise并行等待，断言error详情且result===null（不再用submit helper）；Escape取消测试在成功RunView后设element._sending=false并断言await element.cancel()===null。仅测试无生产改动；Node23/tsc0（node-v0185 logs），Maven沿用v0.183 326/322/4 skipped，PG沿用最后成功v0.175 326/326。
+
 ## 验证
 
 ```powershell

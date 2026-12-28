@@ -165,8 +165,9 @@ test('Web Component shows a safe error bubble and emits agentx-error for a 429',
     });
   });
 
-  submit(element, 'hello');
-  const error = await errorEvent;
+  const pending = element.sendMessage('hello');
+  const [error, result] = await Promise.all([errorEvent, pending]);
+  assert.equal(result, null);
 
   assert.equal(error.code, 'too_many_requests');
   assert.equal(error.status, 429);
@@ -297,6 +298,8 @@ test('Escape cancels a sending run and is advertised on the message input', asyn
   assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Cancelling…');
   assert.deepEqual(await element.cancel(), cancellation);
   assert.deepEqual(cancelled, ['run_chat', 'run_chat']);
+  element._sending = false;
+  assert.equal(await element.cancel(), null);
   element.remove();
 });
 

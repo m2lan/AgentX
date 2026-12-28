@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.184 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.185 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -183,3 +183,4 @@
 - **v0.182**：当前树重新运行默认 Maven 与全部 Node 测试，326/322/4 skipped 与 23/23 通过。
 - **v0.183**：运行事件列表支持可选 `limit`（1–500），在 after/type 过滤后截取；SDK 同步。
 - **v0.184**：真实浏览器 smoke 验证事件 limit 单条页、以末条 sequence 续页及 limit=0 为 400。
+- **v0.185**：聊天测试覆盖 `sendMessage` 错误时与 `cancel` 无活动 run 时 resolve `null` 的契约。
