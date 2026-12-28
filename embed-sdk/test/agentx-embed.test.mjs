@@ -35,6 +35,12 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
   assert.throws(() => new AgentXEmbedClient({
     baseUrl: 'https://agentx.example/#fragment', token: 'embed-token',
   }), /baseUrl must not include a query or fragment/);
+  assert.throws(() => new AgentXEmbedClient({
+    baseUrl: 'https://agentx.example', token: '   ',
+  }), /token is required/);
+  assert.throws(() => new AgentXEmbedClient({
+    baseUrl: 'https://agentx.example', token: 'abc\ndef',
+  }), /token must not contain line breaks/);
   const seen = [];
   await withServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');

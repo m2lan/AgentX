@@ -62,8 +62,11 @@ export class AgentXEmbedClient {
     if (parsed.search || parsed.hash) {
       throw new TypeError('baseUrl must not include a query or fragment');
     }
-    if (!token || typeof token !== 'string') {
+    if (!token || typeof token !== 'string' || token.trim().length === 0) {
       throw new TypeError('token is required');
+    }
+    if (token.includes('\r') || token.includes('\n')) {
+      throw new TypeError('token must not contain line breaks');
     }
     if (typeof fetchImpl !== 'function') {
       throw new TypeError('fetch is required');

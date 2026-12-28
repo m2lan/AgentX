@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.251）
+# 验收运行手册与当前状态（v0.252）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -207,6 +207,7 @@
 | Chrome SSE 校验回归（v0.249） | 通过（2026-12-28） | 当前 v0.248 SDK 与 0.244 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 v0.246 命名事件过滤与 v0.247 Content-Type 校验 |
 | SDK baseUrl 凭据/查询/片段拒绝（v0.250） | 通过（2026-12-28） | 构造时拒绝 URL userinfo 与 query/fragment（允许路径前缀与端口），固定 TypeError 不回显值；Node 3 个坏 URL 断言；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | iframe base-url 凭据/查询/片段拒绝（v0.251） | 通过（2026-12-28） | `parseFrameConfig` 与 SDK 同规则拒绝 userinfo、query、fragment，固定 `AgentXFrameConfigError` 不回显值；Node iframe-config 补 3 个坏 URL；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| SDK/iframe token 空白与换行拒绝（v0.252） | 通过（2026-12-28） | SDK 构造拒绝空白 token 与 CR/LF token，iframe 配置也拒绝含换行 token；固定文案不回显 token；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -236,7 +237,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.251.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.252.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1243,6 +1244,11 @@ Node 首个 SDK 测试新增 3 个 `assert.throws`：含 `user:pw@`、`?tenant=o
 
 v0.250 让 `AgentXEmbedClient` 构造拒绝带 userinfo/query/fragment 的 baseUrl，但 `agentx-frame-config.mjs` 的 `parseFrameConfig` 仍只校验绝对 http(s)，会让 iframe 配置先接受随后组件才失败。现 `parseFrameConfig` 在 URL 解析与协议检查后：`username` 非空或 authority 部分含 `@` → `AgentXFrameConfigError('base-url must not include credentials')`；`search`/`hash` 存在 → `AgentXFrameConfigError('base-url must not include a query or fragment')`。固定文案不回显 base-url/token/解析值。保留 http(s) 主机/端口/path 前缀（如 `/base/` 规范化）；fragment token 读取/长度上限/不持久化、session-id/theme 校验不变，SDK 构造校验仍为最后一层。
 Node iframe-config 测试（总数 25 不变）在 unsafe 值测试补 3 个坏 base-url：含 `user:pw@`、`?tenant=other`、`#fragment`，断言固定类型/文案且不包含 token。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0251-*.log`。0.244 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0251-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_70ee555a985e4f46b61fc92580d51c95`、`chatRun=run_0eb59a51ed5744ce91dc71b5de1637a7`、`iframeRun=run_670d993312c84901b76e3d1a3dc6a46b`。无 Java 改动：默认 Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
+
+## 208. SDK/iframe token 空白与换行拒绝（已验证，v0.252）
+
+SDK 构造此前只把空字符串/null/非字符串当缺失，纯空白 token 仍会发送；含 CR/LF 的 token 依赖 fetch 抛错且可能不安全。现 SDK 构造：`!token || typeof token !== 'string' || token.trim().length === 0` → `TypeError('token is required')`；`token.includes('\r') || token.includes('\n')` → `TypeError('token must not contain line breaks')`。iframe `parseFrameConfig` 在既有空/长度校验外新增含 CR/LF → `AgentXFrameConfigError('token must not contain line breaks')`。固定文案不回显 token；有效 token 的保存/发送与不缓存/不持久化/不打印不变；base-url/session-id/theme 校验不变。
+Node SDK 首测新增空白 token 与 `abc\ndef` 两个 `assert.throws`；iframe-config unsafe 测试新增含换行 token 断言且错误消息不含 token；总数仍 25。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0252-*.log`。0.244 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0252-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_82703b6d45d4475483094a26a21a0736`、`chatRun=run_3dcb54c326ca4562929fbccd324cd47d`、`iframeRun=run_ba05d6a231cf4fb19d45f22e6eeb88c5`。无 Java 改动：默认 Maven 沿用 v0.245 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
 
 ## 解除阻塞后需要补的记录
 

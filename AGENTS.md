@@ -452,6 +452,8 @@
 
 - iframe base-url凭据/查询/片段拒绝（v0.251）：v0.250让SDK构造拒绝带userinfo/query/fragment的baseUrl，但parseFrameConfig仍只校验绝对http(s)，会让iframe配置先接受随后组件才失败。现parseFrameConfig在URL解析协议检查后：username非空或authority部分含@→AgentXFrameConfigError('base-url must not include credentials')；search或hash→AgentXFrameConfigError('base-url must not include a query or fragment')；固定文案不回显base-url/token/解析值。保留http(s)主机/端口/path前缀规范化；fragment token读取/长度上限/不持久化、session-id/theme校验不变；SDK构造校验仍为最后一层。Node iframe-config测试（总25不变）unsafe值测试补3个坏base-url：user:pw@、?tenant=other、#fragment，断言固定类型/文案且不含token。Node25/25、tsc0，日志target/node-v0251-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0251-full.log（browserName=msedge、sdkRun=run_70ee555a985e4f46b61fc92580d51c95、chatRun=run_0eb59a51ed5744ce91dc71b5de1637a7、iframeRun=run_670d993312c84901b76e3d1a3dc6a46b）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
 
+- SDK/iframe token空白与换行拒绝（v0.252）：SDK构造!token||typeof!=string||token.trim().length===0→TypeError('token is required')；token.includes('\r')||includes('\n')→TypeError('token must not contain line breaks')；固定文案不回显token，有效token保存/发送不变不缓存。iframe parseFrameConfig既有空/长度校验外新增含CR/LF→AgentXFrameConfigError('token must not contain line breaks')；不改fragment清除/不持久化不打印/session-id/theme/base-url校验。Node SDK首测新增空白token与abc\ndef两个assert.throws；iframe-config unsafe测试新增含换行token断言且错误消息不含token；总数仍25。Node25/25、tsc0，日志target/node-v0252-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0252-full.log（browserName=msedge、sdkRun=run_82703b6d45d4475483094a26a21a0736、chatRun=run_3dcb54c326ca4562929fbccd324cd47d、iframeRun=run_ba05d6a231cf4fb19d45f22e6eeb88c5）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell

@@ -45,6 +45,9 @@ export function parseFrameConfig(hash) {
   if (!token) {
     throw new AgentXFrameConfigError('token is required in the iframe URL fragment');
   }
+  if (token.includes('\r') || token.includes('\n')) {
+    throw new AgentXFrameConfigError('token must not contain line breaks');
+  }
   if (token.length > 8192) {
     throw new AgentXFrameConfigError('token is too long');
   }

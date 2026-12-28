@@ -36,6 +36,15 @@ test('parseFrameConfig rejects missing or unsafe values without echoing the toke
     }).toString()),
     (error) => error instanceof AgentXFrameConfigError && /too long/.test(error.message),
   );
+  assert.throws(
+    () => parseFrameConfig('#' + new URLSearchParams({
+      'base-url': 'https://agentx.example.com',
+      token: 'abc\ndef',
+    }).toString()),
+    (error) => error instanceof AgentXFrameConfigError
+      && /token must not contain line breaks/.test(error.message)
+      && !error.message.includes('abc\ndef'),
+  );
   for (const [baseUrl, pattern] of [
     ['https://user:pw@agentx.example.com', /must not include credentials/],
     ['https://agentx.example.com/?tenant=other', /must not include a query or fragment/],
