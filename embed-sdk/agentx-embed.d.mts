@@ -169,6 +169,11 @@ export class AgentXEmbedClient {
     type?: string;
     limit?: number;
   }): Promise<{ items: RunEvent[]; nextAfter: number | null }>;
+  iterateEvents(runId: string, options?: {
+    after?: number;
+    type?: string;
+    pageSize?: number;
+  }): AsyncGenerator<RunEvent, void, void>;
   listApprovals(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
     toolName?: string;

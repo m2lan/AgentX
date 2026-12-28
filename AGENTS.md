@@ -382,6 +382,8 @@
 
 - 同 scope approver 审批详情读取验收（v0.216）：扩展ToolApprovalApiTest：tokens.issue("tenant-approval","workspace-1","carol","agent-1",60,List.of("approver"))得到同scope approver token；GET /v1/runs/{runId}/approvals/apr_api_1断言200、approvalId正确并返回arguments(amount=42)；保留bob(无approver)详情404。仅测试无生产/API/DB改动。默认Maven329/325/4 skipped（maven-test-v0216.log），Node/tsc沿用v0.207 23/0，PG16端口55525 329/329（postgres-acceptance-v0216.log，容器清理）。
 
+- 嵌入 SDK 事件自动翻页迭代器（v0.217）：AgentXEmbedClient新增async *iterateEvents(runId,{after,type,pageSize=100}={})：cursor=after；循环await listEventsPage(runId,{after:cursor,type,limit:pageSize})；逐条yield page.items；page.nextAfter===null则return；已有cursor且page.nextAfter<=cursor时抛固定"Event pagination cursor did not advance"防无限循环；不重试/不缓存token/不绕过scope/limit校验。d.mts声明AsyncGenerator<RunEvent,void,void>；README同步；无服务端/schema/事件改动。Node现有events测试扩展（仍SDK10，总23）：mock limit=2首屏seq1/2+nextAfter=2，after=2&limit=2返回seq3无头；断言iterateEvents产出[1,2,3]且请求query/Auth正确。tsc strict NodeNext 0；日志target/node-v0217-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell

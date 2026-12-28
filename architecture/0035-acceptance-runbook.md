@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.216）
+# 验收运行手册与当前状态（v0.217）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -172,6 +172,7 @@
 | RunWorker stop 等待 dispatcher 确定性测试（v0.214） | 通过（2026-12-28） | 新增 `RunWorkerStopTest`：动态代理 RunStore 让 `failExpiredRuns` 忽略中断阻塞，断言 stop 未完成，release 后 6 秒内完成；仅测试无生产改动；Maven 基线 **329 run / 325 pass / 4 skipped**，PostgreSQL 16（55524）**329/329** |
 | 真实浏览器单个审批详情缺失 404 验收（v0.215） | 通过（2026-12-28） | 0.214 JAR 实跑 exit 0：Echo run `getApproval(runId,'apr_missing_browser')` 返回 404 `not_found`，输出 `approvalDetailMissing404=true`；完整输出 `target/browser-acceptance-v0215-full.log`；仅验收无代码改动 |
 | 同 scope approver 审批详情读取验收（v0.216） | 通过（2026-12-28） | `ToolApprovalApiTest` 用带 `approver` 角色的 carol token（同 tenant/workspace/agent）GET 单条审批详情 200 并见参数；bob 仍 404；仅测试；Maven 329/325，PostgreSQL 16（55525）**329/329** |
+| 嵌入 SDK 事件自动翻页迭代器（v0.217） | 通过（2026-12-28） | 新增 `iterateEvents` async generator，循环 `listEventsPage` 并在 `nextAfter=null` 停止，cursor 未前进抛错；Node 23/23、tsc 0；仅 SDK/测试/文档，无 Java 改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -201,7 +202,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.216.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.217.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1035,6 +1036,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 ## 172. 同 scope approver 审批详情读取验收（已验证，v0.216）
 
 扩展 `ToolApprovalApiTest`：`tokens.issue("tenant-approval","workspace-1","carol","agent-1",60,List.of("approver"))` 得到同 scope approver token；`GET /v1/runs/{runId}/approvals/apr_api_1` 断言 200、approvalId 正确并返回 arguments（amount=42）；保留 bob（无 approver）详情 404。仅测试/文档，无生产/API/DB/schema 改动。默认 Maven **329/325/4 skipped**（`target/maven-test-v0216.log`）；Node/tsc 沿用 v0.207 **23/23**/0；真实 PostgreSQL 16 `verify-postgres.ps1 -HostPort 55525` 全量 **329/329**、`PostgreSQL acceptance passed`、容器清理，日志 `target/postgres-acceptance-v0216.log`。
+
+## 173. 嵌入 SDK 事件自动翻页迭代器（已验证，v0.217）
+
+`AgentXEmbedClient.iterateEvents(runId,{after,type,pageSize=100}={})` 为 async generator：`cursor=after`；循环 `await this.listEventsPage(runId,{after:cursor,type,limit:pageSize})`；逐条 `yield page.items`；`page.nextAfter === null` return；若已有 cursor 且 `nextAfter <= cursor` 抛固定 `Event pagination cursor did not advance` 防无限循环；不重试/不缓存 token/不绕过 scope/limit 校验。`.d.mts` 声明 `AsyncGenerator<RunEvent,void,void>`，embed-sdk README 同步，无服务端/schema/事件改动。Node 扩展现有 events 用例（SDK 仍 10，Node 仍 23）：mock `limit=2` 首屏 seq1/2 + nextAfter=2，`after=2&limit=2` 返回 seq3 无头；断言 `iterateEvents(...,{pageSize:2})` 产出 [1,2,3] 且两次请求 path/Auth 正确。Node **23/23**、tsc strict NodeNext exit 0，日志 `target/node-v0217-*.log`。无 Java 改动：默认 Maven 沿用 v0.214 **329/325/4 skipped**，PostgreSQL 16 沿用 v0.216 **329/329**（端口 55525）。
 
 ## 解除阻塞后需要补的记录
 

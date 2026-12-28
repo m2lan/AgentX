@@ -458,13 +458,28 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
         path: request.url,
         authorization: request.headers.authorization,
       });
-      const limitOne = new URL(request.url, 'http://localhost')
-        .searchParams.get('limit') === '1';
+      const search = new URL(request.url, 'http://localhost').searchParams;
+      const limitOne = search.get('limit') === '1';
+      const limitTwo = search.get('limit') === '2';
+      let items = [{ sequence: 3, type: 'run.completed' }];
+      let pageHeader = {};
+      if (limitOne) pageHeader = { 'X-AgentX-Run-Event-Next-After': '3' };
+      if (limitTwo) {
+        if (search.get('after') === '2') {
+          items = [{ sequence: 3, type: 'run.completed' }];
+        } else {
+          items = [
+            { sequence: 1, type: 'run.started' },
+            { sequence: 2, type: 'message.delta' },
+          ];
+          pageHeader = { 'X-AgentX-Run-Event-Next-After': '2' };
+        }
+      }
       response.writeHead(200, {
         'Content-Type': 'application/json',
-        ...(limitOne ? { 'X-AgentX-Run-Event-Next-After': '3' } : {}),
+        ...pageHeader,
       });
-      response.end(JSON.stringify([{ sequence: 3, type: 'run.completed' }]));
+      response.end(JSON.stringify(items));
       return;
     }
     seenPath = request.url;
@@ -526,6 +541,22 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
         authorization: 'Bearer embed-token',
       },
       { path: '/v1/runs/run_1/events?after=3', authorization: 'Bearer embed-token' },
+    ]);
+    const allEvents = [];
+    for await (const event of client.iterateEvents('run_1', { pageSize: 2 })) {
+      allEvents.push(event);
+    }
+    assert.deepEqual(allEvents, [
+      { sequence: 1, type: 'run.started' },
+      { sequence: 2, type: 'message.delta' },
+      { sequence: 3, type: 'run.completed' },
+    ]);
+    assert.deepEqual(listCalls.slice(-2), [
+      { path: '/v1/runs/run_1/events?limit=2', authorization: 'Bearer embed-token' },
+      {
+        path: '/v1/runs/run_1/events?after=2&limit=2',
+        authorization: 'Bearer embed-token',
+      },
     ]);
     for await (const event of client.streamRun('run_1', {
       after: 2,

@@ -234,6 +234,23 @@ export class AgentXEmbedClient {
     };
   }
 
+  async *iterateEvents(runId, { after, type, pageSize = 100 } = {}) {
+    let cursor = after;
+    for (;;) {
+      const page = await this.listEventsPage(runId, {
+        after: cursor,
+        type,
+        limit: pageSize,
+      });
+      for (const event of page.items) yield event;
+      if (page.nextAfter === null) return;
+      if (cursor !== undefined && cursor !== null && page.nextAfter <= cursor) {
+        throw new Error('Event pagination cursor did not advance');
+      }
+      cursor = page.nextAfter;
+    }
+  }
+
   listApprovals(runId, { status, toolName, limit, cursor } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
