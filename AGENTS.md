@@ -304,6 +304,8 @@
 
 - Web Component sendMessage 返回最终 RunView（v0.177）：AgentXChatElement.sendMessage初始finalResult=null，仅收到run.completed并用既有waitForRun获取finalRun后，在派发agentx-run-complete前设置finalResult=finalRun，最终return finalResult；失败/取消/异常/空文本/正在发送早退返回null，事件/DOM/状态/abort不变。agentx-chat.d.mts sendMessage→Promise<RunView|null>，embed README同步。chat测试首流程改直接await sendMessage与事件Promise并行并deepEqual；browser-host.html await sent断言runId/reply与completed一致，报告chatSendReturnedRun=true。Node23/tsc0（v0177），真实浏览器通过（sdkRun=run_a850ba84ad3444609f263c44aae97d9d，chatRun=run_7514717023ae40fda70b59528b545789，iframeRun=run_1414ca6a380b4aabb95d694d9dc68413，v0177）；无Java改动，Maven/PG沿用v0.176（PG限Docker不可用前v0.175成功326/326）。
 
+- 浏览器 SSE 未知 type 与 401 错误协商验收（v0.178）：browser-host.html 在空白type后 streamRun({after:0,type:'no.such-browser-event'}) 遍历断言0事件且正常结束；new AgentXEmbedClient({baseUrl,token:'not-a-valid-browser-token'}).streamRun(runId,{after:0,type:'run.completed'}) 捕获error断言status=401/code=unauthenticated；报告streamEventsTypeUnknownClosed=true、sseErrorNegotiation=true。仅验收无生产改动；0.175 JAR（含v0.176修复）exit0，sdkRun=run_e49ac41494a244c8922711f7b7f1a169，chatRun=run_0d0519d924124eeb9031571af389031e，iframeRun=run_85ed2d3a967a4926bae7de3727b9ca09，日志target/browser-acceptance-v0178.log（无PASSED标题但exit0且全部结果true）。Maven/PG沿用前值：Maven326/322/4 skipped，Node23/tsc0，PG最后成功v0.175 326/326（55505；Docker engine仍不可用）。
+
 ## 验证
 
 ```powershell

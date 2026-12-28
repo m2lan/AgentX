@@ -150,6 +150,36 @@ try {
       `streamRun did not reject a blank type filter (status=${invalidStreamTypeStatus}, code=${invalidStreamTypeCode})`,
     );
   }
+  const unknownStreamEvents = [];
+  for await (const event of client.streamRun(started.runId, {
+    after: 0,
+    type: 'no.such-browser-event',
+  })) {
+    unknownStreamEvents.push(event);
+  }
+  if (unknownStreamEvents.length !== 0) {
+    throw new Error('streamRun unknown type unexpectedly emitted events');
+  }
+  const badClient = new AgentXEmbedClient({
+    baseUrl,
+    token: 'not-a-valid-browser-token',
+  });
+  let unauthorizedStreamStatus = 0;
+  let unauthorizedStreamCode = '';
+  try {
+    for await (const event of badClient.streamRun(started.runId, {
+      after: 0,
+      type: 'run.completed',
+    })) {
+      void event;
+    }
+  } catch (error) {
+    unauthorizedStreamStatus = error?.status || 0;
+    unauthorizedStreamCode = error?.code || '';
+  }
+  if (unauthorizedStreamStatus !== 401 || unauthorizedStreamCode !== 'unauthenticated') {
+    throw new Error('streamRun did not reject an invalid token with 401 unauthenticated');
+  }
   const approvals = await client.listApprovals(started.runId);
   const pendingApprovals = await client.listApprovals(started.runId, {
     status: 'pending',
@@ -500,6 +530,8 @@ try {
     `eventsAfterFiltered=true`,
     `eventsTypeFiltered=true`,
     `streamEventsTypeFiltered=true`,
+    `streamEventsTypeUnknownClosed=true`,
+    `sseErrorNegotiation=true`,
     `approvalStatusFiltered=true`,
     `approvalToolNameFiltered=true`,
     `sessionsListed=true`,

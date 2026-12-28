@@ -4,7 +4,7 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.177（Web Component sendMessage 返回最终 RunView）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
+> 当前状态：**v0.178（浏览器 SSE 未知 type 与 401 错误协商验收）**。完整 RBAC / 策略管理和可访问性验收尚未实现，详见[当前边界](#当前边界)。真实 AgentScope qwen-plus 在线 smoke、真实模型→MCP 本地只读工具链与 PostgreSQL 16 实库全套 326/326 测试已通过；嵌入 SDK、Web Component、iframe 配置测试和真实无头 Edge/Chrome 浏览器 smoke 也已通过；真实外部 MCP、业务系统验收仍受端点/凭据阻塞，见[验收运行手册](architecture/0035-acceptance-runbook.md)。
 
 ## 已经成立的基础
 
@@ -187,6 +187,7 @@
 - SSE 事件流 type 过滤（v0.175）：`GET /v1/runs/{runId}/events/stream` 新增可选 `type`（trim 后 1–64 字符，非法 400），仅发送匹配的公共事件，但仍推进内部游标并在 run 终态时关闭；after/Last-Event-ID、事件 id/sequence/字段不变；SDK `streamRun(runId,{after,signal,type})` 同步；无 schema/迁移/事件。
 - SSE 错误响应协商修复与浏览器验收（v0.176）：`ApiExceptionHandler` 对 `PlatformException` 与畸形 body 显式返回 `application/json` `ErrorView`，修复客户端带 `Accept: text/event-stream` 时 400 被协商成 500；真实浏览器 smoke 验证 `streamRun({type:'message.delta'})` 与空白 type 得 400 `invalid_request`，输出 `streamEventsTypeFiltered=true`；无 schema/迁移/事件。
 - Web Component sendMessage 返回最终 RunView（v0.177）：`<agentx-chat>.sendMessage(text?)` 成功时 resolve 最终 `RunView`，失败/取消/错误/重复发送返回 null，`agentx-run-complete` 等事件与 UI 行为不变；`agentx-chat.d.mts` 同步 `Promise<RunView | null>`；真实浏览器输出 `chatSendReturnedRun=true`；无服务端改动。
+- 浏览器 SSE 未知 type 与 401 错误协商验收（v0.178）：`browser-host.html` 验证 `streamRun({type:'no.such-browser-event'})` 无事件且正常关闭、无效 token 带 SSE Accept 得到 401 `unauthenticated` JSON 错误；输出 `streamEventsTypeUnknownClosed=true`、`sseErrorNegotiation=true`；仅验收，无生产改动。
 - 连接器的认证方式支持按用户委派：宿主通过 `DelegatedCredentialProvider` 按已认证的 run 上下文返回短时凭据，平台每次调用解析一次并写入工具配置的 `credential-header`；无凭据、提供方异常或空结果时安全失败且不联系上游，不回退到共享 token，凭据不进入日志、事件或持久化。
 - 运行取消/租约失效会被执行器感知，取消模型上游订阅、调用运行时中断钩子、中断工具执行线程并取消底层 HTTP 请求。
 - 启动时由版本化迁移管理数据库结构：新库依次应用 V1–V12（当前 schema 版本 **12**），已有 v0.3–v0.16 的数据库按列特征接管版本并原地补齐 lease、attempts、data_json、写工具审批、run 角色快照、配额/成本窗口、按用户 OAuth 连接、SIEM 调度游标、审批投票表、迁移校验历史与审批决定理由等变更，重复启动不会重复执行；已记录脚本校验和不匹配会拒绝启动。
@@ -264,7 +265,7 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.177.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.178.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
