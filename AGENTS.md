@@ -458,6 +458,8 @@
 
 - 校验加固后Chrome回归（v0.254）：v0.250–v0.252为SDK/iframe添加baseUrl userinfo/query/fragment、空白token、CR/LF token校验；Edge已复验，本轮用当前v0.253 SDK/验收页与0.244.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志target/browser-acceptance-v0254-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_0132faed249b4c95af0bddb2fddf2e9b、chatRun=run_35183fa956624bbabe133e5b12f25931、iframeRun=run_8d2f25e067d048499354dedb2cc0d807，exit0。与Edge v0.252复验target/browser-acceptance-v0252-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.252 25/25/tsc0；Maven沿用v0.245当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；Node第二宿主沿用v0.253日志。
 
+- v0.254当前树package与双浏览器复验（v0.255）：v0.245之后持续做SSE事件过滤/Content-Type/游标/baseUrl-token校验及浏览器/Node复验；本轮在v0.254当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.254.0-SNAPSHOT.jar（58621369 bytes，日志target/maven-package-v0255.log）。以该新JAR跑当前v0.254 SDK/验收页真实无头：Edge target/browser-acceptance-v0255-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_987f1837845044d1bb0715df8950cf4e、chatRun=run_bf22c01182ee46bbad98c22aad285c22、iframeRun=run_0912557b44264bafae29774838fbcb65）；Chrome target/browser-acceptance-v0255-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_579f3db9066143059f6ac9e74519a49f、chatRun=run_843d38c1d9ff42c898dda2300e7cea7e、iframeRun=run_c88e4bd8cdf342f8bac8555f63a4579f），均exit0。本轮不改代码/测试；Node沿用v0.252 25/25/tsc0；PG沿用v0.241当前树329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell
