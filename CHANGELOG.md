@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.217 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.218 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -216,3 +216,4 @@
 - **v0.215**：真实浏览器 smoke 验证单个审批详情缺失返回 404 `not_found`。
 - **v0.216**：增加同 scope approver 读取单个审批详情的 API 测试。
 - **v0.217**：嵌入 SDK 新增 `iterateEvents` 事件自动翻页 async generator。
+- **v0.218**：真实浏览器 smoke 验证 `iterateEvents` 跨页读取与 `listEvents` 一致。

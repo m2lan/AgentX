@@ -162,6 +162,16 @@ try {
       || remainingDeltaPage.nextAfter !== null) {
     throw new Error('listEventsPage did not continue without a next after on the final page');
   }
+  const iteratedEvents = [];
+  for await (const event of client.iterateEvents(started.runId, { pageSize: 2 })) {
+    iteratedEvents.push(event);
+  }
+  if (iteratedEvents.length !== events.length
+      || iteratedEvents.some((event, index) =>
+        event.sequence !== events[index].sequence
+        || event.type !== events[index].type)) {
+    throw new Error('iterateEvents did not match listEvents across pages');
+  }
   let invalidEventLimitStatus = 0;
   let invalidEventLimitCode = '';
   try {
@@ -726,6 +736,7 @@ try {
     `eventsTypeFiltered=true`,
     `eventsLimitFiltered=true`,
     `eventsPageCursor=true`,
+    `eventsAutoPaginated=true`,
     `streamEventsTypeFiltered=true`,
     `streamEventsTypeUnknownClosed=true`,
     `sseErrorNegotiation=true`,

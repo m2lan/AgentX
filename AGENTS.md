@@ -384,6 +384,8 @@
 
 - 嵌入 SDK 事件自动翻页迭代器（v0.217）：AgentXEmbedClient新增async *iterateEvents(runId,{after,type,pageSize=100}={})：cursor=after；循环await listEventsPage(runId,{after:cursor,type,limit:pageSize})；逐条yield page.items；page.nextAfter===null则return；已有cursor且page.nextAfter<=cursor时抛固定"Event pagination cursor did not advance"防无限循环；不重试/不缓存token/不绕过scope/limit校验。d.mts声明AsyncGenerator<RunEvent,void,void>；README同步；无服务端/schema/事件改动。Node现有events测试扩展（仍SDK10，总23）：mock limit=2首屏seq1/2+nextAfter=2，after=2&limit=2返回seq3无头；断言iterateEvents产出[1,2,3]且请求query/Auth正确。tsc strict NodeNext 0；日志target/node-v0217-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 真实浏览器 iterateEvents 自动翻页验收（v0.218）：browser-host.html在listEventsPage断言后使用for await (const event of client.iterateEvents(started.runId,{pageSize:2}))收集全部事件，断言长度/sequence/type逐项等于完整listEvents结果；报告新增eventsAutoPaginated=true。仅验收无生产/API/DB改动；0.217 JAR实跑exit0，完整输出target/browser-acceptance-v0218-full.log（BROWSER SDK ACCEPTANCE PASSED、sdkRun=run_0d718247fa7b4d279d65969d26dee72e、chatRun=run_1e3000de7aa7431db290764c2a9d00c7、iframeRun=run_9a0e1b33e0ff40159fb6869137cbbef1、lastSequence=7、eventsPageCursor=true、eventsAutoPaginated=true）；target/browser-acceptance-v0218.log仅末30行片段。无Java改动，Maven沿用v0.214 329/325/4 skipped、Node/tsc沿用v0.217 23/0、PG沿用v0.216 329/329（55525）。
+
 ## 验证
 
 ```powershell
