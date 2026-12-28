@@ -36,6 +36,21 @@ test('parseFrameConfig rejects missing or unsafe values without echoing the toke
     }).toString()),
     (error) => error instanceof AgentXFrameConfigError && /too long/.test(error.message),
   );
+  for (const [baseUrl, pattern] of [
+    ['https://user:pw@agentx.example.com', /must not include credentials/],
+    ['https://agentx.example.com/?tenant=other', /must not include a query or fragment/],
+    ['https://agentx.example.com/#fragment', /must not include a query or fragment/],
+  ]) {
+    assert.throws(
+      () => parseFrameConfig('#' + new URLSearchParams({
+        'base-url': baseUrl,
+        token,
+      }).toString()),
+      (error) => error instanceof AgentXFrameConfigError
+        && pattern.test(error.message)
+        && !error.message.includes(token),
+    );
+  }
 });
 
 test('parseFrameConfig reads optional session-id and rejects an oversized value', () => {

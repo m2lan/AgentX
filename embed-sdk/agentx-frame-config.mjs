@@ -35,6 +35,13 @@ export function parseFrameConfig(hash) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new AgentXFrameConfigError('base-url must be an absolute http(s) URL');
   }
+  const authority = parsed.href.slice(parsed.protocol.length + 2).split('/', 1)[0];
+  if (parsed.username || authority.includes('@')) {
+    throw new AgentXFrameConfigError('base-url must not include credentials');
+  }
+  if (parsed.search || parsed.hash) {
+    throw new AgentXFrameConfigError('base-url must not include a query or fragment');
+  }
   if (!token) {
     throw new AgentXFrameConfigError('token is required in the iframe URL fragment');
   }

@@ -450,6 +450,8 @@
 
 - SDK baseUrl凭据/查询/片段拒绝（v0.250）：AgentXEmbedClient构造new URL(baseUrl)后除协议检查外：username非空或authority部分含@→TypeError('baseUrl must not include credentials')；search或hash→TypeError('baseUrl must not include a query or fragment')。错误文案固定不回显URL值；不限制http(s)主机/端口/path前缀；现有去尾部斜杠/fetch箭头包装不变；仅SDK构造校验不改服务端。Node首个SDK测试新增3个assert.throws：user:pw@、?tenant=other、#fragment（总数25不变）。Node25/25、tsc0，日志target/node-v0250-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0250-full.log（browserName=msedge、sdkRun=run_eaf462b0aa314ff7accc01ef7d28647c、chatRun=run_1c2d842d11854ad791c82d97c8736036、iframeRun=run_d35655ed1c264070aa83010886d27976）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
 
+- iframe base-url凭据/查询/片段拒绝（v0.251）：v0.250让SDK构造拒绝带userinfo/query/fragment的baseUrl，但parseFrameConfig仍只校验绝对http(s)，会让iframe配置先接受随后组件才失败。现parseFrameConfig在URL解析协议检查后：username非空或authority部分含@→AgentXFrameConfigError('base-url must not include credentials')；search或hash→AgentXFrameConfigError('base-url must not include a query or fragment')；固定文案不回显base-url/token/解析值。保留http(s)主机/端口/path前缀规范化；fragment token读取/长度上限/不持久化、session-id/theme校验不变；SDK构造校验仍为最后一层。Node iframe-config测试（总25不变）unsafe值测试补3个坏base-url：user:pw@、?tenant=other、#fragment，断言固定类型/文案且不含token。Node25/25、tsc0，日志target/node-v0251-*.log。0.244 JAR Edge浏览器复验exit0，target/browser-acceptance-v0251-full.log（browserName=msedge、sdkRun=run_70ee555a985e4f46b61fc92580d51c95、chatRun=run_0eb59a51ed5744ce91dc71b5de1637a7、iframeRun=run_670d993312c84901b76e3d1a3dc6a46b）。无Java改动，Maven沿用v0.245当前树329/325/4 skipped、PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
