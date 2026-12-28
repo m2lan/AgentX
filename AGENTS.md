@@ -420,6 +420,8 @@
 
 - SDK写请求AbortSignal覆盖（v0.235）：createSession({title,context,signal})、renameSession(sessionId,title,{signal})、startRun(sessionId,message,{idempotencyKey,signal})、cancelRun(runId,{signal})、startUserAuthorization(provider,{signal})、completeUserAuthorization(provider,{state,code,signal})、revokeUserConnection(provider,{signal})、deliverAuditToolCalls({...,signal})、approve/reject(runId,approvalId,{reason,signal})、decideBatch(decisions,{signal})均增加可选signal并透传request/requestWithMeta/fetch；不改变URL/body/鉴权/幂等键/审批/权限/服务端状态语义，客户端abort仅中止本地fetch不能撤销已发送写请求；d.mts/README同步，Chat现有调用不带signal行为不变。Node事件用例追加（总25不变）：自定义fetch返回200 {}捕获init.signal，依次调11方法断言11次且均等于同一controller.signal。Node25/25、tsc0，日志target/node-v0235-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0235-full.log（browserName=msedge、sdkRun=run_4adff667fec345eab858ab1f880abddb、chatRun=run_019fb13826bd4a5a8d2d245bcdcc8f1a、iframeRun=run_4e5bda4f6f734e76a97413bbf68defe1）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- 当前树Maven与0.235 JAR浏览器复验（v0.236）：v0.226–v0.235仅SDK取消语义/文档但POM已推进，在v0.235当前树跑mvn -s target\local-build-settings.xml test→329 run/0 failures/0 errors/4 skipped（target/maven-test-v0236.log）；mvn -DskipTests package→BUILD SUCCESS生成agentx-server-0.235.0-SNAPSHOT.jar（58621372 bytes，target/build-v0236.log）；以该0.235新JAR跑Edge159真实无头smoke exit0（target/browser-acceptance-v0236-full.log：browserName=msedge、sdkRun=run_2f143838e6fa451bb8b509d9e59792c2、chatRun=run_d7374ef14548427c8fab9d46ab0382a0、iframeRun=run_55e3a68d2d634200948302c3484ebcb9）。不改代码/测试；PostgreSQL16基线仍沿用v0.225 329/329(55526)，本轮未重跑PG；Node沿用v0.235 25/25/tsc0；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell
