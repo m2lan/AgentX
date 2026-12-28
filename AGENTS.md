@@ -416,6 +416,8 @@
 
 - Chrome当前树AbortSignal回归（v0.233）：v0.230–v0.232连续修改SDK signal传播/迭代取消后，用当前v0.232 SDK/验收页和0.225.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器）；无源码/测试/配置改动。结果browserName=chrome、BROWSER SDK ACCEPTANCE PASSED，exit0；证据target/browser-acceptance-v0233-chrome-full.log（sdkRun=run_3a6f5efcb0114e0cadd0e39747a31a42、chatRun=run_2c4d518440004e6a8842132afb6758d3、iframeRun=run_16f160949b61451086849c2e3d3be264）。与Edge v0.232复验target/browser-acceptance-v0232-full.log共同覆盖两浏览器。无Java/SDK/测试改动，Node沿用v0.232 25/25/tsc0、Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
 
+- 其余SDK读取方法AbortSignal（v0.234）：getSession(sessionId,{signal}={})、getApproval(runId,approvalId,{signal}={})、getCurrentLimits({signal}={})、listUserConnections({signal}={})、summarizeAuditToolCalls({...,signal})、exportAuditToolCalls({...,signal})均增加signal并透传request/fetch（export直接在this.fetch init加signal）；返回结构/URL/鉴权/错误处理不变，d.mts/README同步。未改start/rename/cancel/审批决定/OAuth授权完成/撤销/audit deliver等写请求。Node事件用例追加断言（总25不变）：自定义fetch捕获init.signal并返回200 {}，依次调用上述6方法，断言6次且全部等于同一controller.signal，export文本正常返回。Node25/25、tsc0，日志target/node-v0234-*.log。0.225 JAR Edge浏览器复验exit0，target/browser-acceptance-v0234-full.log（browserName=msedge、sdkRun=run_f5173d17e8f249daabb91696ad6de6dd、chatRun=run_3022189c33d74f6da050bb0fab3a09b1、iframeRun=run_eca144bd0de2451a9cfb23ef3a3bbac8）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell

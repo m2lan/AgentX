@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.233）
+# 验收运行手册与当前状态（v0.234）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -189,6 +189,7 @@
 | 事件列表与分页迭代 AbortSignal（v0.231） | 通过（2026-12-28） | `listEvents`/`listEventsPage`/`iterateEvents` 接受 signal 并传入 fetch；预中止迭代不发请求，在途分页可中止；Node 25/25、tsc 0；Edge 浏览器复验 exit 0 |
 | 其余 SDK 列表与迭代器 AbortSignal（v0.232） | 通过（2026-12-28） | sessions/runs/ownedRuns/approvals/votes/audit/pending 的 list/page/迭代均透传 signal；共享 cursor helper 每轮 throwIfAborted；Node 25/25、tsc 0；Edge 浏览器复验 exit 0 |
 | Chrome 当前树 AbortSignal 回归（v0.233） | 通过（2026-12-28） | 显式 Chrome 159 对当前 v0.232 SDK/验收页与 0.225 JAR 运行完整真实无头 smoke，exit 0，`browserName=chrome`；无源码/测试改动 |
+| 其余 SDK 读取方法 AbortSignal（v0.234） | 通过（2026-12-28） | `getSession`/`getApproval`/`getCurrentLimits`/`listUserConnections`/`summarizeAuditToolCalls`/`exportAuditToolCalls` 接受 signal 并透传到 fetch；Node 断言 6 次同一 signal；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -218,7 +219,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.233.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.234.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1129,6 +1130,11 @@ Node 扩展（总 25 不变）：预中止 `iterateApprovals` 不发 fetch 并�
 ## 189. Chrome 当前树 AbortSignal 回归（已验证，v0.233）
 
 v0.230–v0.232 修改 SDK signal 传播/迭代器取消后仅 Edge 复验；本次使用当前 v0.232 SDK/验收页和 0.225.0 JAR，以 `-BrowserPath` 指定 Chrome 159.0.8154.113 运行完整真实无头 smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。结果 `BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_3a6f5efcb0114e0cadd0e39747a31a42`、`chatRun=run_2c4d518440004e6a8842132afb6758d3`、`iframeRun=run_16f160949b61451086849c2e3d3be264`，exit 0；完整日志 `target/browser-acceptance-v0233-chrome-full.log`。与 Edge v0.232 复验 `target/browser-acceptance-v0232-full.log` 共同覆盖两浏览器。无 Java/SDK/测试改动：Node 沿用 v0.232 **25/25**/tsc 0、Maven 沿用 v0.225 **329/325/4 skipped**、PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
+
+## 190. 其余 SDK 读取方法 AbortSignal（已验证，v0.234）
+
+新增 `signal`：`getSession(sessionId,{signal}={})`、`getApproval(runId,approvalId,{signal}={})`、`getCurrentLimits({signal}={})`、`listUserConnections({signal}={})`、`summarizeAuditToolCalls({...,signal})`、`exportAuditToolCalls({...,signal})`（直接在 `this.fetch(...init)` 加 signal）。返回结构/URL/鉴权/错误处理不变；`.d.mts`/README 同步。未改 start/rename/cancel/审批决定/OAuth 授权完成/撤销/audit deliver 等写请求。
+Node 事件用例追加（总 25 不变）：自定义 fetch 捕获 `init.signal` 并返回 200 `{}`，依次调用上述 6 个方法，断言捕获 6 次且全部等于同一 controller.signal，`exportAuditToolCalls` 文本正常返回。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0234-*.log`。0.225 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0234-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_f5173d17e8f249daabb91696ad6de6dd`、`chatRun=run_3022189c33d74f6da050bb0fab3a09b1`、`iframeRun=run_eca144bd0de2451a9cfb23ef3a3bbac8`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
 
 ## 解除阻塞后需要补的记录
 

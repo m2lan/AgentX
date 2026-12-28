@@ -799,6 +799,37 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
   sessionAbort.abort();
   await assert.rejects(pendingSessions, (error) => error?.name === 'AbortError');
   assert.equal(sessionFetches, 1);
+
+  const readMethodsAbort = new AbortController();
+  const readSignalCapture = [];
+  const readMethodsClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      readSignalCapture.push(init.signal);
+      return new Response('{}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  const readMethodsSignal = readMethodsAbort.signal;
+  await readMethodsClient.getSession('ses_1', { signal: readMethodsSignal });
+  await readMethodsClient.getApproval('run_1', 'apr_1', { signal: readMethodsSignal });
+  await readMethodsClient.getCurrentLimits({ signal: readMethodsSignal });
+  await readMethodsClient.listUserConnections({ signal: readMethodsSignal });
+  await readMethodsClient.summarizeAuditToolCalls({
+    from: '2026-01-01T00:00:00Z',
+    to: '2026-01-02T00:00:00Z',
+    signal: readMethodsSignal,
+  });
+  const exported = await readMethodsClient.exportAuditToolCalls({
+    format: 'jsonl',
+    signal: readMethodsSignal,
+  });
+  assert.equal(exported.text, '{}');
+  assert.equal(readSignalCapture.length, 6);
+  assert.ok(readSignalCapture.every((value) => value === readMethodsSignal));
 });
 
 test('waitForRun polls until a terminal status and honours the timeout', async () => {

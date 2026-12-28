@@ -112,8 +112,12 @@ export class AgentXEmbedClient {
     return this.request('POST', '/v1/sessions', { body });
   }
 
-  getSession(sessionId) {
-    return this.request('GET', `/v1/sessions/${encodeURIComponent(sessionId)}`);
+  getSession(sessionId, { signal } = {}) {
+    return this.request(
+      'GET',
+      `/v1/sessions/${encodeURIComponent(sessionId)}`,
+      { signal },
+    );
   }
 
   /**
@@ -368,10 +372,11 @@ export class AgentXEmbedClient {
     };
   }
 
-  getApproval(runId, approvalId) {
+  getApproval(runId, approvalId, { signal } = {}) {
     return this.request(
       'GET',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      { signal },
     );
   }
 
@@ -435,12 +440,12 @@ export class AgentXEmbedClient {
     );
   }
 
-  getCurrentLimits() {
-    return this.request('GET', '/v1/limits/current');
+  getCurrentLimits({ signal } = {}) {
+    return this.request('GET', '/v1/limits/current', { signal });
   }
 
-  listUserConnections() {
-    return this.request('GET', '/v1/oauth/user-connections');
+  listUserConnections({ signal } = {}) {
+    return this.request('GET', '/v1/oauth/user-connections', { signal });
   }
 
   startUserAuthorization(provider) {
@@ -510,7 +515,7 @@ export class AgentXEmbedClient {
   }
 
   summarizeAuditToolCalls({
-    runId, externalUserId, toolName, eventType, from, to,
+    runId, externalUserId, toolName, eventType, from, to, signal,
   } = {}) {
     const query = new URLSearchParams();
     if (runId !== undefined && runId !== null) query.set('runId', runId);
@@ -522,7 +527,7 @@ export class AgentXEmbedClient {
     if (from !== undefined && from !== null) query.set('from', from);
     if (to !== undefined && to !== null) query.set('to', to);
     const suffix = query.size > 0 ? `?${query}` : '';
-    return this.request('GET', `/v1/audit/tool-calls/summary${suffix}`);
+    return this.request('GET', `/v1/audit/tool-calls/summary${suffix}`, { signal });
   }
 
   /**
@@ -530,7 +535,7 @@ export class AgentXEmbedClient {
    * forcing JSON parsing on its non-JSON success body.
    */
   async exportAuditToolCalls({
-    format, maxRows, runId, externalUserId, toolName, eventType, from, to, cursor,
+    format, maxRows, runId, externalUserId, toolName, eventType, from, to, cursor, signal,
   } = {}) {
     const query = new URLSearchParams();
     if (format !== undefined && format !== null) query.set('format', format);
@@ -547,7 +552,7 @@ export class AgentXEmbedClient {
     const suffix = query.size > 0 ? `?${query}` : '';
     const response = await this.fetch(
       this.baseUrl + `/v1/audit/tool-calls/export${suffix}`,
-      { method: 'GET', headers: this.authHeaders() },
+      { method: 'GET', headers: this.authHeaders(), signal },
     );
     const text = await response.text();
     if (!response.ok) {

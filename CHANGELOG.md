@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.233 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.234 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -232,3 +232,4 @@
 - **v0.231**：SDK 事件列表/分页/迭代支持 AbortSignal。
 - **v0.232**：SDK 其余列表/分页/迭代器统一支持 AbortSignal。
 - **v0.233**：Chrome 当前树浏览器 smoke 回归通过（AbortSignal 变更后）。
+- **v0.234**：SDK 其余读取方法（会话/审批/配额/用户连接/审计汇总/导出）支持 AbortSignal。

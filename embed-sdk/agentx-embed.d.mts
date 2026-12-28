@@ -129,7 +129,7 @@ export class AgentXEmbedClient {
     title?: string;
     context?: Record<string, unknown>;
   }): Promise<SessionView>;
-  getSession(sessionId: string): Promise<SessionView>;
+  getSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<SessionView>;
   renameSession(sessionId: string, title: string): Promise<SessionView>;
   listSessions(options?: {
     limit?: number;
@@ -218,7 +218,11 @@ export class AgentXEmbedClient {
     cursor?: string;
     signal?: AbortSignal;
   }): Promise<{ items: ToolApprovalView[]; nextCursor: string | null }>;
-  getApproval(runId: string, approvalId: string): Promise<ToolApprovalView>;
+  getApproval(
+    runId: string,
+    approvalId: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<ToolApprovalView>;
   iterateApprovals(runId: string, options?: {
     status?: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'executed' | 'failed';
     toolName?: string;
@@ -241,8 +245,8 @@ export class AgentXEmbedClient {
     approvalId: string,
     options?: { cursor?: string; pageSize?: number; signal?: AbortSignal }
   ): AsyncGenerator<ApprovalVoteView, void, void>;
-  getCurrentLimits(): Promise<CurrentLimitsView>;
-  listUserConnections(): Promise<OAuthUserConnectionView[]>;
+  getCurrentLimits(options?: { signal?: AbortSignal }): Promise<CurrentLimitsView>;
+  listUserConnections(options?: { signal?: AbortSignal }): Promise<OAuthUserConnectionView[]>;
   startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;
   completeUserAuthorization(
     provider: string,
@@ -278,6 +282,7 @@ export class AgentXEmbedClient {
     eventType?: string;
     from?: string;
     to?: string;
+    signal?: AbortSignal;
   }): Promise<ToolCallAuditSummaryView>;
   exportAuditToolCalls(options?: {
     format?: 'csv' | 'jsonl';
@@ -289,6 +294,7 @@ export class AgentXEmbedClient {
     from?: string;
     to?: string;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<{ text: string; contentType: string | null; nextCursor: string | null }>;
   deliverAuditToolCalls(options?: {
     runId?: string;
