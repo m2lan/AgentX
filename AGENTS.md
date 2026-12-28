@@ -400,6 +400,8 @@
 
 - 当前树 Maven/PostgreSQL 基线重验（v0.225）：v0.215–v0.224多轮纯SDK/测试/文档增量后（Java源自v0.214未变）重新运行默认Maven 329 run/325 pass/4 skipped（target/maven-test-v0225.log）；PG16端口55526全量329/329、PostgreSQL acceptance passed、容器清理（target/postgres-acceptance-v0225.log）；SDK侧沿用v0.224 Node25/25、tsc0与浏览器target/browser-acceptance-v0224-full.log exit0。无源码/测试/配置改动。
 
+- SDK 事件 cursor 数值合法性校验（v0.226）：iterateEvents在page.nextAfter!==null后要求Number.isSafeInteger(nextAfter)为true且>=0；若已有after cursor还要求nextAfter>cursor（严格递增）；否则抛既有固定"Event pagination cursor did not advance"且不更新cursor/不继续请求。选项/正常行为/错误文案/d.mts/服务端头不变；opaque迭代器继续ADR0224 seen Set。扩展现有Node guard测试（Node总25）：mock events头改为not-a-number，调iterateEvents('run_1',{after:0,pageSize:1})断言抛Event pagination cursor did not advance且期间只发1次请求。Node25/25、tsc0，日志target/node-v0226-*.log。0.225 JAR真实浏览器复验exit0，完整输出target/browser-acceptance-v0226-full.log（sdkRun=run_c813514f48974ece8074327cd0a7689b、chatRun=run_3a0f5bae88a74df4bc4b3ca1f7de2180、iframeRun=run_67523a1c840443069ec34130b80730ee、eventsAutoPaginated=true、sessionsIterated=true、runsIterated=true、ownedRunsIterated=true）。无Java改动，Maven沿用v0.225 329/325/4 skipped、PG沿用v0.225 329/329。
+
 ## 验证
 
 ```powershell

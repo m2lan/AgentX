@@ -306,7 +306,8 @@ export class AgentXEmbedClient {
       });
       for (const event of page.items) yield event;
       if (page.nextAfter === null) return;
-      if (cursor !== undefined && cursor !== null && page.nextAfter <= cursor) {
+      if (!Number.isSafeInteger(page.nextAfter) || page.nextAfter < 0
+          || (cursor !== undefined && cursor !== null && page.nextAfter <= cursor)) {
         throw new Error('Event pagination cursor did not advance');
       }
       cursor = page.nextAfter;
