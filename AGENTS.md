@@ -470,6 +470,8 @@
 
 - v0.259当前树package与双浏览器复验（v0.260）：v0.257为waitForRun增加按剩余deadline约束单次getRun的超时处理并完成Node/Edge/Chrome回归；本轮在v0.259当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.259.0-SNAPSHOT.jar（58621377 bytes，日志target/maven-package-v0260.log）。以该新JAR跑当前v0.259 SDK/验收页真实无头：Edge target/browser-acceptance-v0260-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_a0a2d4a53b2c4de68b614ecfcadd93c4、chatRun=run_90a1f742596c45a5bc114db028337473、iframeRun=run_42ae7bef535a4259ba947c6ba4a44751）；Chrome target/browser-acceptance-v0260-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_acdc0ec5cf7048699bcf6ed162d69687、chatRun=run_50b05e4db37b4d4fa5b6bb0d075f32ce、iframeRun=run_a164668f0c544783bcd2f64ce263e565），均exit0。本轮不改代码/测试；Node沿用v0.257 25/25/tsc0；PG沿用v0.241当前树329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
 
+- 官方MCP SDK本地协议验收复验（v0.261）：v0.260当前树主要完成嵌入式SDK/浏览器与测试加固，默认Maven测试不含类名不匹配*Test的OfficialMcpSdkAcceptance。本轮显式运行scripts\verify-mcp-sdk-acceptance.ps1 -MavenSettings target\local-build-settings.xml -MavenRepoLocal target\build-m2复验当前树通过官方MCP SDK独立回环对端的握手/分页tools list/只读写分类/tools call，防回归。日志target/mcp-sdk-v0261.log：Maven reactor到agentx-connector-mcp BUILD SUCCESS、Running Officials...、Tests run 1 fail0 err0 skip0、最终OFFICIAL MCP SDK ACCEPTANCE PASSED、exit0。脚本自启动/关闭Node回环服务器；该类不计入默认Maven329，不是外部MCP生产服务器/真实模型验收，也不新增对外部MCP的阻塞解除。本轮不改代码/测试。Node SDK沿用v0.257 25/25/tsc0；默认Maven沿用v0.260当前v0.259树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；浏览器沿用v0.260当前树新JAR双浏览器日志。
+
 ## 验证
 
 ```powershell

@@ -1,0 +1,19 @@
+# ADR 0261：官方 MCP SDK 本地协议验收复验
+
+- 状态：Accepted
+- 日期：2026-12-28
+- 前置：[ADR 0035](0035-mcp-sdk-local-acceptance.md)、[ADR 0260](0260-current-tree-package-and-dual-browser.md)
+
+## 背景与决策
+
+v0.260 当前树主要完成嵌入式 SDK/浏览器与测试加固；默认 Maven 测试不包含类名不匹配 `*Test` 的 `OfficialMcpSdkAcceptance`。需显式复验当前树仍通过官方 MCP SDK 独立回环对端的握手、分页 tools/list、只读/写分类与 tools/call，以防回归。
+
+运行：
+```powershell
+.\scripts\verify-mcp-sdk-acceptance.ps1 -MavenSettings target\local-build-settings.xml -MavenRepoLocal target\build-m2
+```
+日志 `target/mcp-sdk-v0261.log`：Maven reactor 到 `agentx-connector-mcp` BUILD SUCCESS，`Running com.agentx.platform.connector.mcp.OfficialMcpSdkAcceptance`，`Tests run: 1, Failures: 0, Errors: 0, Skipped: 0`，最终输出 `OFFICIAL MCP SDK ACCEPTANCE PASSED`，exit 0。脚本自行启动/关闭 Node 回环服务器；该类不计入默认 Maven 329，不是外部 MCP 生产服务器/真实模型验收，也不新增对外部 MCP 的阻塞解除。
+
+## 验证
+
+- 本轮不改代码/测试。Node SDK 沿用 v0.257 **25/25**/tsc 0；默认 Maven 沿用 v0.260 当前 v0.259 树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**；浏览器沿用 v0.260 当前树新 JAR 双浏览器日志。
