@@ -93,8 +93,13 @@ try {
   const pendingApprovals = await client.listApprovals(started.runId, {
     status: 'pending',
   });
+  const toolApprovals = await client.listApprovals(started.runId, {
+    status: 'pending',
+    toolName: 'create_refund',
+  });
   if (!Array.isArray(approvals) || approvals.length !== 0
-      || !Array.isArray(pendingApprovals) || pendingApprovals.length !== 0) {
+      || !Array.isArray(pendingApprovals) || pendingApprovals.length !== 0
+      || !Array.isArray(toolApprovals) || toolApprovals.length !== 0) {
     throw new Error('listApprovals did not return an empty array for the echo run');
   }
   let invalidApprovalStatus = 0;
@@ -107,6 +112,17 @@ try {
   }
   if (invalidApprovalStatus !== 400 || invalidApprovalCode !== 'invalid_request') {
     throw new Error('listApprovals did not reject an invalid status filter');
+  }
+  let invalidToolNameStatus = 0;
+  let invalidToolNameCode = '';
+  try {
+    await client.listApprovals(started.runId, { toolName: '   ' });
+  } catch (error) {
+    invalidToolNameStatus = error?.status || 0;
+    invalidToolNameCode = error?.code || '';
+  }
+  if (invalidToolNameStatus !== 400 || invalidToolNameCode !== 'invalid_request') {
+    throw new Error('listApprovals did not reject a blank toolName filter');
   }
   const sessions = await client.listSessions({ limit: 50 });
   if (!Array.isArray(sessions.items)
@@ -363,6 +379,7 @@ try {
     `lastSequence=${lastSequence}`,
     `eventsAfterFiltered=true`,
     `approvalStatusFiltered=true`,
+    `approvalToolNameFiltered=true`,
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,

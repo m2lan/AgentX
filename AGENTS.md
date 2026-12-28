@@ -284,6 +284,8 @@
 
 - 审批列表 toolName 过滤（v0.167）：GET /v1/runs/{runId}/approvals 新增可选 toolName，与 status 组合 AND。ToolApprovalService新增runId,status,toolName与actor,runId,status,toolName重载，旧重载委托；toolName非null strip后1..128否则400 invalid_request，先requireViewableRun再既有PENDING→CANCELLED归一化再精确过滤，同ToolApproval/View字段顺序和参数保密。ApprovalController接toolName；SDK listApprovals(runId,{status,toolName})依次附加非null query，d.mts toolName?:string。测试扩ToolApprovalServiceTest（executed+create_refund trim、create_note空、blank/129 invalid）与SDK query顺序；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55501）。
 
+- 真实浏览器审批 toolName 过滤验收（v0.168）：browser-host.html在 approvals 后调用 listApprovals({status:'pending',toolName:'create_refund'}) 断言空；toolName:'   '捕获error.status/code断言400/invalid_request；报告approvalToolNameFiltered=true。仅验证空审批与参数校验，有数据过滤由JDBC覆盖；0.167 JAR实跑通过（sdkRun=run_3c427460405746f4a3bc4421bb9db9d0，chatRun=run_3eedeb2f01e84449aa48ba4a9abc15cd，iframeRun=run_1a6d7163a42b4324aa1a9e6b7643e3e3），日志target/browser-acceptance-v0168.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.167生产代码，55501）、Node23沿用。
+
 ## 验证
 
 ```powershell
