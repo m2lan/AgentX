@@ -350,6 +350,8 @@
 
 - chat isSending 错误后复位测试（v0.200）：agentx-chat.test.mjs正常流程完成后断言element.isSending===false；429错误流程在Promise.all([errorEvent,pending])后断言result===null且element.isSending===false；仅测试无生产改动。Node23/tsc0（node-v0200 logs）；无Java改动，Maven沿用v0.196 326/322/4 skipped，PG v0.196 326/326（55511）与v0.199浏览器验收保持。
 
+- 嵌入体验边界与近期增量同步（v0.201）：README 当前边界嵌入体验条目和当前状态/bullet新增 v0.177/0.179 sendMessage/cancel resolve RunView、v0.180/0.198只读sessionId/runId/isSending、v0.188可选idempotencyKey；SDK v0.183/0.186/0.190 events/run approvals/votes limit与v0.195/0.196 run createdBefore/session updatedBefore严格上界；浏览器smoke已覆盖但不改变scope/授权；继续明确无完整UI皮肤/审批面板/跨浏览器矩阵/严格sandbox或CSP/完整可访问性验收。仅文档无代码改动；沿用Maven326/322/4 skipped、Node23/tsc0、PG v0.196 326/326（55511）、v0.199浏览器验收。
+
 ## 验证
 
 ```powershell

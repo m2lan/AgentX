@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.200）
+# 验收运行手册与当前状态（v0.201）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -156,6 +156,7 @@
 | Web Component isSending 只读 getter（v0.198） | 通过（2026-12-28） | chat 首测试断言发送开始时 `isSending=true`、完成后 false；`.d.mts` 同步；Node 23/tsc 0；无 Java 改动 |
 | 真实浏览器 chat isSending 状态验收（v0.199） | 通过（2026-12-28） | 0.196 JAR 实跑 exit 0：发送期间 `chat.isSending===true`、完成后 `false`；新增 `chatIsSendingState=true`，并保持 `chatIdempotencyReplayed=true`/`chatSendReturnedRun=true`；仅验收无代码改动 |
 | chat isSending 错误后复位测试（v0.200） | 通过（2026-12-28） | chat 429 错误流程断言 `sendMessage` resolve null 后 `isSending===false`，正常完成流程同样断言 false；仅测试无生产改动；Node 23/tsc 0 |
+| 嵌入体验边界与近期增量同步（v0.201） | 文档同步（2026-12-28） | README 当前边界补充 sendMessage/cancel RunView、只读 getters、幂等键、各 limit/时间上界；仍明确无完整 UI/审批面板/跨浏览器矩阵/CSP 验收；无代码改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -185,7 +186,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.200.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.201.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -947,6 +948,10 @@ v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v
 ## 156. chat isSending 错误后复位测试（已验证，v0.200）
 
 `agentx-chat.test.mjs` 正常流程完成后断言 `element.isSending===false`；429 错误流程在 `Promise.all([errorEvent,pending])` 后断言 `result===null` 且 `element.isSending===false`。仅测试/文档，无生产/API/DB 改动。Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0200-*.log`）；无 Java 改动：Maven 沿用 v0.196 **326/322/4 skipped**；PostgreSQL 16 v0.196 **326/326**（端口 55511）保持；v0.199 真实浏览器 `chatIsSendingState=true` 保持。
+
+## 157. 嵌入体验边界与近期增量同步（文档，v0.201）
+
+只更新 `README.md` 的“当前边界”嵌入体验条目及当前状态/里程碑 bullet：同步 v0.177/0.179 的 `sendMessage`/`cancel` resolve `RunView`、v0.180/0.198 的只读 `sessionId`/`runId`/`isSending`、v0.188 的可选 `idempotencyKey`；SDK 侧 v0.183/0.186/0.190 的 events/run approvals/votes `limit`、v0.195/0.196 的 run `createdBefore`/session `updatedBefore` 上界。浏览器 smoke 已覆盖这些路径但不改变 scope/授权；继续声明没有完整 UI 皮肤、审批面板、跨浏览器矩阵、严格 iframe sandbox/CSP 或完整可访问性验收。无代码/API/DB 变化；沿用 Maven **326/322/4 skipped**、Node/tsc **23/23**/0、PostgreSQL v0.196 **326/326**（端口 55511）以及 v0.199 浏览器 `chatIsSendingState=true`。
 
 ## 解除阻塞后需要补的记录
 
