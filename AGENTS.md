@@ -288,6 +288,8 @@
 
 - 会话列表 updatedAfter 过滤（v0.169）：GET /v1/sessions 新增可选 updatedAfter，带偏移ISO-8601 instant，OffsetDateTime.parse→Instant，非法400 invalid_request；严格 updatedAt > updatedAfter。SessionRepository新增九参listOwned(...,limit,titleContains,updatedAfter)默认null委托八参/非null不支持；InMemory与JDBC在title之后、keyset/LIMIT前过滤，JDBC AND updated_at > ?（JdbcValues.timestamp），仍四字段owner scope。SessionService新增list(principal,limit,cursor,title,Instant)，旧重载委托。SDK listSessions({updatedAfter})非null追加query，d.mts updatedAfter?:string。测试扩SessionServiceTest/JdbcSessionRepositoryListTest严格after+title、PlatformApiTest畸形400、SDK query encoding；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55502）。
 
+- 真实浏览器会话 updatedAfter 过滤验收（v0.170）：browser-host.html 在 title 检查后调用 listSessions({limit:50,title:'SDK ACCEPTANCE',updatedAfter:new Date(Date.now()-300000).toISOString()}) 断言含本次 session；未来 Date.now()+3600000 断言空；updatedAfter:'not-a-time' 捕获error.status/code断言400/invalid_request；报告 sessionsUpdatedAfterFiltered=true。仅验证近期水印/未来排空/畸形参数，严格边界与SQL由v0.169测试覆盖；0.169 JAR实跑通过（sdkRun=run_1aab1292105447598bcff84bda30fbd9，chatRun=run_c038126ae2484436a3e611dd63bcec8b，iframeRun=run_03e9472fbe3146f6a09876a307ed7288），日志target/browser-acceptance-v0170.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.169生产代码，55502）、Node23沿用。
+
 ## 验证
 
 ```powershell

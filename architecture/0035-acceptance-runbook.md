@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.169）
+# 验收运行手册与当前状态（v0.170）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -125,6 +125,7 @@
 | 审批列表 toolName 过滤（v0.167） | 通过（2026-12-28） | `ToolApprovalServiceTest` executed+create_refund trim 命中、create_note 空、blank/129 为 INVALID_REQUEST；SDK status+toolName query；Maven 326/322，PG 326/326（端口 55501），Node 23 |
 | 真实浏览器审批 toolName 过滤验收（v0.168） | 通过（2026-12-28） | 0.167 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `approvalToolNameFiltered=true`；status+toolName 组合空结果，空白 toolName 400 invalid_request |
 | 会话列表 updatedAfter 过滤（v0.169） | 通过（2026-12-28） | `SessionServiceTest`/`JdbcSessionRepositoryListTest` 验证严格 after 与 title 组合；`PlatformApiTest` 畸形 instant 400；SDK query encoding；Maven 326/322，PG 326/326（端口 55502），Node 23 |
+| 真实浏览器会话 updatedAfter 过滤验收（v0.170） | 通过（2026-12-28） | 0.169 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `sessionsUpdatedAfterFiltered=true`；title+过去下界包含本次 session、未来下界空、非法 instant 400 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -154,7 +155,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.169.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.170.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -769,6 +770,11 @@ admin-key-only `GET /v1/admin/audit/tool-calls/timeline`（无 CORS、无/错 ke
 
 `GET /v1/sessions` 新增可选 `updatedAfter`：Controller 用 `OffsetDateTime.parse(value).toInstant()` 解析带时区偏移 ISO-8601 instant，非法返回 400 `invalid_request`；只返回 `updatedAt` 严格晚于该时刻的会话。`SessionRepository` 新增九参 `listOwned(...,limit,titleContains,Instant updatedAfter)`，null 委托旧八参；`InMemorySessionRepository` 与 `JdbcSessionRepository` 在 title 之后、keyset/LIMIT 前过滤（JDBC `AND updated_at > ?`，`JdbcValues.timestamp`），仍按四字段 owner 精确 scope。`SessionService.list(principal,limit,cursor,title,Instant)` 新重载，旧重载委托 null。SDK `listSessions({limit,cursor,title,updatedAfter})` 仅非 undefined/null 时附加 query，`.d.mts` 加 `updatedAfter?: string`。可与 title/cursor 组合 AND，keyset 在过滤序列续页；无新字段/schema/迁移/事件。
 测试扩展 `SessionServiceTest`（after+title 严格下界）、`JdbcSessionRepositoryListTest`（H2 SQL 同组合）、`PlatformApiTest`（`updatedAfter=not-a-time` 为 400）、SDK `listSessions` query encoding（`updatedAfter=2026-12-01T00%3A00%3A00Z`）。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0169.log`），Node **23/23**、tsc strict NodeNext exit 0；Docker PostgreSQL 16 **326/326**（`-HostPort 55502`，一次性容器已清理，`target/postgres-acceptance-v0169.log`）。
+
+## 126. 真实浏览器会话 updatedAfter 过滤验收（已验证，v0.170）
+
+`embed-sdk/acceptance/browser-host.html` 在 title 校验后调用 `listSessions({limit:50,title:'SDK ACCEPTANCE',updatedAfter:new Date(Date.now()-300000).toISOString()})` 断言包含本次 session；调用未来 `Date.now()+3600000` 的 updatedAfter 断言空数组；调用 `updatedAfter:'not-a-time'` 捕获 error.status/code 断言 400/`invalid_request`；报告新增 `sessionsUpdatedAfterFiltered=true`。使用浏览器当前时间作 smoke 水印，仅验证近期会话与未来排空；严格毫秒边界与 JDBC/H2 SQL 由 v0.169 测试覆盖。仍仅公开 embed API、临时 SQLite/loopback/临时浏览器 profile，finally 清理；无生产/API/DB 改动。
+`./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.169.0-SNAPSHOT.jar` 实跑 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_1aab1292105447598bcff84bda30fbd9`、`chatRun=run_c038126ae2484436a3e611dd63bcec8b`、`iframeRun=run_03e9472fbe3146f6a09876a307ed7288`，`sessionsUpdatedAfterFiltered=true`、`sessionsTitleFiltered=true`、`approvalToolNameFiltered=true`、`eventsAfterFiltered=true`、`sessionsTitleInvalidRejected=true`、`runsStatusFiltered=true`、`imeEnterGuarded=true`，日志 `target/browser-acceptance-v0170.log`。Maven 仍 **326 run / 322 pass / 4 skipped**，PostgreSQL 16 **326/326**（v0.169 生产代码，端口 55502），Node 仍 **23**。
 
 ## 解除阻塞后需要补的记录
 

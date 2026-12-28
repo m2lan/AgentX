@@ -158,6 +158,33 @@ try {
   if (invalidTitleStatus !== 400 || invalidTitleCode !== 'invalid_request') {
     throw new Error('listSessions did not reject a blank title filter');
   }
+  const updatedSince = await client.listSessions({
+    limit: 50,
+    title: 'SDK ACCEPTANCE',
+    updatedAfter: new Date(Date.now() - 300_000).toISOString(),
+  });
+  if (!Array.isArray(updatedSince.items)
+      || !updatedSince.items.some((item) => item.sessionId === session.sessionId)) {
+    throw new Error('listSessions updatedAfter did not include the recent session');
+  }
+  const updatedBefore = await client.listSessions({
+    limit: 50,
+    updatedAfter: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  if (!Array.isArray(updatedBefore.items) || updatedBefore.items.length !== 0) {
+    throw new Error('listSessions updatedAfter did not exclude older sessions');
+  }
+  let invalidUpdatedAfterStatus = 0;
+  let invalidUpdatedAfterCode = '';
+  try {
+    await client.listSessions({ limit: 50, updatedAfter: 'not-a-time' });
+  } catch (error) {
+    invalidUpdatedAfterStatus = error?.status || 0;
+    invalidUpdatedAfterCode = error?.code || '';
+  }
+  if (invalidUpdatedAfterStatus !== 400 || invalidUpdatedAfterCode !== 'invalid_request') {
+    throw new Error('listSessions did not reject an invalid updatedAfter filter');
+  }
   const sdkRenamed = await client.renameSession(
     session.sessionId, '  browser sdk renamed  ');
   if (sdkRenamed.title !== 'browser sdk renamed') {
@@ -383,6 +410,7 @@ try {
     `sessionsListed=true`,
     `sessionsTitleFiltered=true`,
     `sessionsTitleInvalidRejected=true`,
+    `sessionsUpdatedAfterFiltered=true`,
     `runsListed=true`,
     `runsStatusFiltered=true`,
     `sdkRenamed=true`,
