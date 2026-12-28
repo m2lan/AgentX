@@ -464,6 +464,30 @@ export class AgentXEmbedClient {
     };
   }
 
+  async *iterateAuditToolCalls({
+    runId, externalUserId, toolName, eventType, from, to, cursor, pageSize = 100,
+  } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listAuditToolCalls({
+        limit: pageSize,
+        runId,
+        externalUserId,
+        toolName,
+        eventType,
+        from,
+        to,
+        cursor: next,
+      });
+      for (const event of page.items) yield event;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Audit pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
+  }
+
   summarizeAuditToolCalls({
     runId, externalUserId, toolName, eventType, from, to,
   } = {}) {
@@ -565,6 +589,26 @@ export class AgentXEmbedClient {
       items: body,
       nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
     };
+  }
+
+  async *iteratePendingApprovals({
+    toolName, externalUserId, cursor, pageSize = 50,
+  } = {}) {
+    let next = cursor;
+    for (;;) {
+      const page = await this.listPendingApprovals({
+        limit: pageSize,
+        toolName,
+        externalUserId,
+        cursor: next,
+      });
+      for (const approval of page.items) yield approval;
+      if (page.nextCursor === null) return;
+      if (next !== undefined && next !== null && page.nextCursor === next) {
+        throw new Error('Approval pagination cursor did not advance');
+      }
+      next = page.nextCursor;
+    }
   }
 
   approve(runId, approvalId, { reason } = {}) {

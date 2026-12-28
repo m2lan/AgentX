@@ -390,6 +390,8 @@
 
 - 嵌入 SDK 会话与 run 列表自动翻页迭代器（v0.220）：新增async *iterateSessions({title,updatedAfter,updatedBefore,cursor,pageSize=50}={})循环listSessions透传过滤，nextCursor===null return；已有cursor且nextCursor===cursor抛"Session pagination cursor did not advance"；async *iterateRuns(sessionId,{status,createdAfter,createdBefore,cursor,pageSize=50}={})与async *iterateOwnedRuns({status,createdAfter,createdBefore,cursor,pageSize=50}={})循环对应list方法，未前进抛"Run pagination cursor did not advance"。不重试/不缓存token/不绕过服务端scope/过滤/limit/cursor；d.mts声明AsyncGenerator<SessionView,...>/AsyncGenerator<RunView,...>；README同步；无服务端/API/schema改动。新增Node测试（SDK11、总24）：mock三页各pageSize2覆盖sessions/session runs/owned runs；断言id序列、两页query/过滤、Auth。Node24/24、tsc0，日志target/node-v0220-*.log；无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
 
+- 嵌入 SDK 待审批队列与审计列表自动翻页迭代器（v0.221）：新增async *iteratePendingApprovals({toolName,externalUserId,cursor,pageSize=50}={})循环listPendingApprovals透传过滤，nextCursor===null return；已有cursor且nextCursor===cursor抛"Approval pagination cursor did not advance"。新增async *iterateAuditToolCalls({runId,externalUserId,toolName,eventType,from,to,cursor,pageSize=100}={})循环listAuditToolCalls，未前进抛"Audit pagination cursor did not advance"。不重试/不缓存token/不绕过角色/scope/过滤/cursor；d.mts声明AsyncGenerator<ToolApprovalView,...>/AsyncGenerator<ToolCallAuditView,...>；README同步；无服务端/API/schema改动。扩展现有Node mock（SDK11/总24）：pending approvals pageSize2首屏apr_2/apr_3+pending_next_2、二屏apr_4无头，断言id与query；audit pageSize2首屏call_1/call_2+audit_next_2、二屏call_3无头，断言id/query/Auth。Node24/24、tsc0；日志target/node-v0221-*.log。无Java改动，Maven沿用v0.214 329/325/4 skipped、PG沿用v0.216 329/329。
+
 ## 验证
 
 ```powershell

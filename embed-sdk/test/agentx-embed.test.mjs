@@ -430,15 +430,29 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
       authorization: request.headers.authorization,
     });
     if (url.pathname === '/v1/audit/tool-calls') {
-      response.writeHead(200, {
-        'Content-Type': 'application/json',
-        'X-AgentX-Audit-Next-Cursor': 'audit-next',
-      });
-      response.end(JSON.stringify([{
+      const firstEvent = {
         runId: 'run_1', externalUserId: 'alice', toolCallId: 'call_1',
         toolName: 'lookup_customer', eventType: 'tool.call.started',
         sequence: 3, occurredAt: '2026-12-26T00:00:00Z',
-      }]));
+      };
+      const twoPerPage = url.searchParams.get('limit') === '2';
+      let items = [firstEvent];
+      let headers = { 'X-AgentX-Audit-Next-Cursor': 'audit-next' };
+      if (twoPerPage && url.searchParams.get('cursor') !== 'audit_next_2') {
+        items = [
+          firstEvent,
+          { ...firstEvent, toolCallId: 'call_2', sequence: 4 },
+        ];
+        headers = { 'X-AgentX-Audit-Next-Cursor': 'audit_next_2' };
+      } else if (twoPerPage) {
+        items = [{ ...firstEvent, toolCallId: 'call_3', sequence: 5 }];
+        headers = {};
+      }
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...headers,
+      });
+      response.end(JSON.stringify(items));
     } else if (url.pathname === '/v1/audit/tool-calls/summary') {
       json(response, 200, {
         totalEvents: 3, startedEvents: 1, completedEvents: 1, failedEvents: 1,
@@ -535,6 +549,20 @@ test('audit helpers forward filters and unwrap the audit cursor header', async (
     assert.equal(deliverQuery.get('from'), '2026-12-26T00:00:00Z');
     assert.equal(deliverQuery.get('to'), '2026-12-27T00:00:00Z');
     assert.equal(deliverQuery.get('cursor'), 'audit cursor/1');
+    const auditEvents = [];
+    for await (const event of client.iterateAuditToolCalls({
+      runId: 'run_1',
+      eventType: 'tool.call.started',
+      pageSize: 2,
+    })) {
+      auditEvents.push(event.toolCallId);
+    }
+    assert.deepEqual(auditEvents, ['call_1', 'call_2', 'call_3']);
+    assert.deepEqual(seen.slice(-2).map((entry) => entry.search), [
+      '?limit=2&runId=run_1&eventType=tool.call.started',
+      '?limit=2&runId=run_1&eventType=tool.call.started&cursor=audit_next_2',
+    ]);
+    assert.equal(seen.at(-1).authorization, 'Bearer embed-token');
   });
 });
 
@@ -752,11 +780,21 @@ test('approval helpers use the public approval endpoints and pending cursor head
         approvalId: 'apr_1', status: 'pending', approvalsReceived: 0, requiredApprovals: 2,
       });
     } else if (url.pathname === '/v1/approvals/pending') {
+      const twoPerPage = url.searchParams.get('limit') === '2';
+      let items = [{ approvalId: 'apr_2' }];
+      let headers = { 'X-AgentX-Approval-Next-Cursor': 'cur_2' };
+      if (twoPerPage && url.searchParams.get('cursor') !== 'pending_next_2') {
+        items = [{ approvalId: 'apr_2' }, { approvalId: 'apr_3' }];
+        headers = { 'X-AgentX-Approval-Next-Cursor': 'pending_next_2' };
+      } else if (twoPerPage) {
+        items = [{ approvalId: 'apr_4' }];
+        headers = {};
+      }
       response.writeHead(200, {
         'Content-Type': 'application/json',
-        'X-AgentX-Approval-Next-Cursor': 'cur_2',
+        ...headers,
       });
-      response.end(JSON.stringify([{ approvalId: 'apr_2' }]));
+      response.end(JSON.stringify(items));
     } else if (url.pathname.endsWith('/approve')) {
       json(response, 200, { approvalId: 'apr_1', status: 'approved' });
     } else if (url.pathname.endsWith('/reject')) {
@@ -887,5 +925,18 @@ test('approval helpers use the public approval endpoints and pending cursor head
         },
       ],
     );
+    const pendingApprovals = [];
+    for await (const approval of client.iteratePendingApprovals({
+      toolName: 'create_refund',
+      externalUserId: 'alice',
+      pageSize: 2,
+    })) {
+      pendingApprovals.push(approval.approvalId);
+    }
+    assert.deepEqual(pendingApprovals, ['apr_2', 'apr_3', 'apr_4']);
+    assert.deepEqual(seen.slice(-2).map((entry) => entry.search), [
+      '?limit=2&toolName=create_refund&externalUserId=alice',
+      '?limit=2&toolName=create_refund&externalUserId=alice&cursor=pending_next_2',
+    ]);
   });
 });

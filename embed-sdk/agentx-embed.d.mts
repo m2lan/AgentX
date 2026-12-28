@@ -247,6 +247,16 @@ export class AgentXEmbedClient {
     to?: string;
     cursor?: string;
   }): Promise<{ items: ToolCallAuditView[]; nextCursor: string | null }>;
+  iterateAuditToolCalls(options?: {
+    runId?: string;
+    externalUserId?: string;
+    toolName?: string;
+    eventType?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<ToolCallAuditView, void, void>;
   summarizeAuditToolCalls(options?: {
     runId?: string;
     externalUserId?: string;
@@ -281,6 +291,12 @@ export class AgentXEmbedClient {
     externalUserId?: string;
     cursor?: string;
   }): Promise<PendingApprovalPage>;
+  iteratePendingApprovals(options?: {
+    toolName?: string;
+    externalUserId?: string;
+    cursor?: string;
+    pageSize?: number;
+  }): AsyncGenerator<ToolApprovalView, void, void>;
   approve(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
   reject(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
   decideBatch(decisions: ApprovalDecisionInput[]): Promise<unknown>;
