@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.176 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.177 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -175,3 +175,4 @@
 - **v0.174**：真实浏览器 smoke 验证事件 type 过滤、after+type 终态、未知类型空与空白 type 400。
 - **v0.175**：SSE 事件流支持可选 `type` 过滤，内部游标仍推进并在终态关闭；SDK 同步。
 - **v0.176**：修复带 `Accept: text/event-stream` 的错误响应被协商为 500；真实浏览器 smoke 验证 SSE type 过滤与空白 type 400。
+- **v0.177**：`<agentx-chat>.sendMessage` 成功时返回最终 `RunView`，浏览器 smoke 验证事件详情与返回值一致。

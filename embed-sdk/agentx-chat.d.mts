@@ -26,7 +26,7 @@ export class AgentXChatElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
   newSession(): void;
   cancel(): Promise<void>;
-  sendMessage(text?: string): Promise<void>;
+  sendMessage(text?: string): Promise<RunView | null>;
   renameSession(title: string): Promise<SessionView>;
   addEventListener<K extends keyof AgentXChatEventMap>(
     type: K,

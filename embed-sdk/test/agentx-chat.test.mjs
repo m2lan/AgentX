@@ -126,8 +126,9 @@ test('Web Component creates a session, streams text into a bubble and emits even
   });
   await assert.rejects(element.renameSession('too early'), /No active session/);
 
-  submit(element, 'hello');
-  const run = await completed;
+  const pending = element.sendMessage('hello');
+  const [run, returnedRun] = await Promise.all([completed, pending]);
+  assert.deepEqual(returnedRun, run);
   const renamed = await element.renameSession('  New title  ');
 
   assert.equal(run.status, 'succeeded');

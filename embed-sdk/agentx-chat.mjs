@@ -273,7 +273,7 @@ export class AgentXChatElement extends BaseElement {
    */
   async sendMessage(text) {
     const message = (text ?? this._textarea.value).trim();
-    if (!message || this._sending) return;
+    if (!message || this._sending) return null;
     const client = this._ensureClient();
     this._textarea.value = '';
     this._sending = true;
@@ -283,6 +283,7 @@ export class AgentXChatElement extends BaseElement {
     this._statusText('Connecting…');
     const controller = new AbortController();
     this._abort = controller;
+    let finalResult = null;
     try {
       if (!this._sessionId) {
         const configured = (this.getAttribute('session-id') || '').trim();
@@ -330,6 +331,7 @@ export class AgentXChatElement extends BaseElement {
         if (typeof finalRun.reply === 'string') assistant.textContent = finalRun.reply;
         this._messages.scrollTop = this._messages.scrollHeight;
         this._statusText('Done');
+        finalResult = finalRun;
         this._dispatch('agentx-run-complete', finalRun);
       } else if (terminal) {
         const message = terminal.type === 'run.failed'
@@ -354,6 +356,7 @@ export class AgentXChatElement extends BaseElement {
       this._sending = false;
       this._setBusy(false);
     }
+    return finalResult;
   }
 
   _dispatchError(error) {

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.176）
+# 验收运行手册与当前状态（v0.177）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -132,6 +132,7 @@
 | 真实浏览器事件 type 过滤验收（v0.174） | 通过（2026-12-28） | 0.173 JAR 实跑 `BROWSER SDK ACCEPTANCE PASSED`，新增 `eventsTypeFiltered=true`；delta 数一致、after+type 仅终态、未知型空、空白 type 400 |
 | SSE 事件流 type 过滤（v0.175） | 通过（2026-12-28） | `PlatformApiTest` SSE `type=message.delta` 全为 delta、空白 type 400；SDK streamRun query；Maven 326/322（v0175b；首次 v0175 为 Windows 临时 SQLite 删除占用上下文关闭错误，重跑通过），PG 326/326（端口 55505），Node 23 |
 | SSE 错误 JSON 协商修复与浏览器验收（v0.176） | 通过（2026-12-28） | 浏览器带 `Accept: text/event-stream` 空白 SSE type 曾返回 500；固定 ErrorView `application/json` 后 400；`PlatformApiTest` 加 Accept 断言 400/`invalid_request`；真实浏览器 `streamEventsTypeFiltered=true`；Maven 326/322，Node 23；PG 未重跑（Docker engine 不可用），最后 326/326 为 v0.175 |
+| Web Component sendMessage 返回最终 RunView（v0.177） | 通过（2026-12-28） | chat 单测断言 `sendMessage('hello')` resolve 值与 `agentx-run-complete` 详情一致；真实浏览器新增 `chatSendReturnedRun=true`；Node 23/tsc 0，无 Java 改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -161,7 +162,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.176.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.177.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -811,6 +812,11 @@ SDK `listEvents(runId,{after,type})` 仅非 undefined/null 时依次附加 after
 
 真实浏览器调用 `streamRun(runId,{after:0,type:'   '})`（`Accept: text/event-stream`）发现 `AgentXEmbedError status=500, code=''`：`ApiExceptionHandler` 返回的 `ErrorView` 被内容协商为 500，而默认 Maven 的 SSE 测试未带 `Accept`，仍为 400。修复：`ApiExceptionHandler.handle(PlatformException)` 与 `malformedBody` 的 `ResponseEntity` 显式 `contentType(MediaType.APPLICATION_JSON)`；状态码映射、安全文案和 `WWW-Authenticate` 不变。`PlatformApiTest` SSE 测试增加带 `Accept: text/event-stream` 的空白 type 原始请求，断言 400 且响应体含 `"code":"invalid_request"`。
 `embed-sdk/acceptance/browser-host.html` 新增 `streamRun(runId,{after:0,type:'message.delta'})` 回放断言数量等于 SSE counts 且每项 type 正确；空白 type 的 `streamRun` 捕获 error 断言 400/`invalid_request`；报告新增 `streamEventsTypeFiltered=true`。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0176.log`）；真实浏览器 `BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_fb3bc2e16d534c9eaff9fc72fe62e2a7`、`chatRun=run_97fc3566f3434ffeb0702d813e32a9c3`、`iframeRun=run_edc90fb6e66f43eb98f27fd116453c9b`，`streamEventsTypeFiltered=true`、`eventsTypeFiltered=true`、`eventsAfterFiltered=true`，日志 `target/browser-acceptance-v0176c.log`（失败日志 `v0176`/`v0176b` 保留）。Node 与 tsc 仍沿用 v0.175（Node 23、tsc 0；SDK 未改）。Docker Desktop 引擎在启动尝试后仍不可用（无运行中 Docker 进程，`docker version` 连接失败），未重跑 v0.176 PG；最后成功 PG 是 v0.175 **326/326**（端口 55505，`target/postgres-acceptance-v0175.log`），本次仅改 HTTP 错误响应 Content-Type，由默认 Maven 与真实浏览器覆盖。
+
+## 133. Web Component sendMessage 返回最终 RunView（已验证，v0.177）
+
+`<agentx-chat>.sendMessage(text?)` 初始 `finalResult=null`；仅收到 `run.completed` 并调用既有 `client.waitForRun` 得到 `finalRun` 后，在派发 `agentx-run-complete` 前设置 `finalResult=finalRun`，函数最终返回；失败/取消/异常/空文本/正在发送早退均返回 null。原有 SSE 事件/DOM/状态/abort 行为不变；`agentx-chat.d.mts` 返回类型改 `Promise<RunView | null>`，embed README 同步。
+`agentx-chat.test.mjs` 首个流程改为直接 `const pending=element.sendMessage('hello')` 与 `agentx-run-complete` Promise 并行等待，断言返回值 deepEqual 事件详情；其他测试仍覆盖表单 submit。`browser-host.html` 在聊天验收中 `const sentChatRun=await sent` 并断言 `runId/reply` 与 `chatRun` 一致，输出 `chatSendReturnedRun=true`。Node 仍 **23/23**（`target/node-v0177-*.log`）、tsc strict NodeNext exit 0；真实浏览器使用 0.175 JAR（含 v0.176 错误修复）`BROWSER SDK ACCEPTANCE PASSED`，`sdkRun=run_a850ba84ad3444609f263c44aae97d9d`、`chatRun=run_7514717023ae40fda70b59528b545789`、`iframeRun=run_1414ca6a380b4aabb95d694d9dc68413`，`chatSendReturnedRun=true`、`streamEventsTypeFiltered=true`、`eventsTypeFiltered=true`，日志 `target/browser-acceptance-v0177.log`。无 Java 改动：Maven 沿用 v0.176 **326/322/4 skipped**；PG 仍因 Docker Desktop 引擎不可用未重跑，最后成功为 v0.175 **326/326**（端口 55505）。
 
 ## 解除阻塞后需要补的记录
 

@@ -302,6 +302,8 @@
 
 - SSE 错误响应 JSON 协商修复与浏览器验收（v0.176）：浏览器 Accept:text/event-stream 下空白 SSE type 经ApiExceptionHandler返回500（ErrorView被协商）→给PlatformException与malformedBody的ResponseEntity显式contentType(MediaType.APPLICATION_JSON)，状态映射/安全文案/WWW-Authenticate不变。PlatformApiTest SSE测试加带Accept的空白type原始请求断言400且body含code invalid_request。browser-host.html 新增 streamRun({after:0,type:'message.delta'})回放数=SSE counts且全type，空白type捕获error断言400/invalid_request，报告streamEventsTypeFiltered=true。默认Maven326/322/4 skipped（v0176），真实浏览器通过（sdkRun=run_fb3bc2e16d534c9eaff9fc72fe62e2a7，chatRun=run_97fc3566f3434ffeb0702d813e32a9c3，iframeRun=run_edc90fb6e66f43eb98f27fd116453c9b，v0176c）；Node23/tsc0沿用v0.175。PG本次因Docker Desktop engine不可用未重跑，最后成功为v0.175的326/326（55505）；仅HTTP contentType改动。
 
+- Web Component sendMessage 返回最终 RunView（v0.177）：AgentXChatElement.sendMessage初始finalResult=null，仅收到run.completed并用既有waitForRun获取finalRun后，在派发agentx-run-complete前设置finalResult=finalRun，最终return finalResult；失败/取消/异常/空文本/正在发送早退返回null，事件/DOM/状态/abort不变。agentx-chat.d.mts sendMessage→Promise<RunView|null>，embed README同步。chat测试首流程改直接await sendMessage与事件Promise并行并deepEqual；browser-host.html await sent断言runId/reply与completed一致，报告chatSendReturnedRun=true。Node23/tsc0（v0177），真实浏览器通过（sdkRun=run_a850ba84ad3444609f263c44aae97d9d，chatRun=run_7514717023ae40fda70b59528b545789，iframeRun=run_1414ca6a380b4aabb95d694d9dc68413，v0177）；无Java改动，Maven/PG沿用v0.176（PG限Docker不可用前v0.175成功326/326）。
+
 ## 验证
 
 ```powershell

@@ -371,7 +371,12 @@ try {
     throw new Error('chat aria-busy was not true while sending');
   }
   const chatRun = await chatCompleted;
-  await sent;
+  const sentChatRun = await sent;
+  if (!sentChatRun
+      || sentChatRun.runId !== chatRun.runId
+      || sentChatRun.reply !== expectedReply) {
+    throw new Error('chat sendMessage did not resolve the final RunView');
+  }
   if (chatRegion.getAttribute('aria-busy') !== 'false') {
     throw new Error('chat aria-busy was not restored after completion');
   }
@@ -506,6 +511,7 @@ try {
     `runsCreatedAfterFiltered=true`,
     `sdkRenamed=true`,
     `chatRenamed=true`,
+    `chatSendReturnedRun=true`,
     `imeEnterGuarded=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,
