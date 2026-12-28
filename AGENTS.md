@@ -310,6 +310,8 @@
 
 - Web Component sessionId/runId 只读 getter（v0.180）：AgentXChatElement新增 get sessionId（_sessionId || trim(session-id attr) || null）与 get runId（_runId||null）；不暴露token/client、无setter/服务端API；既有sendMessage/cancel/事件/DOM不变；d.mts readonly sessionId/runId:string|null。chat resume测试断言 getter在恢复属性时为sess_resume/run.runId且newSession后均null；browser-host.html聊天完成后断言与chatRun一致，报告chatIdentityGetters=true。Node23/tsc0（node-v0180），真实浏览器exit0（chatRun=run_18421521010a4aaba55d38ddd2342583，iframeRun=run_38533e3536444afd8830b3a1f4c95f7d，v0180；日志无sdkRun首行但exit0/全结果true），无Java改动，Maven/PG沿用前值（PG最后成功v0.175 326/326）。
 
+- Node 第二宿主 SDK 验收再跑（v0.181）：在 v0.177-v0.180 的 SDK/组件改动后，用含v0.176修复的0.175 JAR运行 verify-embed-sdk-acceptance.ps1（临时Echo+SQLite+loopback，finally清理）；EMBED SDK NODE HOST ACCEPTANCE PASSED，session=sess_7559b5ed36014dad891660c41aba4332，run=run_45cf977d70e9432cb4bcc602a50d74d2，terminal=run.completed，lastSequence=7。日志target/embed-sdk-acceptance-v0181.log；无生产/测试改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell
