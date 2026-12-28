@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.243 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.244 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -242,3 +242,4 @@
 - **v0.241**：当前树 PostgreSQL 16 实库全量复验 329/329，容器清理。
 - **v0.242**：SDK opaque cursor 迭代器立即拒绝空字符串 next cursor。
 - **v0.243**：SDK 事件 cursor 头仅接受全 ASCII 数字，再校验非负 safe integer。
+- **v0.244**：SDK 直接 page/list 方法对空 opaque next-cursor 头立即抛既有错误。

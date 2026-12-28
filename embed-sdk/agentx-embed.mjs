@@ -35,6 +35,13 @@ async function* iterateCursorPages(loadPage, cursor, stalledMessage, signal) {
   }
 }
 
+function nextCursorFromHeaders(headers, name, stalledMessage) {
+  const value = headers.get(name);
+  if (value === null) return null;
+  if (value.length === 0) throw new Error(stalledMessage);
+  return value;
+}
+
 export class AgentXEmbedClient {
   /**
    * @param {object} options
@@ -155,7 +162,10 @@ export class AgentXEmbedClient {
       'GET', `/v1/sessions${suffix}`, { signal });
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Session-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Session-Next-Cursor',
+        'Session pagination cursor did not advance',
+      ),
     };
   }
 
@@ -202,7 +212,10 @@ export class AgentXEmbedClient {
     );
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Run-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Run-Next-Cursor',
+        'Run pagination cursor did not advance',
+      ),
     };
   }
 
@@ -245,7 +258,10 @@ export class AgentXEmbedClient {
     );
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Run-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Run-Next-Cursor',
+        'Run pagination cursor did not advance',
+      ),
     };
   }
 
@@ -377,7 +393,10 @@ export class AgentXEmbedClient {
     );
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Approval-Next-Cursor',
+        'Approval pagination cursor did not advance',
+      ),
     };
   }
 
@@ -430,7 +449,10 @@ export class AgentXEmbedClient {
     );
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Approval-Vote-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Approval-Vote-Next-Cursor',
+        'Approval vote pagination cursor did not advance',
+      ),
     };
   }
 
@@ -500,7 +522,10 @@ export class AgentXEmbedClient {
       'GET', `/v1/audit/tool-calls${suffix}`, { signal });
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Audit-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Audit-Next-Cursor',
+        'Audit pagination cursor did not advance',
+      ),
     };
   }
 
@@ -579,7 +604,10 @@ export class AgentXEmbedClient {
     return {
       text,
       contentType: response.headers.get('Content-Type'),
-      nextCursor: response.headers.get('X-AgentX-Audit-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        response.headers, 'X-AgentX-Audit-Next-Cursor',
+        'Audit pagination cursor did not advance',
+      ),
     };
   }
 
@@ -602,7 +630,10 @@ export class AgentXEmbedClient {
     return {
       delivered: body.delivered,
       rows: body.rows,
-      nextCursor: headers.get('X-AgentX-Audit-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Audit-Next-Cursor',
+        'Audit pagination cursor did not advance',
+      ),
     };
   }
 
@@ -626,7 +657,10 @@ export class AgentXEmbedClient {
       'GET', `/v1/approvals/pending${suffix}`, { signal });
     return {
       items: body,
-      nextCursor: headers.get('X-AgentX-Approval-Next-Cursor'),
+      nextCursor: nextCursorFromHeaders(
+        headers, 'X-AgentX-Approval-Next-Cursor',
+        'Approval pagination cursor did not advance',
+      ),
     };
   }
 

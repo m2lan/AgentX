@@ -1278,5 +1278,11 @@ test('pagination iterators reject cursors that do not advance', async () => {
       }
     }, /Session pagination cursor did not advance/);
     assert.equal(seen.length - beforeEmpty, 1);
+    const beforeEmptyPage = seen.length;
+    await assert.rejects(
+      client.listSessions({ limit: 1 }),
+      /Session pagination cursor did not advance/,
+    );
+    assert.equal(seen.length - beforeEmptyPage, 1);
   });
 });

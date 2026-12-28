@@ -436,6 +436,8 @@
 
 - SDK事件cursor ASCII数字格式校验（v0.243）：listEventsPage的rawNextAfter为null时nextAfter=null；否则必须匹配^\d+$才Number(rawNextAfter)，不匹配直接非法并抛既有Event pagination cursor did not advance；随后保留Number.isSafeInteger且>=0，iterateEvents保留严格递增。合法服务端十进制sequence行为不变。Node guard测试扩展（总25不变）：malformedEvents布尔改为可配置malformedEventCursor头值，遍历not-a-number、空字符串、纯空白、1e2、-1、1.5、9007199254740992；每值分别断言listEventsPage与iterateEvents抛固定错误且各只1次请求。d.mts不变；无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0243-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0243-full.log（browserName=msedge、sdkRun=run_162988a085494654a2b5b49df71a443b、chatRun=run_ee4e0df28df94289af485c7b8385242d、iframeRun=run_30f0812a9376439bb60cbd3c386cbc6a）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
 
+- SDK直接page方法空cursor头校验（v0.244）：v0.242只让迭代helper拒绝空nextCursor，直接listSessions/listRuns/page或audit export/deliver的host仍可能收到''。新增nextCursorFromHeaders(headers,name,stalledMessage)：头缺失null返回null，空字符串立即抛对应既有Session/Run/Approval/Approval vote/Audit pagination cursor did not advance，非空返回原字符串。应用于listSessions/listRuns/listOwnedRuns/listApprovalsPage/listApprovalVotesPage/listAuditToolCalls/listPendingApprovals及exportAuditToolCalls/deliverAuditToolCalls的nextCursor字段；迭代器继续由page与iterateCursorPages同规则保护。Node guard测试（总25不变）空sessions mock下追加直接listSessions({limit:1})断言抛固定错误且1次请求。无服务端/API/DB改动。Node25/25、tsc0，日志target/node-v0244-*.log。0.235 JAR Edge浏览器复验exit0，target/browser-acceptance-v0244-full.log（browserName=msedge、sdkRun=run_787cb27d05cd446daaf12da337f0cfb9、chatRun=run_65c5c1a192154928bfd0558a8c2acd59、iframeRun=run_1578fd58ece74896b3a17b96f59c80e5）。无Java改动，Maven沿用v0.236当前树329/325/4 skipped、PG沿用v0.241当前树329/329/0 skipped。
+
 ## 验证
 
 ```powershell
