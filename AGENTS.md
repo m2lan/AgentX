@@ -538,6 +538,8 @@
 
 - 0.291 JAR双浏览器复验（v0.294）：v0.292重新package生成0.291.0 JAR，v0.293已通过Node第二宿主；本轮用该JAR与当前SDK/验收页重跑Edge与Chrome完整真实无头smoke，使浏览器与Node证据对齐到同一0.291 JAR。使用agentx-server/target/agentx-server-0.291.0-SNAPSHOT.jar，Playwright Node v22.13.1置于PATH：Edge target/browser-acceptance-v0294-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_b2c1d9e473bd4e6994e1ed9d566cf662、chatRun=run_a5a92eeaaf5843b58de7989a5311aa03、iframeRun=run_d1bdb61667af495d8025121051ab3df3）；Chrome target/browser-acceptance-v0294-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_6a9465ca438048e7918c18632885a705、chatRun=run_ec93ead802214aacbbcfa6b3765bce39、iframeRun=run_e2b79a53b7ed4384bdb74f40fba4ec09），均exit0。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；默认Maven沿用v0.292当前树329/325/4 skipped；PG16沿用v0.278当前树329/329/0 skipped。这是Windows Edge/Chrome两个Chromium的smoke，不是跨浏览器引擎矩阵或严格iframe sandbox/CSP验收。
 
+- v0.294当前树package复验（v0.295）：当前v0.294树在v0.292后仅推进文档/POM版本，再次执行默认Maven package，确认生成0.294 JAR并默认测试通过。mvn -s target\local-build-settings.xml package→329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.294.0-SNAPSHOT.jar（58623469 bytes，日志target/maven-package-v0295.log）。本轮不改代码/测试；Node单测沿用v0.274 25/25/tsc0；PG16沿用v0.278当前树329/329/0 skipped；浏览器沿用v0.294当前0.291 JAR双浏览器日志；4个skipped是既有PG profile跳过不能消除。
+
 ## 验证
 
 ```powershell
