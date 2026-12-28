@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.255）
+# 验收运行手册与当前状态（v0.256）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -211,6 +211,7 @@
 | 校验加固后 Node 第二宿主复验（v0.253） | 通过（2026-12-28） | 当前 v0.252 SDK 与 0.244 JAR 运行 `verify-embed-sdk-acceptance.ps1`，`EMBED SDK NODE HOST ACCEPTANCE PASSED`、`run.completed`、`lastSequence=7`、`listLimits=true`，exit 0 |
 | 校验加固后 Chrome 回归（v0.254） | 通过（2026-12-28） | 当前 v0.253 SDK 与 0.244 JAR 显式 Chrome 159 完整 smoke，exit 0、`browserName=chrome`；覆盖 baseUrl/token 校验加固后的合法输入路径 |
 | v0.254 当前树 package 与双浏览器复验（v0.255） | 通过（2026-12-28） | 默认 Maven `package` **329/0/0/4 skipped**、BUILD SUCCESS，生成 0.254 JAR（58,621,369 bytes）；以该新 JAR 在 Edge 与 Chrome 当前验收页均 exit 0 |
+| 仅 URL 密码字段的 baseUrl 回归测试（v0.256） | 通过（2026-12-28） | SDK 与 iframe-config 测试新增 `https://:pw@host`（username 为空）credentials 拒绝断言，锁定 authority `@` 检查；仅测试改动，Node 25/25、tsc 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -240,7 +241,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.255.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.256.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1268,6 +1269,11 @@ v0.245 之后持续做了 SSE 事件过滤/Content-Type、游标与 baseUrl/toke
 - Edge `target/browser-acceptance-v0255-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_987f1837845044d1bb0715df8950cf4e`、`chatRun=run_bf22c01182ee46bbad98c22aad285c22`、`iframeRun=run_0912557b44264bafae29774838fbcb65`，exit 0。
 - Chrome `target/browser-acceptance-v0255-chrome-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=chrome`、`sdkRun=run_579f3db9066143059f6ac9e74519a49f`、`chatRun=run_843d38c1d9ff42c898dda2300e7cea7e`、`iframeRun=run_c88e4bd8cdf342f8bac8555f63a4579f`，exit 0。
 本轮不改代码/测试；Node 沿用 v0.252 **25/25**/tsc 0；PostgreSQL 16 沿用 v0.241 当前树 **329/329、0 skipped**；4 个 skipped 是既有 PostgreSQL profile 跳过，不能通过改 assertion 消除。
+
+## 212. 仅 URL 密码字段的 baseUrl 回归测试（已验证，v0.256）
+
+SDK 与 iframe 配置的 credentials 检查使用 `username` 非空或 authority 部分含 `@`，目的是同时覆盖 username 为空、仅携带 URL 密码字段的地址（`https://:pw@host`）。此前测试只有 `user:pw@`；本轮仅扩展测试（Node 总数仍 25）：`agentx-embed.test.mjs` 首个 SDK 测试新增 `https://:pw@agentx.example` → `baseUrl must not include credentials` 的 `assert.throws`；`iframe-config.test.mjs` unsafe base-url 清单新增 `https://:pw@agentx.example.com` → `/must not include credentials/`，继续断言不回显 token。无运行时/服务端改动，行为沿用 v0.250/v0.251 的 authority `@` 检查。
+Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0256-*.log`。无运行时改动，浏览器沿用 v0.255 当前树新 JAR 的 Edge `target/browser-acceptance-v0255-full.log` 与 Chrome `target/browser-acceptance-v0255-chrome-full.log`；Maven 沿用 v0.255 当前树 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.241 **329/329、0 skipped**。
 
 ## 解除阻塞后需要补的记录
 

@@ -47,6 +47,7 @@ test('parseFrameConfig rejects missing or unsafe values without echoing the toke
   );
   for (const [baseUrl, pattern] of [
     ['https://user:pw@agentx.example.com', /must not include credentials/],
+    ['https://:pw@agentx.example.com', /must not include credentials/],
     ['https://agentx.example.com/?tenant=other', /must not include a query or fragment/],
     ['https://agentx.example.com/#fragment', /must not include a query or fragment/],
   ]) {

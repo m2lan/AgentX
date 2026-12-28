@@ -30,6 +30,9 @@ test('createSession/startRun send bearer token, JSON and idempotency key', async
     baseUrl: 'https://user:pw@agentx.example', token: 'embed-token',
   }), /baseUrl must not include credentials/);
   assert.throws(() => new AgentXEmbedClient({
+    baseUrl: 'https://:pw@agentx.example', token: 'embed-token',
+  }), /baseUrl must not include credentials/);
+  assert.throws(() => new AgentXEmbedClient({
     baseUrl: 'https://agentx.example/?tenant=other', token: 'embed-token',
   }), /baseUrl must not include a query or fragment/);
   assert.throws(() => new AgentXEmbedClient({

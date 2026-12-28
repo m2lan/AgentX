@@ -460,6 +460,8 @@
 
 - v0.254当前树package与双浏览器复验（v0.255）：v0.245之后持续做SSE事件过滤/Content-Type/游标/baseUrl-token校验及浏览器/Node复验；本轮在v0.254当前树运行mvn -s target\local-build-settings.xml package→默认测试329 run/0 failures/0 errors/4 skipped、BUILD SUCCESS，生成agentx-server/target/agentx-server-0.254.0-SNAPSHOT.jar（58621369 bytes，日志target/maven-package-v0255.log）。以该新JAR跑当前v0.254 SDK/验收页真实无头：Edge target/browser-acceptance-v0255-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_987f1837845044d1bb0715df8950cf4e、chatRun=run_bf22c01182ee46bbad98c22aad285c22、iframeRun=run_0912557b44264bafae29774838fbcb65）；Chrome target/browser-acceptance-v0255-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_579f3db9066143059f6ac9e74519a49f、chatRun=run_843d38c1d9ff42c898dda2300e7cea7e、iframeRun=run_c88e4bd8cdf342f8bac8555f63a4579f），均exit0。本轮不改代码/测试；Node沿用v0.252 25/25/tsc0；PG沿用v0.241当前树329/329/0 skipped；4个skipped是既有PG profile跳过不能消除。
 
+- 仅userinfo密码的baseUrl回归测试（v0.256）：SDK与iframe配置的credentials检查用username非空或authority部分含@，为覆盖username为空、仅携带userinfo密码的URL，扩展现有测试（总25不变）：agentx-embed.test.mjs首测新增https://:pw@agentx.example→baseUrl must not include credentials的assert.throws；iframe-config.test.mjs unsafe base-url清单新增https://:pw@agentx.example.com→/must not include credentials/并继续断言不回显token。无运行时/服务端改动，行为沿用v0.250/v0.251的authority @检查。Node25/25、tsc0，日志target/node-v0256-*.log。无运行时改动，浏览器沿用v0.255当前树新JAR的Edge target/browser-acceptance-v0255-full.log与Chrome target/browser-acceptance-v0255-chrome-full.log；Maven沿用v0.255当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped。
+
 ## 验证
 
 ```powershell
