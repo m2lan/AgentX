@@ -292,6 +292,8 @@
 
 - 会话运行列表 createdAfter 过滤（v0.171）：GET /v1/sessions/{sessionId}/runs 新增可选 createdAfter（带偏移ISO-8601 instant，OffsetDateTime.parse→Instant，非法400 invalid_request）；严格 createdAt > createdAfter。RunStore新增六参listBySession(...,RunStatus,Instant createdAfter)默认null委托五参/非null不支持；InMemory与JDBC在status之后、keyset/LIMIT前过滤（JDBC AND created_at > ?，JdbcValues.timestamp），先由RunService做session四字段owner校验。RunService新增六参listRuns，旧重载委托；RunController接参数。SDK listRuns({createdAfter})非null追加query，d.mts createdAfter?:string。测试扩RunServiceTest/JdbcRunStoreListBySessionTest status+after严格边界、PlatformApiTest畸形400、SDK query encoding；无schema/迁移/事件。Maven326/322/4 skipped、Node23/tsc0、PG326/326（55503）。
 
+- 真实浏览器运行 createdAfter 过滤验收（v0.172）：browser-host.html 在 runs status 检查后调用 listRuns(sessionId,{limit:50,status:'succeeded',createdAfter:new Date(Date.now()-300000).toISOString()}) 断言含本次 run；未来 Date.now()+3600000 断言空；createdAfter:'not-a-time'捕获error.status/code断言400/invalid_request；报告 runsCreatedAfterFiltered=true。仅验证近期水印/未来排空/畸形参数，严格边界与SQL由v0.171测试覆盖；0.171 JAR实跑通过（sdkRun=run_d71bdf4bba7947799703e5e33dcf4851，chatRun=run_ec38679562af4da2a507653f7f118d89，iframeRun=run_b19bbcaad9834bc6979c48a399d3568f），日志target/browser-acceptance-v0172.log；无生产改动，Maven326/322/4 skipped、PG326/326（v0.171生产代码，55503）、Node23沿用。
+
 ## 验证
 
 ```powershell
