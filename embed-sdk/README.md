@@ -137,6 +137,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.190：SDK `listApprovalVotes(runId,approvalId,{limit?})` 仅在 `limit` 非 undefined/null 时附加 query；`.d.mts` 同步 options。
 - v0.193：Node 第二宿主 Echo 验收补充 `listEvents({limit:1})`（一条）与 `listApprovals({limit:1})`（空数组）检查，输出 `listLimits=true`。
 - v0.194：v0.190 服务端审批/投票 limit 变更后重跑真实无头浏览器 smoke，全部检查通过（含 `chatIdempotencyReplayed=true`、`eventsLimitFiltered=true`、`approvalLimitFiltered=true`）。
+- v0.195：SDK `listRuns(sessionId,{...,createdBefore?})` 仅在 `createdBefore` 非 undefined/null 时附加 query（位于 createdAfter 之后），`.d.mts` 同步 `createdBefore?: string`。
 - iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
 
 ## 测试
@@ -158,7 +159,7 @@ Node 内置测试覆盖请求头/JSON/幂等键、结构化错误、会话/运�
 ```powershell
 cd agentx-platform
 mvn -s target\local-build-settings.xml -pl agentx-server -am package -DskipTests
-./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.194.0-SNAPSHOT.jar
+./scripts/verify-embed-sdk-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.195.0-SNAPSHOT.jar
 ```
 
 脚本生成临时 admin key/signing secret、临时 SQLite 文件和随机端口，服务端日志与数据库在结束后清理。`acceptance/node-host.mjs` 用 admin key 只签发一次短时 embed token（不打印/不落盘），之后仅用 `AgentXEmbedClient` 完成 `createSession → startRun → streamRun → waitForRun → listEvents`。通过输出 `EMBED SDK NODE HOST ACCEPTANCE PASSED`。本次实测：run `run_a03d8c558eb846eaaaf9809f2afaac80`，`message.delta=4`，`run.completed=1`，回复 `AgentX echo: hello embed sdk`。

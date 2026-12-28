@@ -137,13 +137,16 @@ export class AgentXEmbedClient {
    * Lists one owned session's runs (newest first) with the opaque keyset
    * next cursor. The server still owns all session/run authorization.
    */
-  async listRuns(sessionId, { limit, cursor, status, createdAfter } = {}) {
+  async listRuns(sessionId, { limit, cursor, status, createdAfter, createdBefore } = {}) {
     const query = new URLSearchParams();
     if (limit !== undefined && limit !== null) query.set('limit', String(limit));
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     if (status !== undefined && status !== null) query.set('status', status);
     if (createdAfter !== undefined && createdAfter !== null) {
       query.set('createdAfter', createdAfter);
+    }
+    if (createdBefore !== undefined && createdBefore !== null) {
+      query.set('createdBefore', createdBefore);
     }
     const suffix = query.size > 0 ? `?${query}` : '';
     const { body, headers } = await this.requestWithMeta(

@@ -95,6 +95,9 @@ class PlatformApiTest {
             "GET", "/v1/sessions/" + sessionId + "/runs?createdAfter=not-a-time",
             aliceToken, null, null).statusCode());
         assertEquals(400, send(
+            "GET", "/v1/sessions/" + sessionId + "/runs?createdBefore=not-a-time",
+            aliceToken, null, null).statusCode());
+        assertEquals(400, send(
             "POST", "/v1/sessions/" + sessionId + "/rename", aliceToken, null,
             "{\"title\":\"   \"}").statusCode());
 

@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.194）
+# 验收运行手册与当前状态（v0.195）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -150,6 +150,7 @@
 | PostgreSQL 备份/恢复演练重验（v0.192） | 通过（2026-12-28） | 当前树一次性 PostgreSQL 16（端口 55509）先跑全量 **326/326**，再 `pg_dump -Fc` → `agentx_restore` → `pg_restore`；恢复 schema V12、13 表行数一致（history=12），`POSTGRES BACKUP/RESTORE DRILL PASSED`，容器清理，日志 `target/postgres-backup-restore-v0192.log` |
 | Node 第二宿主 SDK limit 查询验收（v0.193） | 通过（2026-12-28） | 0.192 JAR 实跑 `EMBED SDK NODE HOST ACCEPTANCE PASSED`：`listEvents({limit:1})` 返回1条、`listApprovals({limit:1})` 仍空数组，输出 `listLimits=true`；run=run_ef4f11ee25fb4a928736c6ba8fbd20fe、lastSequence=7；仅验收无 Java 改动 |
 | 审批投票 limit 变更后的浏览器回归验收（v0.194） | 通过（2026-12-28） | 0.192 JAR 重跑真实无头浏览器 smoke exit 0：`chatIdempotencyReplayed=true`、`eventsLimitFiltered=true`、`approvalLimitFiltered=true`、`streamEventsTypeFiltered=true`、`lastSequence=7`、`theme=#111827`；仅验收无代码改动 |
+| run 列表 createdBefore 上界（v0.195） | 通过（2026-12-28） | `RunServiceTest` succeeded+createdBefore=base+2s 仅 run_b；`PlatformApiTest` invalid createdBefore 400；SDK query 含 createdBefore；Maven 326/322，Node 23；PostgreSQL 16（端口 55510）**326/326** 全绿并有日志 `target/postgres-acceptance-v0195.log` |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -179,7 +180,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.194.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.195.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -914,6 +915,11 @@ Node 仍 **23/23**（`target/node-v0180-*.log`）、tsc strict NodeNext exit 0�
 ## 150. 审批投票 limit 变更后的浏览器回归验收（已验证，v0.194）
 
 v0.190 修改 `ToolApprovalService.votes` 与 `ApprovalController.votes` 后，v0.191/192/193 依次完成实库恢复、备份恢复演练与 Node 宿主验收；v0.194 用当前 v0.192 JAR 再跑真实无头浏览器 smoke，确认既有 SDK/Web Component/iframe 路径无回归。`./scripts/verify-browser-embed-acceptance.ps1 -ServerJar agentx-server\target\agentx-server-0.192.0-SNAPSHOT.jar` exit 0：`chatIdempotencyReplayed=true`、`chatSendReturnedRun=true`、`chatIdentityGetters=true`、`eventsLimitFiltered=true`、`approvalLimitFiltered=true`、`streamEventsTypeFiltered=true`、`streamEventsTypeUnknownClosed=true`、`approvalStatusFiltered=true`、`approvalToolNameFiltered=true`、`sessionsTitleFiltered=true`、`runsCreatedAfterFiltered=true`、`a11ySemantics=true`、`axTreeSemantics=true`、`lastSequence=7`、`theme=#111827`、`browser=headless-windows`，日志 `target/browser-acceptance-v0194.log`（脚本未保留 run ID 行）。无代码改动；Maven 仍 v0.190 **326/322/4 skipped**，Node/tsc **23/23**、tsc 0，PostgreSQL v0.191 **326/326** 与 v0.192 恢复演练保持。
+
+## 151. run 列表 createdBefore 上界（已验证，v0.195）
+
+`GET /v1/sessions/{sessionId}/runs` 新增可选 `createdBefore`（带偏移 ISO-8601 instant，非法 400 指出字段）。`RunStore.listBySession` 新增七参重载 `(sessionId,beforeCreatedAt,beforeRunId,limit,status,createdAfter,createdBefore)`；旧六参/五参委托 null。`InMemoryRunStore` 用 `createdAt.isBefore(createdBefore)`、`JdbcRunStore` 用参数化 SQL `created_at < ?`；与 status/createdAfter/keyset/limit 继续 AND，ownership 等前置校验不变；`RunService.listRuns` 七参重载旧六参委托 null；`RunController.parseInstant(value,field)` 支持 createdAfter/createdBefore。SDK `listRuns(sessionId,{...createdAfter,createdBefore})` 仅在非 undefined/null 时按序附加 query，`.d.mts` 同步 `createdBefore?: string`。无 schema/迁移/游标/事件变化。
+测试扩展 `RunServiceTest`（succeeded + createdBefore=base+2s 仅 run_b）、`PlatformApiTest`（invalid createdBefore 400）与 SDK listRuns query（limit/status/createdAfter/createdBefore 编码一致）。默认 Maven **326 run / 322 pass / 4 skipped**（`target/maven-test-v0195.log`），Node **23/23**、tsc strict NodeNext exit 0（`target/node-v0195-*.log`）。真实 PostgreSQL 16 实库（Docker/WSL 已恢复）`verify-postgres.ps1 -HostPort 55510`：全量 **326 run / 326 pass / 0 skipped**，`PostgreSQL acceptance passed`，一次性容器清理，日志 `target/postgres-acceptance-v0195.log`。
 
 ## 解除阻塞后需要补的记录
 

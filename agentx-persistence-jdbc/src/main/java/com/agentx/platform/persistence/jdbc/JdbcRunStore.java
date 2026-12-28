@@ -486,6 +486,21 @@ public final class JdbcRunStore implements RunStore {
         RunStatus status,
         Instant createdAfter
     ) {
+        return listBySession(
+            sessionId, beforeCreatedAt, beforeRunId, limit, status,
+            createdAfter, null);
+    }
+
+    @Override
+    public List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
         if (limit < 1) {
             return List.of();
         }
@@ -500,6 +515,10 @@ public final class JdbcRunStore implements RunStore {
         if (createdAfter != null) {
             sql.append(" AND created_at > ?");
             arguments.add(JdbcValues.timestamp(createdAfter));
+        }
+        if (createdBefore != null) {
+            sql.append(" AND created_at < ?");
+            arguments.add(JdbcValues.timestamp(createdBefore));
         }
         if (beforeCreatedAt != null) {
             long before = JdbcValues.timestamp(beforeCreatedAt);

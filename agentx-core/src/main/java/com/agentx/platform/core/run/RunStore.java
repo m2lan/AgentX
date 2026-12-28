@@ -166,11 +166,29 @@ public interface RunStore {
         RunStatus status,
         Instant createdAfter
     ) {
-        if (createdAfter == null) {
+        return listBySession(
+            sessionId, beforeCreatedAt, beforeRunId, limit, status,
+            createdAfter, null);
+    }
+
+    /**
+     * Same keyset read, optionally narrowed by status and strict createdAt
+     * lower/upper bounds before limiting.
+     */
+    default List<AgentRun> listBySession(
+        String sessionId,
+        Instant beforeCreatedAt,
+        String beforeRunId,
+        int limit,
+        RunStatus status,
+        Instant createdAfter,
+        Instant createdBefore
+    ) {
+        if (createdAfter == null && createdBefore == null) {
             return listBySession(
                 sessionId, beforeCreatedAt, beforeRunId, limit, status);
         }
         throw new UnsupportedOperationException(
-            "Run createdAfter filtering is not supported");
+            "Run createdAt range filtering is not supported");
     }
 }

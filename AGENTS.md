@@ -338,6 +338,8 @@
 
 - 审批投票 limit 变更后的浏览器回归验收（v0.194）：在v0.190修改ToolApprovalService.votes/ApprovalController.votes并已过Maven+H2与PostgreSQL后，用当前v0.192 JAR运行verify-browser-embed-acceptance.ps1真实无头浏览器smoke退出0；chatIdempotencyReplayed=true、chatSendReturnedRun=true、chatIdentityGetters=true、eventsLimitFiltered=true、approvalLimitFiltered=true、streamEventsTypeFiltered=true、streamEventsTypeUnknownClosed=true、approvalStatusFiltered=true、approvalToolNameFiltered=true、sessionsTitleFiltered=true、runsCreatedAfterFiltered=true、a11ySemantics=true、axTreeSemantics=true、lastSequence=7、theme=#111827、browser=headless-windows；日志target/browser-acceptance-v0194.log（未保留run ID）。仅验收无代码改动；Maven326/322/4 skipped、Node23/tsc0、PG实库v0.191 326/326与v0.192演练保持。
 
+- run 列表 createdBefore 严格上界（v0.195）：GET /v1/sessions/{sessionId}/runs新增可选createdBefore（带偏移ISO-8601 instant否则400并指出字段）；RunStore.listBySession新增七参重载(...status,Instant createdAfter,Instant createdBefore)，旧六参/五参委托null；InMemory按createdAt.isBefore严格过滤、JdbcRunStore SQL created_at < ? 参数化；与status/createdAfter/keyset/limit继续AND，ownership/limit/cursor/status校验不变；RunService.listRuns七参重载旧六参委托；RunController.parseInstant(value,field)支持两个字段；SDK listRuns新增createdBefore非null时追加在createdAfter后，d.mts同步。测试RunServiceTest succeeded+createdBefore=base+2s仅run_b，PlatformApiTest invalid createdBefore 400，SDK query含编码的createdAfter后createdBefore；无schema/迁移/游标变化。默认Maven326/322/4 skipped、Node23/tsc0、PostgreSQL16端口55510 326/326全绿（v0195 logs）。
+
 ## 验证
 
 ```powershell

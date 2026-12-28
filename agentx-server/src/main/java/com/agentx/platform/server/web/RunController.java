@@ -78,12 +78,14 @@ public class RunController {
         @RequestParam(name = "limit", required = false) Integer limit,
         @RequestParam(name = "cursor", required = false) String cursor,
         @RequestParam(name = "status", required = false) String status,
-        @RequestParam(name = "createdAfter", required = false) String createdAfter
+        @RequestParam(name = "createdAfter", required = false) String createdAfter,
+        @RequestParam(name = "createdBefore", required = false) String createdBefore
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         RunPage page = runs.listRuns(
             principal, sessionId, limit, cursor, status,
-            createdAfter == null ? null : parseInstant(createdAfter));
+            createdAfter == null ? null : parseInstant(createdAfter, "createdAfter"),
+            createdBefore == null ? null : parseInstant(createdBefore, "createdBefore"));
         ResponseEntity.BodyBuilder response = ResponseEntity.ok();
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
@@ -91,12 +93,12 @@ public class RunController {
         return response.body(page.items().stream().map(ApiViews::run).toList());
     }
 
-    private static Instant parseInstant(String value) {
+    private static Instant parseInstant(String value, String field) {
         try {
             return OffsetDateTime.parse(value).toInstant();
         } catch (DateTimeParseException exception) {
             throw PlatformException.invalid(
-                "createdAfter must be an ISO-8601 timestamp with offset");
+                field + " must be an ISO-8601 timestamp with offset");
         }
     }
 

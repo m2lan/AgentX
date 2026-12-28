@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.194 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.195 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -193,3 +193,4 @@
 - **v0.192**：当前树重新执行 PostgreSQL 备份/恢复演练：326/326 实库测试、schema V12 与 13 表行数一致。
 - **v0.193**：Node 第二宿主 Echo 验收补充 `listEvents({limit:1})` 与 `listApprovals({limit:1})` 公开 SDK 查询检查。
 - **v0.194**：审批/投票 limit 变更后重跑真实浏览器 smoke，回归全绿。
+- **v0.195**：run 列表新增可选 `createdBefore` 严格上界，可与 createdAfter/status/cursor/limit 组合；SDK 同步。

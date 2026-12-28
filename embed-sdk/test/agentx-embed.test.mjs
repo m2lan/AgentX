@@ -186,6 +186,7 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
       limit: 25,
       status: 'failed',
       createdAfter: '2026-12-01T00:00:00Z',
+      createdBefore: '2026-12-31T00:00:00Z',
     });
     assert.deepEqual(first.items.map((item) => item.runId), ['run_1']);
     assert.equal(first.nextCursor, null);
@@ -201,7 +202,7 @@ test('listRuns sends optional query and unwraps the run cursor header', async ()
     assert.equal(seen[0].method, 'GET');
     assert.equal(seen[0].path, '/v1/sessions/sess_1/runs');
     assert.equal(seen[0].search,
-      '?limit=25&status=failed&createdAfter=2026-12-01T00%3A00%3A00Z');
+      '?limit=25&status=failed&createdAfter=2026-12-01T00%3A00%3A00Z&createdBefore=2026-12-31T00%3A00%3A00Z');
     assert.equal(seen[0].authorization, 'Bearer embed-token');
     assert.equal(seen[1].path, '/v1/sessions/sess_1/runs');
     assert.equal(seen[1].search, '?limit=1&cursor=next%2Fwith+space&status=succeeded');
