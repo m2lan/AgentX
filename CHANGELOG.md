@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.295 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.296 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -294,3 +294,4 @@
 - **v0.293**：0.291 JAR 与当前 SDK 的 Node 第二宿主验收再次通过。
 - **v0.294**：0.291 JAR 与当前 SDK 的 Edge、Chrome 浏览器 smoke 均通过。
 - **v0.295**：v0.294 当前树 package 测试 329（4 skipped），生成 0.294 JAR。
+- **v0.296**：0.294 JAR 与当前 SDK 的 Node 第二宿主验收再次通过。
