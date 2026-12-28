@@ -105,11 +105,11 @@ export class AgentXEmbedClient {
     return { body: parsed, headers: response.headers, status: response.status };
   }
 
-  createSession({ title, context } = {}) {
+  createSession({ title, context, signal } = {}) {
     const body = {};
     if (title !== undefined) body.title = title;
     if (context !== undefined) body.context = context;
-    return this.request('POST', '/v1/sessions', { body });
+    return this.request('POST', '/v1/sessions', { body, signal });
   }
 
   getSession(sessionId, { signal } = {}) {
@@ -124,11 +124,11 @@ export class AgentXEmbedClient {
    * Renames an owned session. The server still validates ownership and the
    * title constraints; the SDK forwards the title unchanged in a JSON body.
    */
-  renameSession(sessionId, title) {
+  renameSession(sessionId, title, { signal } = {}) {
     return this.request(
       'POST',
       `/v1/sessions/${encodeURIComponent(sessionId)}/rename`,
-      { body: { title } },
+      { body: { title }, signal },
     );
   }
 
@@ -264,7 +264,7 @@ export class AgentXEmbedClient {
     );
   }
 
-  startRun(sessionId, message, { idempotencyKey } = {}) {
+  startRun(sessionId, message, { idempotencyKey, signal } = {}) {
     return this.request(
       'POST',
       `/v1/sessions/${encodeURIComponent(sessionId)}/runs`,
@@ -273,6 +273,7 @@ export class AgentXEmbedClient {
         headers: {
           'Idempotency-Key': idempotencyKey ?? defaultIdempotencyKey(),
         },
+        signal,
       },
     );
   }
@@ -281,8 +282,12 @@ export class AgentXEmbedClient {
     return this.request('GET', `/v1/runs/${encodeURIComponent(runId)}`, { signal });
   }
 
-  cancelRun(runId) {
-    return this.request('POST', `/v1/runs/${encodeURIComponent(runId)}/cancel`);
+  cancelRun(runId, { signal } = {}) {
+    return this.request(
+      'POST',
+      `/v1/runs/${encodeURIComponent(runId)}/cancel`,
+      { signal },
+    );
   }
 
   listEvents(runId, { after, type, limit, signal } = {}) {
@@ -448,25 +453,27 @@ export class AgentXEmbedClient {
     return this.request('GET', '/v1/oauth/user-connections', { signal });
   }
 
-  startUserAuthorization(provider) {
+  startUserAuthorization(provider, { signal } = {}) {
     return this.request(
       'POST',
       `/v1/oauth/user-connections/${encodeURIComponent(provider)}/authorize`,
+      { signal },
     );
   }
 
-  completeUserAuthorization(provider, { state, code } = {}) {
+  completeUserAuthorization(provider, { state, code, signal } = {}) {
     return this.request(
       'POST',
       `/v1/oauth/user-connections/${encodeURIComponent(provider)}/complete`,
-      { body: { state, code } },
+      { body: { state, code }, signal },
     );
   }
 
-  revokeUserConnection(provider) {
+  revokeUserConnection(provider, { signal } = {}) {
     return this.request(
       'POST',
       `/v1/oauth/user-connections/${encodeURIComponent(provider)}/revoke`,
+      { signal },
     );
   }
 
@@ -573,7 +580,7 @@ export class AgentXEmbedClient {
   }
 
   async deliverAuditToolCalls({
-    runId, externalUserId, toolName, eventType, from, to, cursor,
+    runId, externalUserId, toolName, eventType, from, to, cursor, signal,
   } = {}) {
     const query = new URLSearchParams();
     if (runId !== undefined && runId !== null) query.set('runId', runId);
@@ -587,7 +594,7 @@ export class AgentXEmbedClient {
     if (cursor !== undefined && cursor !== null) query.set('cursor', cursor);
     const suffix = query.size > 0 ? `?${query}` : '';
     const { body, headers } = await this.requestWithMeta(
-      'POST', `/v1/audit/tool-calls/deliver${suffix}`);
+      'POST', `/v1/audit/tool-calls/deliver${suffix}`, { signal });
     return {
       delivered: body.delivered,
       rows: body.rows,
@@ -636,26 +643,28 @@ export class AgentXEmbedClient {
     );
   }
 
-  approve(runId, approvalId, { reason } = {}) {
+  approve(runId, approvalId, { reason, signal } = {}) {
     return this.request(
       'POST',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/approve`,
-      reason === undefined ? {} : { body: { reason } },
+      reason === undefined ? { signal } : { body: { reason }, signal },
     );
   }
 
-  reject(runId, approvalId, { reason } = {}) {
+  reject(runId, approvalId, { reason, signal } = {}) {
     return this.request(
       'POST',
       `/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}/reject`,
-      reason === undefined ? {} : { body: { reason } },
+      reason === undefined ? { signal } : { body: { reason }, signal },
     );
   }
 
-  decideBatch(decisions) {
-    return this.request('POST', '/v1/approvals/batch-decide', {
-      body: { decisions },
-    });
+  decideBatch(decisions, { signal } = {}) {
+    return this.request(
+      'POST',
+      '/v1/approvals/batch-decide',
+      { body: { decisions }, signal },
+    );
   }
 
   /**

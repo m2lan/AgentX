@@ -830,6 +830,50 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
   assert.equal(exported.text, '{}');
   assert.equal(readSignalCapture.length, 6);
   assert.ok(readSignalCapture.every((value) => value === readMethodsSignal));
+
+  const writeMethodsAbort = new AbortController();
+  const writeMethodsSignal = writeMethodsAbort.signal;
+  const writeSignalCapture = [];
+  const writeMethodsClient = new AgentXEmbedClient({
+    baseUrl: 'http://localhost',
+    token: 'embed-token',
+    fetch: async (_url, init) => {
+      writeSignalCapture.push(init.signal);
+      return new Response('{}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  await writeMethodsClient.createSession({ title: 'signal', signal: writeMethodsSignal });
+  await writeMethodsClient.renameSession('ses_1', 'renamed', { signal: writeMethodsSignal });
+  await writeMethodsClient.startRun('ses_1', 'hello', {
+    idempotencyKey: 'idem_signal',
+    signal: writeMethodsSignal,
+  });
+  await writeMethodsClient.cancelRun('run_1', { signal: writeMethodsSignal });
+  await writeMethodsClient.startUserAuthorization('provider_1', {
+    signal: writeMethodsSignal,
+  });
+  await writeMethodsClient.completeUserAuthorization('provider_1', {
+    state: 'state_1',
+    code: 'code_1',
+    signal: writeMethodsSignal,
+  });
+  await writeMethodsClient.revokeUserConnection('provider_1', {
+    signal: writeMethodsSignal,
+  });
+  await writeMethodsClient.deliverAuditToolCalls({ signal: writeMethodsSignal });
+  await writeMethodsClient.approve('run_1', 'apr_1', {
+    reason: 'ok',
+    signal: writeMethodsSignal,
+  });
+  await writeMethodsClient.reject('run_1', 'apr_1', { signal: writeMethodsSignal });
+  await writeMethodsClient.decideBatch([
+    { runId: 'run_1', approvalId: 'apr_1', decision: 'approve' },
+  ], { signal: writeMethodsSignal });
+  assert.equal(writeSignalCapture.length, 11);
+  assert.ok(writeSignalCapture.every((value) => value === writeMethodsSignal));
 });
 
 test('waitForRun polls until a terminal status and honours the timeout', async () => {

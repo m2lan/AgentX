@@ -128,9 +128,14 @@ export class AgentXEmbedClient {
   createSession(input?: {
     title?: string;
     context?: Record<string, unknown>;
+    signal?: AbortSignal;
   }): Promise<SessionView>;
   getSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<SessionView>;
-  renameSession(sessionId: string, title: string): Promise<SessionView>;
+  renameSession(
+    sessionId: string,
+    title: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<SessionView>;
   listSessions(options?: {
     limit?: number;
     cursor?: string;
@@ -182,10 +187,10 @@ export class AgentXEmbedClient {
   startRun(
     sessionId: string,
     message: string,
-    options?: { idempotencyKey?: string }
+    options?: { idempotencyKey?: string; signal?: AbortSignal }
   ): Promise<RunView>;
   getRun(runId: string, options?: { signal?: AbortSignal }): Promise<RunView>;
-  cancelRun(runId: string): Promise<RunView>;
+  cancelRun(runId: string, options?: { signal?: AbortSignal }): Promise<RunView>;
   listEvents(runId: string, options?: {
     after?: number;
     type?: string;
@@ -247,12 +252,18 @@ export class AgentXEmbedClient {
   ): AsyncGenerator<ApprovalVoteView, void, void>;
   getCurrentLimits(options?: { signal?: AbortSignal }): Promise<CurrentLimitsView>;
   listUserConnections(options?: { signal?: AbortSignal }): Promise<OAuthUserConnectionView[]>;
-  startUserAuthorization(provider: string): Promise<OAuthAuthorizationStartView>;
+  startUserAuthorization(
+    provider: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<OAuthAuthorizationStartView>;
   completeUserAuthorization(
     provider: string,
-    input: { state: string; code: string }
+    input: { state: string; code: string; signal?: AbortSignal }
   ): Promise<OAuthUserConnectionView>;
-  revokeUserConnection(provider: string): Promise<OAuthUserConnectionView>;
+  revokeUserConnection(
+    provider: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<OAuthUserConnectionView>;
   listAuditToolCalls(options?: {
     limit?: number;
     runId?: string;
@@ -304,6 +315,7 @@ export class AgentXEmbedClient {
     from?: string;
     to?: string;
     cursor?: string;
+    signal?: AbortSignal;
   }): Promise<{ delivered: boolean; rows: number; nextCursor: string | null }>;
   listPendingApprovals(options?: {
     limit?: number;
@@ -319,9 +331,12 @@ export class AgentXEmbedClient {
     pageSize?: number;
     signal?: AbortSignal;
   }): AsyncGenerator<ToolApprovalView, void, void>;
-  approve(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
-  reject(runId: string, approvalId: string, options?: { reason?: string }): Promise<ToolApprovalView>;
-  decideBatch(decisions: ApprovalDecisionInput[]): Promise<unknown>;
+  approve(runId: string, approvalId: string, options?: { reason?: string; signal?: AbortSignal }): Promise<ToolApprovalView>;
+  reject(runId: string, approvalId: string, options?: { reason?: string; signal?: AbortSignal }): Promise<ToolApprovalView>;
+  decideBatch(
+    decisions: ApprovalDecisionInput[],
+    options?: { signal?: AbortSignal }
+  ): Promise<unknown>;
   streamRun(
     runId: string,
     options?: { after?: number; signal?: AbortSignal; type?: string }

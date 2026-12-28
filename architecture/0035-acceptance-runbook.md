@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.234）
+# 验收运行手册与当前状态（v0.235）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -190,6 +190,7 @@
 | 其余 SDK 列表与迭代器 AbortSignal（v0.232） | 通过（2026-12-28） | sessions/runs/ownedRuns/approvals/votes/audit/pending 的 list/page/迭代均透传 signal；共享 cursor helper 每轮 throwIfAborted；Node 25/25、tsc 0；Edge 浏览器复验 exit 0 |
 | Chrome 当前树 AbortSignal 回归（v0.233） | 通过（2026-12-28） | 显式 Chrome 159 对当前 v0.232 SDK/验收页与 0.225 JAR 运行完整真实无头 smoke，exit 0，`browserName=chrome`；无源码/测试改动 |
 | 其余 SDK 读取方法 AbortSignal（v0.234） | 通过（2026-12-28） | `getSession`/`getApproval`/`getCurrentLimits`/`listUserConnections`/`summarizeAuditToolCalls`/`exportAuditToolCalls` 接受 signal 并透传到 fetch；Node 断言 6 次同一 signal；Node 25/25、tsc 0；Edge 复验 exit 0 |
+| SDK 写请求 AbortSignal 覆盖（v0.235） | 通过（2026-12-28） | createSession/renameSession/startRun/cancelRun/OAuth 授权三方法/deliverAuditToolCalls/approve/reject/decideBatch 接受 signal 并透传到 fetch；Node 断言 11 次同一 signal；Node 25/25、tsc 0；Edge 复验 exit 0 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -219,7 +220,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.234.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.235.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -1135,6 +1136,11 @@ v0.230–v0.232 修改 SDK signal 传播/迭代器取消后仅 Edge 复验；本
 
 新增 `signal`：`getSession(sessionId,{signal}={})`、`getApproval(runId,approvalId,{signal}={})`、`getCurrentLimits({signal}={})`、`listUserConnections({signal}={})`、`summarizeAuditToolCalls({...,signal})`、`exportAuditToolCalls({...,signal})`（直接在 `this.fetch(...init)` 加 signal）。返回结构/URL/鉴权/错误处理不变；`.d.mts`/README 同步。未改 start/rename/cancel/审批决定/OAuth 授权完成/撤销/audit deliver 等写请求。
 Node 事件用例追加（总 25 不变）：自定义 fetch 捕获 `init.signal` 并返回 200 `{}`，依次调用上述 6 个方法，断言捕获 6 次且全部等于同一 controller.signal，`exportAuditToolCalls` 文本正常返回。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0234-*.log`。0.225 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0234-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_f5173d17e8f249daabb91696ad6de6dd`、`chatRun=run_3022189c33d74f6da050bb0fab3a09b1`、`iframeRun=run_eca144bd0de2451a9cfb23ef3a3bbac8`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
+
+## 191. SDK 写请求 AbortSignal 覆盖（已验证，v0.235）
+
+新增可选 `signal` 并透传到 `request`/`requestWithMeta`/fetch：`createSession({title,context,signal})`、`renameSession(sessionId,title,{signal})`、`startRun(sessionId,message,{idempotencyKey,signal})`、`cancelRun(runId,{signal})`、`startUserAuthorization(provider,{signal})`、`completeUserAuthorization(provider,{state,code,signal})`、`revokeUserConnection(provider,{signal})`、`deliverAuditToolCalls({...,signal})`、`approve/reject(runId,approvalId,{reason,signal})`、`decideBatch(decisions,{signal})`。只改变可选参数/透传，不改变 URL、body、鉴权、幂等键、审批/权限/服务端状态语义；客户端 abort 仅中止本地 fetch，不能撤销已发送的写请求；`.d.mts`/README 同步，Chat 现有调用不带 signal 行为不变。
+Node 事件用例追加（总 25 不变）：自定义 fetch 返回 200 `{}` 捕获 `init.signal`，依次调用 11 个方法，断言捕获 11 次且均等于同一 controller.signal。Node **25/25**、tsc strict NodeNext exit 0，日志 `target/node-v0235-*.log`。0.225 JAR Edge 浏览器复验 exit 0，`target/browser-acceptance-v0235-full.log`：`BROWSER SDK ACCEPTANCE PASSED`、`browserName=msedge`、`sdkRun=run_4adff667fec345eab858ab1f880abddb`、`chatRun=run_019fb13826bd4a5a8d2d245bcdcc8f1a`、`iframeRun=run_4e5bda4f6f734e76a97413bbf68defe1`。无 Java 改动：Maven 沿用 v0.225 **329/325/4 skipped**；PostgreSQL 16 沿用 v0.225 **329/329**（端口 55526）。
 
 ## 解除阻塞后需要补的记录
 
