@@ -139,6 +139,15 @@ class PlatformApiTest {
         assertEquals(200, limitedEvents.statusCode(), limitedEvents.body());
         assertTrue(limitedEvents.body().contains("\"sequence\":3"));
         assertTrue(!limitedEvents.body().contains("\"sequence\":4"));
+        assertEquals("3", limitedEvents.headers()
+            .firstValue("X-AgentX-Run-Event-Next-After").orElse(null));
+        HttpResponse<String> finalEventPage = send(
+            "GET", "/v1/runs/" + runId + "/events?after=3&type=message.delta&limit=50",
+            aliceToken, null, null);
+        assertEquals(200, finalEventPage.statusCode(), finalEventPage.body());
+        assertTrue(finalEventPage.body().contains("\"sequence\":4"));
+        assertTrue(finalEventPage.headers()
+            .firstValue("X-AgentX-Run-Event-Next-After").isEmpty());
         assertEquals(400, send(
             "GET", "/v1/runs/" + runId + "/events?limit=0",
             aliceToken, null, null).statusCode());

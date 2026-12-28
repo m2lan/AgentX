@@ -581,6 +581,22 @@ public final class RunService {
         String requestedType,
         Integer requestedLimit
     ) {
+        return eventsAfterPage(
+            principal, runId, afterSequence, requestedType, requestedLimit).items();
+    }
+
+    /**
+     * Same filtered read as {@link #eventsAfter(Principal, String, long, String, Integer)},
+     * additionally returning the last returned sequence when a requested page
+     * size was exceeded so the caller can continue with {@code after}.
+     */
+    public RunEventPage eventsAfterPage(
+        Principal principal,
+        String runId,
+        long afterSequence,
+        String requestedType,
+        Integer requestedLimit
+    ) {
         requireOwned(principal, runId);
         String type = null;
         if (requestedType != null) {
@@ -600,9 +616,10 @@ public final class RunService {
             filtered = events.stream().filter(event -> filter.equals(event.type())).toList();
         }
         if (requestedLimit != null && filtered.size() > requestedLimit) {
-            return filtered.subList(0, requestedLimit);
+            List<RunEvent> page = filtered.subList(0, requestedLimit);
+            return new RunEventPage(page, page.get(page.size() - 1).sequence());
         }
-        return filtered;
+        return new RunEventPage(filtered, null);
     }
 
     public AgentRun cancel(Principal principal, String runId) {

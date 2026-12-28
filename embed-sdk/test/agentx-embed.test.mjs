@@ -458,7 +458,13 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
         path: request.url,
         authorization: request.headers.authorization,
       });
-      json(response, 200, [{ sequence: 3, type: 'run.completed' }]);
+      const limitOne = new URL(request.url, 'http://localhost')
+        .searchParams.get('limit') === '1';
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        ...(limitOne ? { 'X-AgentX-Run-Event-Next-After': '3' } : {}),
+      });
+      response.end(JSON.stringify([{ sequence: 3, type: 'run.completed' }]));
       return;
     }
     seenPath = request.url;
@@ -496,6 +502,18 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
       type: 'run.completed',
       limit: 1,
     }), [{ sequence: 3, type: 'run.completed' }]);
+    assert.deepEqual(await client.listEventsPage('run_1', {
+      after: 2,
+      type: 'run.completed',
+      limit: 1,
+    }), {
+      items: [{ sequence: 3, type: 'run.completed' }],
+      nextAfter: 3,
+    });
+    assert.deepEqual(await client.listEventsPage('run_1', { after: 3 }), {
+      items: [{ sequence: 3, type: 'run.completed' }],
+      nextAfter: null,
+    });
     assert.deepEqual(listCalls, [
       { path: '/v1/runs/run_1/events', authorization: 'Bearer embed-token' },
       { path: '/v1/runs/run_1/events?after=2', authorization: 'Bearer embed-token' },
@@ -503,6 +521,11 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
         path: '/v1/runs/run_1/events?after=2&type=run.completed&limit=1',
         authorization: 'Bearer embed-token',
       },
+      {
+        path: '/v1/runs/run_1/events?after=2&type=run.completed&limit=1',
+        authorization: 'Bearer embed-token',
+      },
+      { path: '/v1/runs/run_1/events?after=3', authorization: 'Bearer embed-token' },
     ]);
     for await (const event of client.streamRun('run_1', {
       after: 2,

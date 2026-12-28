@@ -356,6 +356,8 @@
 
 - 真实浏览器 owned run 列表验收（v0.203）：browser-host.html在run createdBefore检查后调用client.listOwnedRuns({limit:50,status:'succeeded',createdAfter:now-5m,createdBefore:now+1h})并断言items含started.runId；调用listOwnedRuns({limit:50,createdBefore:'not-a-time'})捕获断言400/invalid_request；报告新增ownedRunsListed=true。仅验收无生产改动；0.202 JAR实跑exit0（日志未保留run ID，target/browser-acceptance-v0203.log，ownedRunsListed=true/runsCreatedBeforeFiltered=true/chatIsSendingState=true/chatIdempotencyReplayed=true/eventsLimitFiltered=true/approvalLimitFiltered=true/lastSequence=7/theme=#111827）。无Java改动，Maven沿用v0.202 326/322/4 skipped、Node/tsc23/0、PG v0.202 326/326（55512）保持。
 
+- run events 截断后续 sequence（v0.204）：新增core record RunEventPage(items,nextAfter)；RunService.eventsAfterPage复用requireOwned/after/type/limit校验，过滤后filtered.size()>limit则前limit条且nextAfter=最后sequence否则null；旧eventsAfter委托items()行为不变。RunController.events返回ResponseEntity<List<RunEvent>>：无过滤参数runs.events无头；否则eventsAfterPage，仅nextAfter!=null设X-AgentX-Run-Event-Next-After；NEXT_EVENT_AFTER_HEADER加入CORS exposedHeaders不使用*或credentials。SDK listEventsPage(runId,{after,type,limit})用requestWithMeta返回{items,nextAfter}（无头null），旧listEvents不变，d.mts/README同步。测试PlatformApiTest截断header=3、后续limit50无头；SDK mock limit1头断言{items,nextAfter:3}与无头null并保留listEvents query/Auth/SSE断言。不是授权凭证，不改scope；无schema/迁移/事件字段。默认Maven326/322/4 skipped、Node23/tsc0、PG16端口55513 326/326全绿（v0204 logs）。
+
 ## 验证
 
 ```powershell

@@ -132,7 +132,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 只对 run 所属用户返回运行视图，否则 `404`。
 
-### GET /v1/runs/{runId}/events（v0.154 增加可选 after；v0.173 增加 type；v0.183 增加 limit）
+### GET /v1/runs/{runId}/events（v0.154 增加可选 after；v0.173 增加 type；v0.183 增加 limit；v0.204 增加截断后续 sequence 响应头）
 
 只对 run 所属用户返回已记录事件的 JSON 数组，否则 `404`：
 
@@ -150,7 +150,7 @@ worker 对 `RUNNING` run 持有短租约并持续续租。若进程失联导致�
 
 `run.failed` 的 `error` 是给调用方的摘要；失败原因的内部细节不应直接暴露到公共事件。
 
-v0.154 可选 `after=<sequence>`：只返回持久化 sequence 严格大于该值的公共事件（仍是 `RunEvent[]`，按 sequence 升序），省略时返回全部事件；非法或负数 `after` 返回 400；run 不存在/不属于当前主体仍返回 404。v0.173 另可选 `type`：trim 后必须为 1–64 字符，否则 400；在相同的 run owner 校验之后按事件 `type` 精确过滤，可与 after 同时使用（AND）；未知类型返回空数组，不报错。v0.183 另可选 `limit`：必须为 1–500 的整数，否则 400；在 after/type 过滤后按原 sequence 升序返回前 N 条，不新增响应头/字段；若返回 N 条可能仍有后续，调用方可用最后一条的 `sequence` 作为下一次 `after`。它复用既有 `eventsAfter` 读取与公共事件模型，不新增权限、字段、事件或迁移。
+v0.154 可选 `after=<sequence>`：只返回持久化 sequence 严格大于该值的公共事件（仍是 `RunEvent[]`，按 sequence 升序），省略时返回全部事件；非法或负数 `after` 返回 400；run 不存在/不属于当前主体仍返回 404。v0.173 另可选 `type`：trim 后必须为 1–64 字符，否则 400；在相同的 run owner 校验之后按事件 `type` 精确过滤，可与 after 同时使用（AND）；未知类型返回空数组，不报错。v0.183 另可选 `limit`：必须为 1–500 的整数，否则 400；在 after/type 过滤后按原 sequence 升序返回前 N 条。v0.204 起，若因 limit 截断，响应头 `X-AgentX-Run-Event-Next-After` 给出本次最后返回事件的 sequence，可直接作为下一次 `after`；无截断/未带 limit 时不返回该头，响应体仍兼容 `RunEvent[]`。该头由 CORS exposedHeaders 暴露（不使用 `*`），不是授权凭证；它复用既有 `eventsAfter` 读取与公共事件模型，不新增字段、事件、权限、表或迁移。
 
 `tool.call.started` 表示模型发起了工具调用；之后会有一个 `tool.call.completed` 或 `tool.call.failed`。`tool.call.failed` 的公共 `error` 固定为 `"Tool call failed"`，工具失败不必然终止 run，模型仍可解释失败并完成回复。`data` 只包含 `toolCallId` 与 `toolName`；工具参数、原始工具结果、模型思考块都不会进入公共事件。工具事件同样受 worker 租约和取消 fencing 约束。
 

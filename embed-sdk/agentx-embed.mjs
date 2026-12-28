@@ -217,6 +217,23 @@ export class AgentXEmbedClient {
     );
   }
 
+  async listEventsPage(runId, { after, type, limit } = {}) {
+    const query = new URLSearchParams();
+    if (after !== undefined && after !== null) query.set('after', String(after));
+    if (type !== undefined && type !== null) query.set('type', type);
+    if (limit !== undefined && limit !== null) query.set('limit', String(limit));
+    const suffix = query.size > 0 ? `?${query}` : '';
+    const { body, headers } = await this.requestWithMeta(
+      'GET',
+      `/v1/runs/${encodeURIComponent(runId)}/events${suffix}`,
+    );
+    const rawNextAfter = headers.get('X-AgentX-Run-Event-Next-After');
+    return {
+      items: body,
+      nextAfter: rawNextAfter == null ? null : Number(rawNextAfter),
+    };
+  }
+
   listApprovals(runId, { status, toolName, limit } = {}) {
     const query = new URLSearchParams();
     if (status !== undefined && status !== null) query.set('status', status);
