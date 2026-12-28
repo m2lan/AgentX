@@ -312,6 +312,8 @@
 
 - Node 第二宿主 SDK 验收再跑（v0.181）：在 v0.177-v0.180 的 SDK/组件改动后，用含v0.176修复的0.175 JAR运行 verify-embed-sdk-acceptance.ps1（临时Echo+SQLite+loopback，finally清理）；EMBED SDK NODE HOST ACCEPTANCE PASSED，session=sess_7559b5ed36014dad891660c41aba4332，run=run_45cf977d70e9432cb4bcc602a50d74d2，terminal=run.completed，lastSequence=7。日志target/embed-sdk-acceptance-v0181.log；无生产/测试改动，Maven/PG沿用前值（Maven326/322/4 skipped、Node23/tsc0、PG最后成功v0.175 326/326）。
 
+- 当前树 Maven/Node 基线重验（v0.182）：在 v0.181 后重新运行 mvn -s target\local-build-settings.xml test 与全部4个Node测试文件，无生产/测试改动：Maven326 run/322 pass/0 failures/0 errors/4 skipped（target/maven-test-v0182.log），Node23/23（target/node-v0182-*.log）；PostgreSQL因Docker Desktop engine不可用未重跑，最后成功仍v0.175的326/326（55505）。
+
 ## 验证
 
 ```powershell

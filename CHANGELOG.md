@@ -1,6 +1,6 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.181 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.182 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
 
 ## 运行与治理基础（v0.12–v0.22）
 
@@ -180,3 +180,4 @@
 - **v0.179**：`<agentx-chat>.cancel()` 成功时返回服务端取消操作的 `RunView`。
 - **v0.180**：`<agentx-chat>` 增加公开只读 `sessionId`/`runId` getter，浏览器 smoke 验证与完成 run 一致。
 - **v0.181**：在 SDK/组件增量后再次运行 Node 第二宿主 SDK 验收，Echo 流式 run 端到端通过。
+- **v0.182**：当前树重新运行默认 Maven 与全部 Node 测试，326/322/4 skipped 与 23/23 通过。
