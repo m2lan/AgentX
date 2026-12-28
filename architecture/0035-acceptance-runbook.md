@@ -1,4 +1,4 @@
-# 验收运行手册与当前状态（v0.179）
+# 验收运行手册与当前状态（v0.180）
 
 - 日期：2026-12-25
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
@@ -135,6 +135,7 @@
 | Web Component sendMessage 返回最终 RunView（v0.177） | 通过（2026-12-28） | chat 单测断言 `sendMessage('hello')` resolve 值与 `agentx-run-complete` 详情一致；真实浏览器新增 `chatSendReturnedRun=true`；Node 23/tsc 0，无 Java 改动 |
 | 浏览器 SSE 未知 type 与 401 错误协商验收（v0.178） | 通过（2026-12-28） | 真实浏览器新增 `streamEventsTypeUnknownClosed=true`（未知 type 无 data 并正常结束）、`sseErrorNegotiation=true`（无效 token SSE Accept 得 401 `unauthenticated` JSON）；脚本 exit 0；仅验收无生产改动 |
 | Web Component cancel 返回服务端 RunView（v0.179） | 通过（2026-12-28） | chat Escape 取消测试 mock cancelRun 返回 `cancelled` RunView，断言 Escape 调用一次、`await cancel()` 返回同一 RunView且再次调用；Node 23/tsc 0；无 Java 改动 |
+| Web Component sessionId/runId 只读 getter（v0.180） | 通过（2026-12-28） | chat resume 测试断言 getter 为 sess_resume/run.runId且newSession后null；真实浏览器 `chatIdentityGetters=true`（getter与chatRun一致）；Node 23/tsc 0；无 Java 改动 |
 | 迁移脚本 SHA-256 校验（H2/SQLite，v0.56） | 通过（2026-12-25） | `SchemaMigrationTest` 14 个：11 条校验历史、篡改 V1 checksum 拒绝启动、恢复后可启动、缺失行回填；还覆盖 SQLite 重启与多次 migrate；不是签名/恶意 DBA 防护 |
 | 嵌入 SDK 第二宿主（Node 22）无头验收 | 通过（2026-12-25） | `scripts/verify-embed-sdk-acceptance.ps1` 启动真实 Echo 服务；Node 宿主签发 embed token 后仅用 SDK：`run_a03d8c558eb846eaaaf9809f2afaac80` completed，`message.delta=4`，回复 `AgentX echo: hello embed sdk` |
 | PostgreSQL 16 实库验收 | 通过（2026-12-25） | Docker Desktop 启动后运行 `./scripts/verify-postgres.ps1 -HostPort 55482 -MavenRepoLocal ...`（一次性 `postgres:16-alpine` 容器，已清理）：全量 **326 run / 326 pass / 0 fail / 0 error / 0 skipped**；`PostgreSQL acceptance passed against jdbc:postgresql://127.0.0.1:55482/agentx_test` |
@@ -164,7 +165,7 @@ mvn -s target\local-build-settings.xml test
 $env:AGENTX_SIGNING_SECRET = "<至少 32 字节的随机值>"
 $env:AGENTX_ADMIN_KEY = "<至少 24 字符的随机值>"
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.179.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.180.0-SNAPSHOT.jar
 ```
 
 2. 在另一个终端执行 smoke（管理密钥只走环境变量/参数，不写进脚本或日志）：
@@ -829,6 +830,11 @@ SDK `listEvents(runId,{after,type})` 仅非 undefined/null 时依次附加 after
 
 `<agentx-chat>.cancel()`：无 `_client`/`_runId`/`_sending` 时返回 `null`；调用 `client.cancelRun` 后保存并返回服务端 `RunView`（仍设置 `_statusText('Cancelling…')`）；请求抛错时按既有行为 `_dispatchError(error)` 并返回 `null`。原 SSE 终态事件、取消按钮/Escape 快捷键与 DOM 行为不变；`agentx-chat.d.mts` 改 `cancel(): Promise<RunView | null>`，embed README 同步。无服务端/API/DB 改动。
 `agentx-chat.test.mjs` 的 Escape 取消测试让 mock `cancelRun` 返回 `{runId:'run_chat',status:'cancelled'}`，验证 Escape 仍调用一次后，直接 `await element.cancel()` 断言返回 same object 且调用两次。Node 全量 **23/23**（`target/node-v0179-*.log`），tsc strict NodeNext exit 0；无 Java 改动：Maven 沿用 v0.176 **326/322/4 skipped**，PG 沿用最后成功 v0.175 **326/326**（Docker Desktop 引擎仍不可用，未重跑 PG）。
+
+## 136. Web Component sessionId/runId 只读 getter（已验证，v0.180）
+
+`AgentXChatElement` 增加公开只读 getter：`sessionId` 优先 `_sessionId`，其次 trim 后的 `session-id` 属性，均空为 null；`runId` 返回 `_runId` 或 null；`newSession()` 后两者 null。不暴露 token/client、无 setter/服务端 API，既有 sendMessage/cancel/事件/DOM 行为不变；`agentx-chat.d.mts` 加 `readonly sessionId/runId: string | null`。测试 `agentx-chat.test.mjs` resume 流程断言 `sessionId==='sess_resume'`、`runId===run.runId` 及 newSession 归空；`browser-host.html` 在聊天完成后断言 getter 与 chatRun 一致并输出 `chatIdentityGetters=true`。
+Node 仍 **23/23**（`target/node-v0180-*.log`）、tsc strict NodeNext exit 0。真实浏览器（0.175 JAR 含 v0.176 修复）exit 0：`chatRun=run_18421521010a4aaba55d38ddd2342583`、`iframeRun=run_38533e3536444afd8830b3a1f4c95f7d`，`chatIdentityGetters=true`、`chatSendReturnedRun=true`、`streamEventsTypeUnknownClosed=true`、`sseErrorNegotiation=true`、`theme=#111827`，日志 `target/browser-acceptance-v0180.log`（首行未含 sdkRun 值；退出 0 与结果字段为准）。无 Java 改动：Maven 沿用 v0.176 **326/322/4 skipped**；PG 因 Docker Desktop 引擎不可用沿用最后成功 v0.175 **326/326**（端口 55505）。
 
 ## 解除阻塞后需要补的记录
 

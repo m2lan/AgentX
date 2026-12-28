@@ -308,6 +308,8 @@
 
 - Web Component cancel 返回服务端 RunView（v0.179）：AgentXChatElement.cancel 无client/runId/sending返回null；调用client.cancelRun后保存并return服务端RunView（仍statusText Cancelling…）；异常dispatchError后return null。SSE终态/取消按钮/Escape/DOM不变。agentx-chat.d.mts cancel():Promise<RunView|null>，embed README同步。chat Escape test mock cancelRun返回{runId:'run_chat',status:'cancelled'}，验证Escape调用一次后await element.cancel() deepEqual且调用两次。Node23/tsc0（node-v0179 logs），无Java改动，Maven/PG沿用v0.176前值（PG最后成功v0.175 326/326）。
 
+- Web Component sessionId/runId 只读 getter（v0.180）：AgentXChatElement新增 get sessionId（_sessionId || trim(session-id attr) || null）与 get runId（_runId||null）；不暴露token/client、无setter/服务端API；既有sendMessage/cancel/事件/DOM不变；d.mts readonly sessionId/runId:string|null。chat resume测试断言 getter在恢复属性时为sess_resume/run.runId且newSession后均null；browser-host.html聊天完成后断言与chatRun一致，报告chatIdentityGetters=true。Node23/tsc0（node-v0180），真实浏览器exit0（chatRun=run_18421521010a4aaba55d38ddd2342583，iframeRun=run_38533e3536444afd8830b3a1f4c95f7d，v0180；日志无sdkRun首行但exit0/全结果true），无Java改动，Maven/PG沿用前值（PG最后成功v0.175 326/326）。
+
 ## 验证
 
 ```powershell

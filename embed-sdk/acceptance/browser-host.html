@@ -412,6 +412,9 @@ try {
   }
   if (chatRun.status !== 'succeeded') throw new Error('chat run did not succeed');
   if (chatRun.reply !== expectedReply) throw new Error('chat reply did not match expected');
+  if (chat.sessionId !== chatRun.sessionId || chat.runId !== chatRun.runId) {
+    throw new Error('chat identity getters did not match the completed run');
+  }
   if (!chatRoot.querySelector('.bubble.user') || !chatRoot.querySelector('.bubble.assistant')) {
     throw new Error('chat component did not render both bubbles');
   }
@@ -544,6 +547,7 @@ try {
     `sdkRenamed=true`,
     `chatRenamed=true`,
     `chatSendReturnedRun=true`,
+    `chatIdentityGetters=true`,
     `imeEnterGuarded=true`,
     `a11ySemantics=true`,
     `axTreeSemantics=true`,

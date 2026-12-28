@@ -227,11 +227,15 @@ test('session-id attribute resumes an owned session and newSession clears it', a
   assert.equal(requests[0].path, '/v1/sessions/sess_resume/runs');
   assert.equal(requests.some((request) => request.method === 'POST'
     && request.path === '/v1/sessions'), false);
+  assert.equal(element.sessionId, 'sess_resume');
+  assert.equal(element.runId, run.runId);
   assert.ok(element.constructor.observedAttributes.includes('session-id'));
   assert.equal(element.shadowRoot.textContent.includes('embed-token'), false);
 
   element.newSession();
   assert.equal(element.hasAttribute('session-id'), false);
+  assert.equal(element.sessionId, null);
+  assert.equal(element.runId, null);
   element.remove();
 });
 

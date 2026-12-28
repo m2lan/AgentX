@@ -24,6 +24,8 @@ export interface AgentXChatEventMap {
 
 export class AgentXChatElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
+  readonly sessionId: string | null;
+  readonly runId: string | null;
   newSession(): void;
   cancel(): Promise<RunView | null>;
   sendMessage(text?: string): Promise<RunView | null>;

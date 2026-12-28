@@ -233,6 +233,16 @@ export class AgentXChatElement extends BaseElement {
     }));
   }
 
+  get sessionId() {
+    return this._sessionId
+      || (this.getAttribute('session-id') || '').trim()
+      || null;
+  }
+
+  get runId() {
+    return this._runId;
+  }
+
   newSession() {
     this._abort?.abort();
     this._sessionId = null;
