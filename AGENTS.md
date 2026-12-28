@@ -456,6 +456,8 @@
 
 - 校验加固后Node第二宿主复验（v0.253）：v0.250–v0.252为SDK构造加baseUrl userinfo/query/fragment、空白token与CR/LF token校验，为iframe配置加base-url与换行token校验；用当前v0.252 SDK与0.244.0 JAR再次运行scripts\verify-embed-sdk-acceptance.ps1确认合法baseUrl/token完整路径不受影响。日志target/node-host-v0253.log：EMBED SDK NODE HOST ACCEPTANCE PASSED、exit0、run=run_dd36dff927ea45869ce04eac5c927f1e、terminal=run.completed、events={"run.queued":1,"run.started":1,"message.delta":4,"run.completed":1}、lastSequence=7、listLimits=true、reply=AgentX echo: hello embed sdk。脚本自启停临时Echo服务/临时SQLite/token并finally清理；本轮不改代码/测试。Node沿用v0.252 25/25/tsc0；Maven v0.245当前树329/325/4 skipped；PG v0.241 329/329/0 skipped；浏览器沿用v0.252 Edge日志。该验收是Node无头API验收，不代表真实外部MCP/业务系统、浏览器iframe沙箱或可访问性。
 
+- 校验加固后Chrome回归（v0.254）：v0.250–v0.252为SDK/iframe添加baseUrl userinfo/query/fragment、空白token、CR/LF token校验；Edge已复验，本轮用当前v0.253 SDK/验收页与0.244.0 JAR，以-BrowserPath指定Chrome159.0.8154.113运行完整真实无头smoke（SDK session/run/SSE/events、审批、chat、iframe、列表迭代器），无源码/测试/配置改动。日志target/browser-acceptance-v0254-chrome-full.log：BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_0132faed249b4c95af0bddb2fddf2e9b、chatRun=run_35183fa956624bbabe133e5b12f25931、iframeRun=run_8d2f25e067d048499354dedb2cc0d807，exit0。与Edge v0.252复验target/browser-acceptance-v0252-full.log共同覆盖双浏览器。无Java/SDK/测试改动：Node沿用v0.252 25/25/tsc0；Maven沿用v0.245当前树329/325/4 skipped；PG沿用v0.241 329/329/0 skipped；Node第二宿主沿用v0.253日志。
+
 ## 验证
 
 ```powershell
