@@ -492,6 +492,8 @@
 
 - API no-store策略后双浏览器回归（v0.271）：v0.270为/v1/**增加Cache-Control:no-store interceptor并通过Maven H2测试；本轮以含该改动的0.269.0 JAR（maven-package-v0270产物）和当前v0.270 SDK/验收页确认真实浏览器完整smoke通过（流式SSE与普通请求路径未受响应头策略影响），Playwright Node v22.13.1置于PATH。Edge target/browser-acceptance-v0271-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=msedge、sdkRun=run_c00fb9ff603a4c1eab474eccf866bd00、chatRun=run_c8a1dd2ebba24d638e019ace380ded9f、iframeRun=run_d91d2f966f8c49bd901d0111d833e78a）；Chrome target/browser-acceptance-v0271-chrome-full.log（BROWSER SDK ACCEPTANCE PASSED、browserName=chrome、sdkRun=run_5ba640d8496a46c9a60b280c596862f7、chatRun=run_4110a93aa7f84794a468cd8262f6bced、iframeRun=run_21f9db7445434d3d99f311cda72af80a），均exit0。本轮不改代码/测试；Node沿用v0.268 25/25/tsc0；Maven沿用v0.270当前树329/325/4 skipped；PG沿用v0.263/264 329/329/0 skipped。
 
+- SSE fetch加固测试覆盖（v0.272）：v0.268为普通请求与streamRun SSE fetch都设置cache:'no-store'、redirect:'error'，既有Node测试仅断言普通listSessions请求init。现于SSE关键测试包装fetch捕获streamRun init并委托globalThis.fetch，在流读取后断言streamInit.cache==='no-store'、streamInit.redirect==='error'。不改运行时/服务端/API/DB。Node25/25（SDK12+chat7+iframe config4+iframe host2）、tsc strict NodeNext exit0；日志target/node-v0272-*.log（Node v22.13.1）。运行时沿用v0.268；服务端沿用v0.270当前树Maven329/325/4 skipped、PG16沿用v0.263/264 329/329/0 skipped；Edge/Chrome沿用v0.271当前树no-store双浏览器日志。
+
 ## 验证
 
 ```powershell

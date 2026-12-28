@@ -649,13 +649,23 @@ test('streamRun parses chunk-split SSE data and listEvents resumes with after', 
     response.write('id: 3\ndata: {"sequence":3,"type":"run.completed"}\n\n');
     response.end();
   }, async (baseUrl) => {
-    const client = new AgentXEmbedClient({ baseUrl, token: 'embed-token' });
+    let streamInit = null;
+    const client = new AgentXEmbedClient({
+      baseUrl,
+      token: 'embed-token',
+      fetch: async (url, init) => {
+        if (String(url).includes('/events/stream')) streamInit = init;
+        return globalThis.fetch(url, init);
+      },
+    });
     const events = [];
     for await (const event of client.streamRun('run_1', { after: 2 })) {
       events.push(event);
     }
     assert.equal(seenAuth, 'Bearer embed-token');
     assert.equal(seenPath, '/v1/runs/run_1/events/stream?after=2');
+    assert.equal(streamInit.cache, 'no-store');
+    assert.equal(streamInit.redirect, 'error');
     assert.deepEqual(events, [
       { sequence: 1, type: 'run.started' },
       { sequence: 2, type: 'message.delta', text: 'hel' },
