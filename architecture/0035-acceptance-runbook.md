@@ -13,9 +13,9 @@
 | V21 跨实例登录限流 | 通过 | `JdbcConsoleLoginRateLimiterTest`（H2 + SQLite）、`SchemaMigrationTest` V20→V21、`PostgresJdbcAcceptanceTest` 双实例共享桶断言；`verify-docker-compose.ps1` 经反代第 6 次登录失败返回 `429`。 |
 | OIDC/SSO | 通过（回环 IdP） | `OidcConsoleAuthTest` 11 项：RS256/ES256、PKCE S256、错误签名/过期/iss/aud/nonce/state、重放拒绝、无权限角色 403、注销失效、管理员/审批人隔离、存储与响应无 token/secret；`LoginView.test.ts` 4 项。 |
 | V22 投递健康与运维概览 | 通过 | `DeliveryStatusApiTest`：SIEM/告警成功/连续失败计数累加与清零、库与响应均无 URL/token/响应正文、概览按会话作用域并忽略 query 覆盖；`SchemaMigrationTest` V21→V22；`OperationsView.test.ts`、`KnowledgeBaseDetailView.test.ts` 新用例覆盖概览/401/409 保留输入。 |
-| 严格 CSP/sandbox 与可访问性 | 见下 | `embed-sdk` 41 项单测（含严格 CSP 策略、Marionette 客户端、键盘/焦点/Escape/IME/ARIA）与 `npm run typecheck` 通过；真实浏览器矩阵结果见下方 Full 行。 |
-| 双实例 + PG 16 + 10k 分块压测 | 见下 | `scripts/verify-load-benchmark.ps1` 生成本地脱敏基准报告（硬门禁：错误率 0、重复执行 0、越权命中 0）。 |
-| `verify-all.ps1 -Profile Full` | 见下 | `scripts/verify-all.ps1` 自测 4 项通过；Full 包含 PostgreSQL 16、全表备份恢复、PG `LISTEN/NOTIFY` 门控测试、严格 CSP 浏览器矩阵与 Firefox 可选路径。 |
+| 严格 CSP/sandbox 与可访问性 | 通过（Firefox 显式 blocked） | `embed-sdk` 41 项单测（含严格 CSP 策略、Marionette 客户端、键盘/焦点/Escape/IME/ARIA）与 `npm run typecheck` 通过；真实浏览器矩阵 Edge/Chrome 均 `passed`（每浏览器运行 `baseline,strict-csp`，响应头无 `unsafe-inline`/`unsafe-eval`，宿主与 iframe `securitypolicyviolation` 均为 0；输出 `axTreeSemantics=true`/`a11ySemantics=true`）；本机未安装 Firefox，矩阵显式输出 `blocked` 与安装/`-FirefoxPath` 提示，`target/browser-acceptance-matrix-summary.json` 留档。 |
+| 双实例 + PG 16 + 10k 分块压测 | 通过 | `scripts/verify-load-benchmark.ps1`（`agentx-server-0.302.0-SNAPSHOT.jar`）：硬门禁 errorRate **0 (0/180)**、duplicateExecutions **0**、unauthorizedHits **0**；Run 并发 48/48 成功、双 Worker 观测 2 个租约持有者且 0 重复执行；SSE 首事件 p50/p95/p99 **48/53/53 ms**、终态 **55/100/100 ms**、事件表轮询基线 **126.55 QPS**；审批并发 36×200 + 12×409、写台账 0 行且 `UNIQUE(approval_id)` 存在；7 文档 11,200 子块（14,000 总分块）混合检索 p50/p95/p99 **796/1365/1453 ms**、JVM 峰值堆 254.6 MB；报告 `target/verification/20261229T110229Z-ac82daf9/benchmark.md|json`。已确认 `maxCandidates=5000` 仅覆盖 11,200 子块的 44.6%，作为后续 `pgvector`/`tsvector` 评估依据。 |
+| `verify-all.ps1 -Profile Full` | 通过 | `0a80119` 上 `scripts/verify-all.ps1 -Profile Full` **14/14 步骤通过（exit 0，`workspaceDirty=false`）**：报告 `target/verification/20261229-110830-301adac1/summary.md`；Maven 500 项（PG 实库全量 500/500，含 `PgNotifyEventWakeupTest`/`PostgresRunEventNotifierTest`）、控制台 Vitest 47/47、`embed-sdk` 41/41、PG 16 实库、28 张表备份恢复、MCP SDK、管理观测、含严格 CSP 的浏览器矩阵、控制台 E2E 全部通过。`verify-all.tests.ps1` 4 项自测通过（含 `backup-restore` 与 `-FirefoxPath` 接线）。 |
 
 > 下表保留 v0.298 时代的历史验收记录与真实在线环境阻塞说明；其中“无 OIDC/严格 CSP/跨浏览器矩阵”等表述仅描述当时版本。
 

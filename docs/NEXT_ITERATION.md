@@ -1,6 +1,6 @@
 # 下一轮开发任务清单｜阶段六：生产交付与企业级加固（v0.302）
 
-2026-12-29 · 状态：**待指派执行** · 基线：`v0.301.0-SNAPSHOT`（`fe80f9e`，schema V20） · [返回路线图](ROADMAP.md) · [上轮归档（v0.301）](iterations/v0.301-knowledge-rag.md)
+2026-12-29 · 状态：**已交付（v0.302，Full 验收通过）** · 基线：`v0.301.0-SNAPSHOT`（`fe80f9e`，schema V20） · [返回路线图](ROADMAP.md) · [上轮归档（v0.301）](iterations/v0.301-knowledge-rag.md)
 
 > 本文档为正式可指派的下一轮任务清单，**不包含已实现代码**。按已确认的**选项 A（范围紧凑）**：继续暂挂阶段二（`wl95` 真实业务试点，待外部环境就绪），暂缓 `pgvector` 与远程 OCR 解析器；主线聚焦**阶段六 · 生产交付与企业级加固（M0～M4，`AX-029`～`AX-036`）**。全部任务均可在本地离线或 Docker 环境中可重复验收。执行人请按依赖、模块边界与验收标准逐项交付，每完成一项勾选并附测试/报告引用。
 
@@ -47,8 +47,8 @@
   - `.env.prod.example` 与 Compose 模板严禁硬编码真实密钥或默认弱口令生产默认值（缺失必填环境变量时 fail-fast）。
   - 镜像不包含测试数据、源码、`node_modules` 或 `.git`。
 - **必补测试与退出证据**：
-  - [ ] `docker build` 成功并验证运行进程 UID != 0。
-  - [ ] `scripts/verify-docker-compose.ps1` 通过：双实例 `/v1/health`（或 `/actuator/health`）200、实例 A 登录后请求实例 B 会话有效、注销后双实例均返回 401。
+  - [x] `docker build` 成功并验证运行进程 UID != 0。
+  - [x] `scripts/verify-docker-compose.ps1` 通过：双实例 `/v1/health`（或 `/actuator/health`）200、实例 A 登录后请求实例 B 会话有效、注销后双实例均返回 401。
 
 ### AX-030 · 跨实例登录失败限流（V21）与全表备份恢复脚本修复（1.5 人日）
 
@@ -61,9 +61,9 @@
   - 保留既有窗口上限行为（默认 5 次/5 分钟触发 `429`），成功登录后清理对应失败桶或按固定窗口自然过期。
   - 过期桶在写入/定时清理时有界删除，防止表无限增长。
 - **必补测试与退出证据**：
-  - [ ] `JdbcConsoleLoginRateLimiterTest`（H2 + SQLite）与 `PostgresJdbcAcceptanceTest`：两个独立服务实例共享数据库，交替发起失败登录在第 N+1 次准确返回 `429`；库中不含明文用户名/密码。
-  - [ ] `SchemaMigrationTest`：覆盖全新库与 V20→V21 升级。
-  - [ ] `scripts/verify-postgres-backup-restore.ps1` 通过，打印并核对 V1–V21 **全部** `agentx_*` 表行数一致。
+  - [x] `JdbcConsoleLoginRateLimiterTest`（H2 + SQLite）与 `PostgresJdbcAcceptanceTest`：两个独立服务实例共享数据库，交替发起失败登录在第 N+1 次准确返回 `429`；库中不含明文用户名/密码。
+  - [x] `SchemaMigrationTest`：覆盖全新库与 V20→V21 升级。
+  - [x] `scripts/verify-postgres-backup-restore.ps1` 通过，打印并核对 V1–V21 **全部** `agentx_*` 表行数一致。
 
 ---
 
@@ -82,8 +82,8 @@
   - ID Token / Access Token 仅服务端内存中验签与读取 claim，**绝不落库、绝不写日志、绝不下发浏览器**。
   - 严格保持管理员与独立审批人 Cookie、路由与凭据隔离；OIDC 管理员会话不得签发 `approver` token。
 - **必补测试与退出证据**：
-  - [ ] `OidcConsoleAuthTest`（本地回环 HTTP 桩模拟 OIDC IdP + 合成 RSA JWKS）：覆盖正常 PKCE 登录、错误签名、过期 token、错误 `iss`/`aud`、`state`/`nonce` 不匹配、重放拒绝、未授权角色拒绝、注销全局失效及管理员/审批人隔离。
-  - [ ] `LoginView` Vitest：按 `/console/api/auth/config` 正确切换本地/OIDC 按钮显示，不泄露任何凭据字段。
+  - [x] `OidcConsoleAuthTest`（本地回环 HTTP 桩模拟 OIDC IdP + 合成 RSA JWKS）：覆盖正常 PKCE 登录、错误签名、过期 token、错误 `iss`/`aud`、`state`/`nonce` 不匹配、重放拒绝、未授权角色拒绝、注销全局失效及管理员/审批人隔离。
+  - [x] `LoginView` Vitest：按 `/console/api/auth/config` 正确切换本地/OIDC 按钮显示，不泄露任何凭据字段。
 
 ### AX-032 · 投递状态留痕（V22）、只读运维概览页与知识库元数据编辑 UI（1.5～2 人日）
 
@@ -98,8 +98,8 @@
   - `agentx_delivery_status.last_error_code` 只允许固定枚举/安全码（如 `HTTP_5XX`、`TIMEOUT`、`NETWORK_ERROR`、`REDIRECT_BLOCKED`）。
   - 概览接口严格限定在当前会话 `(tenant_id, workspace_id)` 作用域内（`platform_admin` 若沿用既有跨工作区边界须明确遵循服务端会话作用域，不得信任 query 参数覆盖）。
 - **必补测试与退出证据**：
-  - [ ] `DeliveryStatusApiTest`：SIEM/告警投递成功与失败后连续失败计数正确累加/清零，响应与表中无 URL/secret/响应正文。
-  - [ ] `OperationsView.test.ts` 与 `KnowledgeBaseDetailView.test.ts`：覆盖概览渲染、401 跳转、知识库元数据编辑提交 `expectedRevision` 与 `409` 冲突保留本地表单状态。
+  - [x] `DeliveryStatusApiTest`：SIEM/告警投递成功与失败后连续失败计数正确累加/清零，响应与表中无 URL/secret/响应正文。
+  - [x] `OperationsView.test.ts` 与 `KnowledgeBaseDetailView.test.ts`：覆盖概览渲染、401 跳转、知识库元数据编辑提交 `expectedRevision` 与 `409` 冲突保留本地表单状态。
 
 ---
 
@@ -116,7 +116,7 @@
     4. **10,000+ 子块知识库混合检索**：测量 BM25 + 向量 + RRF 融合查询 p50/p95/p99 与 JVM 堆内存峰值，明确评估纯 JDBC Pre-Filter 方案容量边界（作为未来是否引入 `pgvector` 的客观依据）。
   - 生成脱敏 JSON 与 Markdown 报告至 `target/verification/<run>/benchmark.md`（CI 以**错误率 = 0、重复执行 = 0、越权命中 = 0** 为硬门禁，延迟指标输出基线对比而不做易抖动硬断言）。
 - **退出证据**：
-  - [ ] `scripts/verify-load-benchmark.ps1` 端到端跑通并产出完整脱敏基准报告（不含任何 token/口令/提示词正文）。
+  - [x] `scripts/verify-load-benchmark.ps1` 端到端跑通并产出完整脱敏基准报告（不含任何 token/口令/提示词正文）。
 
 ### AX-034 · 可选 PostgreSQL `LISTEN/NOTIFY` SSE 低延迟唤醒（1～2 人日）
 
@@ -128,7 +128,7 @@
 - **契约与不可违背边界**：
   - 严格保留“状态迁移与事件同事务落库”及 SSE “先读状态、再读事件”不变量；`NOTIFY` 仅作为延迟优化提示，绝不能替代数据库作为事件源。
 - **必补测试与退出证据**：
-  - [ ] `PostgresJdbcAcceptanceTest` / 新增 `PgNotifyEventWakeupTest`：验证开启后 SSE 唤醒延迟明显低于轮询周期、断开监听连接后无缝回退轮询且零丢事件、SQLite/H2 自动安全降级。
+  - [x] `PostgresJdbcAcceptanceTest` / 新增 `PgNotifyEventWakeupTest`：验证开启后 SSE 唤醒延迟明显低于轮询周期、断开监听连接后无缝回退轮询且零丢事件、SQLite/H2 自动安全降级。
 
 ---
 
@@ -144,8 +144,8 @@
     - 矩阵扩展支持 `-FirefoxPath`（Firefox 与 Edge/Chrome 并列；未检测到 Firefox 时明确标记 `blocked` 并给出安装/传参提示，绝不静默跳过后宣称通过）。
   - `embed-sdk/test/`：补齐 `<agentx-chat>` 键盘导航、焦点管理、Escape/IME 组合输入保护及 ARIA `role`/`aria-live`/`aria-label` 属性自动化断言。
 - **退出证据**：
-  - [ ] `embed-sdk` 单测与 tsc 全绿；严格 CSP/sandbox 浏览器验收零违规。
-  - [ ] 矩阵脚本输出明确区分 Edge/Chrome（`passed`）与 Firefox（`passed` 或显式 `blocked`）。
+  - [x] `embed-sdk` 单测与 tsc 全绿；严格 CSP/sandbox 浏览器验收零违规。
+  - [x] 矩阵脚本输出明确区分 Edge/Chrome（`passed`）与 Firefox（`passed` 或显式 `blocked`）。
 
 ---
 
@@ -159,9 +159,9 @@
   - 全部 9 个 Maven POM 升至 `0.302.0-SNAPSHOT`；同步更新 `README.md`、`CHANGELOG.md`、`architecture/CONFIGURATION.md`、`architecture/0035-acceptance-runbook.md` 与 `AGENTS.md`（保持 `< 20 KB`）。
   - 更新 `scripts/verify-all.ps1` 与 `scripts/verify-all.tests.ps1`，接入严格 CSP 验收、全表备份恢复脚本与新增单测。
 - **退出证据**：
-  - [ ] `./scripts/verify-all.ps1 -Profile Full` 全绿通过（exit 0，`workspaceDirty=false`）。
-  - [ ] `./scripts/verify-docker-compose.ps1`、`./scripts/verify-postgres-backup-restore.ps1`（覆盖 V1–V22 全部 `agentx_*` 表）与 `./scripts/verify-load-benchmark.ps1` 均通过并留存脱敏报告。
-  - [ ] 全仓无残留 `0.301.0-SNAPSHOT` POM 或过期版本横幅。
+  - [x] `./scripts/verify-all.ps1 -Profile Full` 全绿通过（exit 0，`workspaceDirty=false`）。
+  - [x] `./scripts/verify-docker-compose.ps1`、`./scripts/verify-postgres-backup-restore.ps1`（覆盖 V1–V22 全部 `agentx_*` 表）与 `./scripts/verify-load-benchmark.ps1` 均通过并留存脱敏报告。
+  - [x] 全仓无残留 `0.301.0-SNAPSHOT` POM 或过期版本横幅。
 
 ---
 
@@ -191,3 +191,18 @@
 - **`wl95` 真实业务试点（AX-004 / AX-009）**：等待外部测试环境地址/OpenAPI、最小权限账号、用户委派方案与真实模型 Key 就绪后独立排期。
 - **RAG 扩展项（已确认选项 A 延后）**：PostgreSQL `pgvector` 原生 ANN 索引 / `tsvector` 索引、远程文档解析器适配器（WeKnora `docreader` / Docling / OCR / VLM 图片理解）——待 `AX-033` 10k+ 分块基准报告出炉后再按瓶颈评估。
 - 多 Agent 编排、可视化工作流、跨会话长期记忆、完整计费/账单结算与在线用户自助注册中心。
+
+---
+
+## 11. 交付记录（v0.302，2026-12-29）
+
+全部 AX-029～AX-036 已交付并通过验收：
+
+- **Full 门禁**：`0a80119` 上 `./scripts/verify-all.ps1 -Profile Full` 14/14 通过（exit 0，`workspaceDirty=false`），报告 `target/verification/20261229-110830-301adac1/summary.md`；Maven 500 项（PG 实库 500/500，默认本地 11 项 PG 门控跳过）、控制台 Vitest 47/47、`embed-sdk` 41/41、Node 宿主、PG 16 实库、28 张表备份恢复、MCP SDK、管理观测、严格 CSP 浏览器矩阵与控制台 E2E 全绿。
+- **容器与部署**：`docker build` 成功；`scripts/verify-docker-compose.ps1` 19/19 通过（非 root、镜像仅运行时产物、缺密钥 fail-fast、双实例健康、经反代登录后 A/B 会话共享、共享第 6 次失败登录 429、注销后双实例 401、`down -v` 清理），报告摘要见 `target/verification/docker/20261229-110158-8cbc97c2/summary.md`。
+- **迁移与备份恢复**：V21/V22 已在 `JdbcSchemaMigrator` 登记并通过 `SchemaMigrationTest` 全新库与 V20→V21、V21→V22 升级；`verify-postgres-backup-restore.ps1` 动态发现 **28** 张 `agentx_*` 表，覆盖 V1–V22 必需清单，恢复后 schema 版本 22、行数一致。
+- **OIDC/SSO**：`OidcConsoleAuthTest` 11 项与 `LoginView.test.ts` 4 项通过；本地回环 IdP + 合成 RSA/EC JWKS 覆盖正常登录、错误签名、过期、错误 iss/aud、state/nonce 不匹配、重放、未授权角色、注销失效与管理员/审批人隔离。
+- **投递健康与概览/知识库 UI**：`DeliveryStatusApiTest`、`OperationsView.test.ts`、`KnowledgeBaseDetailView.test.ts`（含 expectedRevision 提交与 409 保留输入）通过。
+- **压测与低延迟**：`verify-load-benchmark.ps1` 对 0.302 JAR 通过，硬门禁 errorRate=0 (0/180)、duplicateExecutions=0、unauthorizedHits=0；11,200 子块混合检索 p50/p95/p99 796/1365/1453 ms、JVM 堆峰值 254.6 MB，报告 `target/verification/20261229T110229Z-ac82daf9/benchmark.md`。已识别 JDBC Pre-Filter `maxCandidates=5000` 在 11,200 子块仅覆盖 44.6%，作为后续 `pgvector`/`tsvector` 评估依据。`PgNotifyEventWakeupTest`/`PostgresRunEventNotifierTest` 在 PostgreSQL 16 实库通过，SQLite/H2 回退测试通过。
+- **嵌入验收**：`embed-sdk` 41 项测试与 typecheck 通过；Edge 与 Chrome 均通过 `baseline,strict-csp`（无 `unsafe-inline`/`unsafe-eval`，`securitypolicyviolation=0`）且 `axTreeSemantics=true`/`a11ySemantics=true`；本机未安装 Firefox，矩阵按约定显式输出 `blocked` 与安装/`-FirefoxPath` 提示（非静默跳过）。
+- **ADR 与文档**：新增 `architecture/0305-production-delivery-oidc-and-ops.md`；同步 README、CHANGELOG、CONFIGURATION、验收手册、ROADMAP、AGENTS 与 console/embed-sdk README；全仓 POM 均为 `0.302.0-SNAPSHOT`，控制台侧栏横幅为 `v0.302`。

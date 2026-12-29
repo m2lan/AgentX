@@ -145,7 +145,7 @@ npm --prefix embed-sdk test && npm --prefix embed-sdk run typecheck
 
 - 每次运行在 `target/verification/<run>/` 生成脱敏的 `report.json`、`summary.md` 与分步日志；退出码 `0` 通过、`1` 失败、`2` 缺环境阻塞（`BLOCKED`）。
 - 若 PATH 上的 `node` 低于 22，传 `-NodePath` 或设置 `AGENTX_NODE_PATH`；Maven 仓库受限时可传 `-MavenSettings` / `-MavenRepoLocal`。
-- 最新 P2 加固后 Full 验收通过（13/13 步骤全绿，PostgreSQL 16 **406/406**，控制台 Vitest **33/33**，报告 `target/verification/20261229-035102-625a6ee2/summary.md`）。
+- v0.302 最终 Full 验收通过：`0a80119` 上 14/14 步骤全绿（exit 0，`workspaceDirty=false`），Maven **500** 项（PG 实库全量 500/500，本地默认 11 项 PG 门控跳过）、控制台 Vitest **47/47**、`embed-sdk` **41/41**、备份恢复覆盖 28 张表（schema V22）、严格 CSP 矩阵 Edge/Chrome `passed`、Firefox 本机未安装而显式 `blocked`；报告 `target/verification/20261229-110830-301adac1/summary.md`。Docker Compose 19/19 与 AX-033 基准门禁（错误率 0、重复执行 0、越权命中 0）见 `target/verification/`。
 
 ## 文档索引
 

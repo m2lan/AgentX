@@ -1,8 +1,8 @@
 # AgentX Platform 项目评估与开发路线图
 
-评估日期 2026-12-28（更新 2026-12-29）· 阶段一、阶段三 MVP、阶段四核心（v0.300）与阶段五核心（v0.301 + P1/P2 收口）已完成
+评估日期 2026-12-28（更新 2026-12-29）· 阶段一、阶段三 MVP、阶段四核心（v0.300）、阶段五（v0.301）与阶段六（v0.302）已完成
 
-**基线版本：`0.301.0-SNAPSHOT`（schema V20，`fe80f9e`）。** 历史归档：[v0.299](iterations/v0.299-engineering-and-console.md) · [v0.300](iterations/v0.300-phase4-governance.md) · [v0.301](iterations/v0.301-knowledge-rag.md)。因 `wl95` 测试环境尚未就绪，阶段二继续暂挂；下一轮主线推进 **阶段六 · 生产交付与企业级加固（v0.302，选项 A：不含 `pgvector`/远程 OCR 解析）**。正式可指派任务清单见 [下一轮开发计划](NEXT_ITERATION.md)。
+**基线版本：`0.302.0-SNAPSHOT`（schema V22，`0a80119`）。** 历史归档：[v0.299](iterations/v0.299-engineering-and-console.md) · [v0.300](iterations/v0.300-phase4-governance.md) · [v0.301](iterations/v0.301-knowledge-rag.md)。阶段六 · 生产交付与企业级加固（容器化、V21 限流、OIDC、V22 投递状态/运维概览、压测基准、PG `LISTEN/NOTIFY`、严格 CSP/Firefox 矩阵）已交付；因 `wl95` 测试环境尚未就绪，阶段二继续暂挂。下一轮优先处理外部试点接入与 `pgvector`/远程解析器等基于实测瓶颈的后续项，任务清单见 [下一轮开发计划](NEXT_ITERATION.md)。
 
 ## 1. 项目定位与架构
 
@@ -26,24 +26,25 @@ AgentX Platform 是可独立部署的通用 Agent 服务。宿主通过 HTTP、S
 
 ## 2. 能力与缺口
 
-| 领域 | 当前可用（v0.301） | 下一项需要验证的能力（阶段六 / 后续） |
+| 领域 | 当前可用（v0.302） | 后续可验证的能力 |
 | --- | --- | --- |
-| 运行与会话 | 异步执行、流式输出、取消、幂等启动、Agent 发布版本固定、归档/恢复 | 可选 PostgreSQL `LISTEN/NOTIFY` SSE 唤醒、双实例压测基线 |
+| 运行与会话 | 异步执行、流式输出、取消、幂等启动、Agent 发布版本固定、归档/恢复；可选 PG `LISTEN/NOTIFY` 唤醒（默认关闭、自动回退轮询）与双实例压测基线 | 更大规模压测与生产容量规划（后续） |
 | 模型与上下文 | Echo、AgentScope、`dashscope`/`openai-compatible` 多模型路由、有界会话历史 | 按租户密钥隔离与在线评测（后续） |
-| 知识库与 RAG | 六类格式解析、父子分块、租约式异步摄取、SQL Pre-Filter 混合检索、引用展示 | 控制台元数据在线编辑 UI、10k+ 分块压测基线（`pgvector`/OCR 延后） |
+| 知识库与 RAG | 六类格式解析、父子分块、租约式异步摄取、SQL Pre-Filter 混合检索、引用展示、控制台元数据在线编辑 UI、11.2k 子块压测基线 | 已实测 maxCandidates=5000 在 11.2k 子块仅覆盖 44.6% 候选；按瓶颈评估 `pgvector`/`tsvector`/远程 OCR 解析器（延后） |
 | 工具与凭据 | HTTP 读写、OpenAPI 导入、MCP 白名单与刷新、OAuth 与凭据委派 | 外部系统（`wl95`）按资源授权、真实 OAuth 与 MCP 对端验证 |
-| 权限与认证 | 多租户作用域、角色目录、V17 策略版本、V16 持久会话/多账号 RBAC/管理审计 | 标准 OIDC/SSO 登录、跨实例持久化登录失败限流（V21） |
+| 权限与认证 | 多租户作用域、角色目录、V17 策略版本、V16 持久会话/多账号 RBAC/管理审计；标准 OIDC/SSO（PKCE+JWKS，默认关闭）、V21 跨实例登录失败限流 | 共享一次性 OIDC 事务存储/在线用户管理（后续） |
 | 审批与执行 | 四眼、多人票数、批量决定、V14 执行台账与人工核销、V15 Durable 恢复与 TTL 过期 | 真实业务端去重演练（`wl95`） |
-| 运营与交付 | 健康、指标、Prometheus、告警、SIEM、成本汇总、统一验收脚本 | 容器化镜像/双实例 Compose、投递失败留痕（V22）、运维概览页、全表备份恢复 |
-| 嵌入体验 | SDK、组件、iframe、Edge/Chrome 矩阵、纯文本引用渲染 | 严格 iframe `sandbox`/CSP 零违规、Firefox 跨引擎冒烟与可访问性回归 |
+| 运营与交付 | 健康、指标、Prometheus、告警、SIEM、成本汇总、统一验收脚本；多阶段非 root 镜像、双实例 Compose + Caddy 反代、V22 投递健康、只读运维概览页、全表备份恢复 | 生产监控告警平台对接与多区域部署（后续） |
+| 嵌入体验 | SDK、组件、iframe、严格 iframe `sandbox`/CSP 零违规、Edge/Chrome 矩阵、Firefox 显式状态、键盘/ARIA 回归与纯文本引用渲染 | Firefox 实机（当前环境未安装，矩阵报告 `blocked`）与 Safari 矩阵 |
 
 ### 当前证据
 
 | 验证 | 结果 | 适用范围 |
 | --- | --- | --- |
+| `0a80119` Full 验收（`20261229-110830-301adac1`） | **PASSED（14/14，exit 0，workspaceDirty=false）** | Maven **500**（PG 实库全量 **500/500**，默认本地 11 个 PG 门控跳过）、控制台 Vitest **47/47**、`embed-sdk` **41/41**、28 张 `agentx_*` 表备份恢复（schema V22）、Docker Compose **19/19**、严格 CSP 矩阵 Edge/Chrome `passed` + Firefox `blocked`、PG `LISTEN/NOTIFY` 实库测试通过、10k 分块基准门禁 0/0/0 |
 | `35a7ac1` Full 验收（`20261229-071807-9d067543`） | **PASSED（13/13，exit 0）** | PostgreSQL 16 实库 **464/464**、控制台 Vitest **35/35**、`embed-sdk` **25/25**、MCP/可观测性/浏览器矩阵与真实浏览器 E2E |
 | `fe80f9e` Local 验收（`20261229-093417-0ebbd204`） | **PASSED（8/8，exit 0）** | `0.301.0-SNAPSHOT` 9 模块编译单测、控制台 Vitest **36/36**、`embed-sdk` 与 `node-host`（P1/P2 收口后） |
-| 环境待补项 | Docker Desktop 未启动时 Full 阻塞 | 阶段六收口前需补跑 Full、双实例 Compose、全表备份恢复与压测基准 |
+| Docker 与跨引擎 | Docker Desktop 已可运行；Firefox 未安装时矩阵显式标记 `blocked` | 本机 Edge/Chrome 严格 CSP 与 Firefox `blocked` 状态已留档 |
 | 外部依赖 | 真实业务系统、外部 MCP 与真实 OAuth 提供商尚待验收 | 需要测试端点、最小权限账号和可核对的测试资源 |
 
 ## 3. 优先级依据
