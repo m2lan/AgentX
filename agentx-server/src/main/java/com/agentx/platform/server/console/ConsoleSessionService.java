@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -158,17 +159,18 @@ public class ConsoleSessionService {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
         }
-        String id = randomToken();
+        String cookieToken = randomToken();
+        String storageId = sessionStorageId(cookieToken);
         String csrf = randomToken();
         ConsoleSession stored = new ConsoleSession(
-            id, ConsoleSessionKind.ADMIN, identity.username(),
+            storageId, ConsoleSessionKind.ADMIN, identity.username(),
             identity.tenantId(), identity.workspaceId(), "", "",
             identity.roles(), csrf, now, now.plus(adminSessionTtl()));
         sessions.create(stored);
         recordAudit(identity.username(), identity.tenantId(), identity.workspaceId(),
             identity.roles(), AdminAuditActions.LOGIN, "console_session",
             identity.username(), "success");
-        return adminView(stored);
+        return adminView(cookieToken, stored);
     }
 
     public AdminSession requireAdmin(
@@ -214,15 +216,16 @@ public class ConsoleSessionService {
             requireSameOrigin(request);
         }
         String cookieValue = cookie(request, ADMIN_COOKIE);
-        ConsoleSession stored = cookieValue == null ? null : sessions.findById(cookieValue)
+        String storageId = cookieValue == null ? null : sessionStorageId(cookieValue);
+        ConsoleSession stored = storageId == null ? null : sessions.findById(storageId)
             .filter(session -> session.kind() == ConsoleSessionKind.ADMIN)
             .orElse(null);
-        AdminSession session = stored == null ? null : adminView(stored);
+        AdminSession session = stored == null ? null : adminView(storageId, stored);
         if (session == null) {
             throw PlatformException.unauthenticated("Console authentication required");
         }
         if (!session.expiresAt().isAfter(clock.instant())) {
-            sessions.delete(cookieValue);
+            sessions.delete(storageId);
             throw PlatformException.unauthenticated("Console session expired");
         }
         if (!session.roles().stream().anyMatch(allowedRoles::contains)) {
@@ -261,10 +264,11 @@ public class ConsoleSessionService {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
         }
-        String id = randomToken();
+        String cookieToken = randomToken();
+        String storageId = sessionStorageId(cookieToken);
         String csrf = randomToken();
         ConsoleSession stored = new ConsoleSession(
-            id, ConsoleSessionKind.APPROVER, identity.username(),
+            storageId, ConsoleSessionKind.APPROVER, identity.username(),
             identity.tenantId(), identity.workspaceId(), identity.agentId(),
             identity.externalUserId(), identity.roles(), csrf, now,
             now.plus(adminSessionTtl()));
@@ -272,7 +276,7 @@ public class ConsoleSessionService {
         recordAudit(identity.username(), identity.tenantId(), identity.workspaceId(),
             identity.roles(), AdminAuditActions.LOGIN, "console_session",
             identity.username(), "success");
-        return approverView(stored);
+        return approverView(cookieToken, stored);
     }
 
     public ApproverSession requireApprover(
@@ -285,15 +289,16 @@ public class ConsoleSessionService {
             requireSameOrigin(request);
         }
         String cookieValue = cookie(request, APPROVER_COOKIE);
-        ConsoleSession stored = cookieValue == null ? null : sessions.findById(cookieValue)
+        String storageId = cookieValue == null ? null : sessionStorageId(cookieValue);
+        ConsoleSession stored = storageId == null ? null : sessions.findById(storageId)
             .filter(session -> session.kind() == ConsoleSessionKind.APPROVER)
             .orElse(null);
-        ApproverSession session = stored == null ? null : approverView(stored);
+        ApproverSession session = stored == null ? null : approverView(storageId, stored);
         if (session == null) {
             throw PlatformException.unauthenticated("Approver authentication required");
         }
         if (!session.expiresAt().isAfter(clock.instant())) {
-            sessions.delete(cookieValue);
+            sessions.delete(storageId);
             throw PlatformException.unauthenticated("Approver session expired");
         }
         if (write) {
@@ -527,16 +532,20 @@ public class ConsoleSessionService {
     private record LoginFailure(Instant windowStart, int count) {
     }
 
-    private AdminSession adminView(ConsoleSession session) {
+    static String sessionStorageId(String cookieToken) {
+        return "sha256:" + HexFormat.of().formatHex(digest(cookieToken));
+    }
+
+    private AdminSession adminView(String id, ConsoleSession session) {
         return new AdminSession(
-            session.sessionId(), session.username(), session.tenantId(),
+            id, session.username(), session.tenantId(),
             session.workspaceId(), session.csrfToken(), session.expiresAt(),
             session.roles());
     }
 
-    private ApproverSession approverView(ConsoleSession session) {
+    private ApproverSession approverView(String id, ConsoleSession session) {
         return new ApproverSession(
-            session.sessionId(), session.username(), session.tenantId(),
+            id, session.username(), session.tenantId(),
             session.workspaceId(), session.agentId(), session.externalUserId(),
             session.csrfToken(), session.expiresAt());
     }

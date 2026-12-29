@@ -185,9 +185,10 @@ public class PlatformConfiguration {
     ConnectorAccessPolicyService connectorAccessPolicyService(
         ConnectorAccessPolicyVersionStore store,
         ConnectorAccessPolicyProperties properties,
+        RoleCatalog roleCatalog,
         Clock clock
     ) {
-        return new ConnectorAccessPolicyService(store, properties.toPolicy(), clock);
+        return new ConnectorAccessPolicyService(store, properties.toPolicy(), roleCatalog, clock);
     }
 
     @Bean

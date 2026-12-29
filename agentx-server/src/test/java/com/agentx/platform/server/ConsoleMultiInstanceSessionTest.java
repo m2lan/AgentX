@@ -3,15 +3,19 @@ package com.agentx.platform.server;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Two independent service instances share only a database. A console session
@@ -50,6 +54,12 @@ class ConsoleMultiInstanceSessionTest {
             assertEquals(200, login.statusCode(), login.body());
             String cookie = login.headers().firstValue("Set-Cookie")
                 .orElseThrow().split(";", 2)[0];
+            String rawCookieValue = cookie.split("=", 2)[1];
+            List<String> storedIds = first.getBean(JdbcTemplate.class).queryForList(
+                "SELECT session_id FROM agentx_console_session", String.class);
+            assertEquals(1, storedIds.size());
+            assertTrue(storedIds.get(0).startsWith("sha256:"));
+            assertFalse(storedIds.get(0).equals(rawCookieValue));
             String csrf = json.readTree(login.body()).get("csrfToken").asText();
 
             HttpResponse<String> fromSecond = send("GET", baseB,

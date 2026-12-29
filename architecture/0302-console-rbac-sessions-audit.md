@@ -12,9 +12,10 @@
 
 `agentx_console_session`（V16）字段：
 
-`session_id`（随机 Cookie 值）、`kind=ADMIN|APPROVER`、`username`、`tenant_id`、`workspace_id`、`agent_id`、`external_user_id`、`roles`、`csrf_token`、`created_at`、`expires_at`。
+`session_id`（Cookie 随机令牌的 `sha256:<hex>` 摘要）、`kind=ADMIN|APPROVER`、`username`、`tenant_id`、`workspace_id`、`agent_id`、`external_user_id`、`roles`、`csrf_token`、`created_at`、`expires_at`。
 
 - `agentx-core` 的 `ConsoleSessionStore` 端口提供 `create/findById/delete/deleteExpired/countActive`；`JdbcConsoleSessionStore` 为持久实现，内存实现只用于非 Spring/测试嵌入。
+- 数据库只保存 Cookie 随机值的 SHA-256 摘要（`sha256:<hex>`），只读备份泄露不能直接复现有效会话 Cookie。
 - 多实例共享同一数据库：A 实例签发的 Cookie 可在 B 实例验证；注销删除共享行后，两端重放旧 Cookie 均返回 401。
 - `ConsoleSessionService` 不再持有管理员/审批人会话映射，只保留登录失败窗口计数（进程内）。
 - Cookie 仍为 HttpOnly、SameSite=Strict、Path=/console、HTTPS/强制时 Secure；写请求继续校验 CSRF 与同源 Origin。密码只来自部署配置，表中不存密码。

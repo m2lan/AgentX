@@ -224,6 +224,7 @@ public final class ApprovalResumeService {
         if (succeeded) {
             appendToolEventSafely(run.runId(), workerId, RunEventTypes.TOOL_CALL_COMPLETED,
                 settled.toolCallId(), toolName, null);
+            runs.appendMessageDelta(run.runId(), workerId, summary, clock.instant());
             terminal = runs.succeed(
                 run.runId(), workerId, summary, clock.instant());
         } else {

@@ -1,5 +1,6 @@
 package com.agentx.platform.core.policy;
 
+import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.error.PlatformException;
 
 import java.time.Clock;
@@ -18,6 +19,7 @@ public final class ConnectorAccessPolicyService {
 
     private final ConnectorAccessPolicyVersionStore store;
     private final ConnectorAccessPolicy baseline;
+    private final RoleCatalog roleCatalog;
     private final Clock clock;
 
     public ConnectorAccessPolicyService(
@@ -25,8 +27,18 @@ public final class ConnectorAccessPolicyService {
         ConnectorAccessPolicy baseline,
         Clock clock
     ) {
+        this(store, baseline, null, clock);
+    }
+
+    public ConnectorAccessPolicyService(
+        ConnectorAccessPolicyVersionStore store,
+        ConnectorAccessPolicy baseline,
+        RoleCatalog roleCatalog,
+        Clock clock
+    ) {
         this.store = Objects.requireNonNull(store, "store");
         this.baseline = Objects.requireNonNull(baseline, "baseline");
+        this.roleCatalog = roleCatalog;
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -74,6 +86,10 @@ public final class ConnectorAccessPolicyService {
         if (expectedRevision < 1) {
             throw PlatformException.invalid("revision must be positive");
         }
+        if (roleCatalog != null && roleCatalog.isRestricted()) {
+            store.findState(tenantId, workspaceId)
+                .ifPresent(state -> validateDefinition(state.draft()));
+        }
         return store.publish(
             tenantId, workspaceId, expectedRevision, clock.instant(), actor);
     }
@@ -111,12 +127,22 @@ public final class ConnectorAccessPolicyService {
         return candidate.toPolicy().decide(access) == ConnectorAccessDecision.ALLOW;
     }
 
-    private static void validateDefinition(ConnectorAccessPolicyDefinition definition) {
+    private void validateDefinition(ConnectorAccessPolicyDefinition definition) {
         if (definition == null) {
             throw PlatformException.invalid("policy definition is required");
         }
         if (definition.rules().size() > MAX_RULES) {
             throw PlatformException.invalid("policy rules must contain at most " + MAX_RULES + " items");
+        }
+        if (roleCatalog != null && roleCatalog.isRestricted()) {
+            for (ConnectorAccessRule rule : definition.rules()) {
+                for (String role : rule.roles()) {
+                    if (!roleCatalog.allows(role)) {
+                        throw PlatformException.invalid(
+                            "policy rules contain roles outside the configured role catalog");
+                    }
+                }
+            }
         }
     }
 }

@@ -20,7 +20,7 @@
 3. 两层都允许才返回 ALLOW；查询异常 fail-closed 为 DENY。
 
 因此动态发布/回滚立即生效，但永远只能收窄；不能把静态规则拒绝的调用放宽。策略只作用于已由连接器 allowlist/scope/role 门选出的工具，不替代审批或上游资源授权。
-- 控制台 API `/console/api/connector-access-policy` 提供草稿、版本列表、发布、回滚和纯只读模拟；写操作仅 `platform_admin` 并写 `policy.change` 管理审计。`auditor` 可查看和模拟，不能写入。
+- 控制台 API `/console/api/connector-access-policy` 提供草稿、版本列表、发布、回滚和纯只读模拟；写操作仅 `platform_admin` 并写 `policy.change` 管理审计。`auditor` 可查看和模拟，不能写入。启用非空 `agentx.security.allowed-roles` 时，动态策略草稿保存、发布和模拟均校验规则中的 `roles` 必须属于目录。
 - 模拟接收显式草稿或已存版本，按 `(tenant, workspace from session)` 构造候选访问并只调用两层策略判定，不执行工具、不修改任何状态、也不把模拟结果当授权。
 - 管理密钥接口 `/v1/connectors/access-policy` 的快照仍展示静态基线，模拟使用当前生效的分层门禁。
 

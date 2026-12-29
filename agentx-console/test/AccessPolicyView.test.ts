@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../src/api/console', () => api);
 
 import AccessPolicyView from '../src/views/AccessPolicyView.vue';
+import { ConsoleApiError } from '../src/api/http';
 import { session } from '../src/stores/session';
 
 const allowRule = {
@@ -174,5 +175,82 @@ describe('AccessPolicyView', () => {
     await flushPromises();
     expect(api.rollbackConnectorPolicy).toHaveBeenCalledWith(1, 2, 'csrf-1');
     expect(wrapper.find('[data-testid="policy-version-3"]').exists()).toBe(true);
+  });
+
+  it('clears the admin session and redirects to login on 401 from policy actions', async () => {
+    const version1 = {
+      version: 1,
+      sourceRevision: 1,
+      policy: { defaultEffect: 'allow', rules: [allowRule] },
+      publishedAt: '2026-12-29T08:10:00Z',
+      publishedBy: 'platform-a',
+    };
+    const version2 = {
+      version: 2,
+      sourceRevision: 2,
+      policy: { defaultEffect: 'allow', rules: [] },
+      publishedAt: '2026-12-29T08:20:00Z',
+      publishedBy: 'platform-a',
+    };
+    const seeded = policyView({
+      state: {
+        ...policyView().state,
+        revision: 2,
+        latestVersion: 2,
+        publishedVersion: 2,
+        unpublishedChanges: true,
+      },
+      published: version2,
+      versions: [version2, version1],
+    });
+    const unauthorized = new ConsoleApiError(401, 'unauthenticated', 'Console session expired');
+
+    const actions: Array<{
+      setup: () => void;
+      trigger: (wrapper: ReturnType<typeof mount>) => Promise<void>;
+    }> = [
+      {
+        setup: () => api.saveConnectorPolicyDraft.mockRejectedValueOnce(unauthorized),
+        trigger: async (w) => { await w.find('[data-testid="policy-save"]').trigger('click'); },
+      },
+      {
+        setup: () => api.publishConnectorPolicy.mockRejectedValueOnce(unauthorized),
+        trigger: async (w) => { await w.find('[data-testid="policy-publish"]').trigger('click'); },
+      },
+      {
+        setup: () => api.rollbackConnectorPolicy.mockRejectedValueOnce(unauthorized),
+        trigger: async (w) => {
+          await w.find('[data-testid="policy-rollback-1"]').trigger('click');
+          await w.find('[data-testid="policy-rollback-confirm-button"]').trigger('click');
+        },
+      },
+      {
+        setup: () => api.simulateConnectorPolicy.mockRejectedValueOnce(unauthorized),
+        trigger: async (w) => { await w.find('[data-testid="policy-simulate"]').trigger('click'); },
+      },
+    ];
+
+    for (const action of actions) {
+      vi.clearAllMocks();
+      session.admin = {
+        username: 'platform-a',
+        tenantId: 'tenant-a',
+        workspaceId: 'workspace-1',
+        expiresAt: '2026-12-29T09:00:00Z',
+        approvalEntryAvailable: true,
+        roles: ['platform_admin'],
+        csrfToken: 'csrf-1',
+      } as never;
+      api.getConnectorPolicy.mockResolvedValue(seeded);
+      action.setup();
+
+      const wrapper = mount(AccessPolicyView);
+      await flushPromises();
+      await action.trigger(wrapper);
+      await flushPromises();
+
+      expect(session.admin).toBeNull();
+      expect(push).toHaveBeenCalledWith('/login');
+    }
   });
 });

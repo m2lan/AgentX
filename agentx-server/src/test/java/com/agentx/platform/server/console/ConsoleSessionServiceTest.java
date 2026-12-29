@@ -3,6 +3,7 @@ package com.agentx.platform.server.console;
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.auth.SigningKey;
+import com.agentx.platform.core.console.InMemoryConsoleSessionStore;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.ConsoleProperties;
 import jakarta.servlet.http.Cookie;
@@ -20,6 +21,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConsoleSessionServiceTest {
 
@@ -183,6 +185,42 @@ class ConsoleSessionServiceTest {
         RoleCatalog withApprover = new RoleCatalog(List.of("approver", "auditor"));
         assertNotNull(new ConsoleSessionService(
             properties, clock, tokenService(clock), withApprover));
+    }
+
+    @Test
+    void sessionStorePersistsSha256HashInsteadOfRawCookieValue() {
+        MutableClock clock = new MutableClock(NOW);
+        ConsoleProperties properties = properties();
+        InMemoryConsoleSessionStore store = new InMemoryConsoleSessionStore();
+        ConsoleSessionService service = new ConsoleSessionService(
+            properties, clock, tokenService(clock),
+            store, new LocalConsoleAuthProvider(properties),
+            (RoleCatalog) null, null);
+
+        ConsoleSessionService.AdminSession admin =
+            service.loginAdmin("pilot-admin", "console-admin-password-2026");
+        String adminHash = ConsoleSessionService.sessionStorageId(admin.id());
+        assertTrue(adminHash.startsWith("sha256:"));
+        assertTrue(store.findById(admin.id()).isEmpty());
+        assertTrue(store.findById(adminHash).isPresent());
+        HttpServletRequest adminReq = request(
+            new Cookie(ConsoleSessionService.ADMIN_COOKIE, admin.id()), null);
+        assertEquals(admin.username(), service.requireAdmin(adminReq, null, false).username());
+        service.logoutAdmin(adminReq, admin.csrfToken());
+        assertTrue(store.findById(adminHash).isEmpty());
+
+        ConsoleSessionService.ApproverSession approver =
+            service.loginApprover("pilot-approver", "console-approver-password-2026");
+        String approverHash = ConsoleSessionService.sessionStorageId(approver.id());
+        assertTrue(approverHash.startsWith("sha256:"));
+        assertTrue(store.findById(approver.id()).isEmpty());
+        assertTrue(store.findById(approverHash).isPresent());
+        HttpServletRequest approverReq = request(
+            new Cookie(ConsoleSessionService.APPROVER_COOKIE, approver.id()), null);
+        assertEquals(approver.username(),
+            service.requireApprover(approverReq, null, false).username());
+        service.logoutApprover(approverReq, approver.csrfToken());
+        assertTrue(store.findById(approverHash).isEmpty());
     }
 
     private static ConsoleProperties properties() {

@@ -343,6 +343,7 @@ public final class JdbcRunStore implements RunStore {
             AgentRun run = findById(runId)
                 .orElseThrow(() -> PlatformException.notFound("Run not found"));
             cancelPendingApprovals(runId, cancelledAt);
+            cancelWaitingCheckpoints(runId, cancelledAt);
             appendEvent(runId, RunEventTypes.RUN_CANCELLED, cancelledAt, null, null);
             return run;
         });
@@ -632,6 +633,7 @@ public final class JdbcRunStore implements RunStore {
             AgentRun run = findById(runId)
                 .orElseThrow(() -> PlatformException.notFound("Run not found"));
             cancelPendingApprovals(runId, completedAt);
+            cancelWaitingCheckpoints(runId, completedAt);
             String eventType = target == RunStatus.SUCCEEDED
                 ? RunEventTypes.RUN_COMPLETED
                 : RunEventTypes.RUN_FAILED;
@@ -676,6 +678,17 @@ public final class JdbcRunStore implements RunStore {
                 jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
                 row.approvalId(), row.toolCallId(), row.toolName(), "cancelled", at);
         }
+    }
+
+    private void cancelWaitingCheckpoints(String runId, Instant at) {
+        jdbc.update(
+            """
+                UPDATE agentx_approval_checkpoint
+                SET status = 'CANCELLED', completed_at = ?, updated_at = ?
+                WHERE run_id = ? AND status = 'WAITING_APPROVAL'
+                """,
+            JdbcValues.timestamp(at), JdbcValues.timestamp(at), runId
+        );
     }
 
     private record PendingApprovalRow(String approvalId, String toolCallId, String toolName) {

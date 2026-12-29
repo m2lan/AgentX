@@ -49,17 +49,22 @@ function apply(next: ConnectorPolicyView): void {
   rulesText.value = JSON.stringify(next.state?.draft.rules ?? [], null, 2);
 }
 
+function handleAuthError(caught: unknown): boolean {
+  if (caught instanceof ConsoleApiError && caught.status === 401) {
+    session.admin = null;
+    void router.push('/login');
+    return true;
+  }
+  return false;
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
     apply(await getConnectorPolicy());
   } catch (caught) {
-    if (caught instanceof ConsoleApiError && caught.status === 401) {
-      session.admin = null;
-      await router.push('/login');
-      return;
-    }
+    if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : '访问策略加载失败';
   } finally {
     loading.value = false;
@@ -93,6 +98,7 @@ async function saveDraft(): Promise<void> {
     apply(next);
     notice.value = `草稿已保存（修订 ${next.state?.revision ?? revision.value}）`;
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = caught instanceof Error ? caught.message : '草稿保存失败';
   } finally {
     saving.value = false;
@@ -109,6 +115,7 @@ async function publish(): Promise<void> {
     apply(next);
     notice.value = `已发布不可变策略版本 v${next.published?.version ?? '?'}`;
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : '策略发布失败';
     await load();
   } finally {
@@ -134,6 +141,7 @@ async function confirmRollback(): Promise<void> {
     rollbackTarget.value = null;
     notice.value = `已回滚：v${target} 内容作为新版本 v${next.published?.version ?? '?'} 生效`;
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : '策略回滚失败';
     await load();
   } finally {
@@ -166,6 +174,7 @@ async function simulate(): Promise<void> {
       simulation.result = result.allowed;
     }
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = caught instanceof Error ? caught.message : '策略模拟失败';
   }
 }

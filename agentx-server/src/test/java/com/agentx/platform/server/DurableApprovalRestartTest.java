@@ -26,6 +26,8 @@ import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolInvocationContext;
 import com.agentx.platform.core.tool.ToolResult;
+import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.protocol.RunEventTypes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -198,6 +200,50 @@ class DurableApprovalRestartTest {
             ApprovalCheckpoint checkpoint = checkpoint(firstWorker, state);
             assertEquals(ApprovalCheckpointStatus.COMPLETED, checkpoint.status());
             assertEquals(1, checkpoint.attempts());
+        }
+    }
+
+    @Test
+    void resumeFromAlreadySucceededExecutionEmitsMessageDeltaBeforeCompletion() throws Exception {
+        String db = "durable_existing_" + UUID.randomUUID().toString().replace("-", "");
+        String url = "jdbc:h2:mem:" + db + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
+            + "DB_CLOSE_DELAY=-1";
+        RunState state;
+        try (ConfigurableApplicationContext first = start(url)) {
+            state = startSuspendedRun(first, "run_existing_" + db);
+            ToolApproval pending = approval(first, state);
+            ToolApproval approved = first.getBean(ToolApprovalService.class).decide(
+                state.runId(), state.approvalId(), true, "carol", "already applied");
+            assertEquals(ToolApprovalStatus.APPROVED, approved.status());
+            WriteExecutionLedger ledger = first.getBean(WriteExecutionLedger.class);
+            ToolInvocation invocation = new ToolInvocation(
+                pending.toolCallId(),
+                pending.toolName(),
+                pending.arguments(),
+                new ToolInvocationContext(
+                    state.runId(), "sess", TENANT, WORKSPACE, "alice", AGENT,
+                    java.util.Set.of()),
+                pending.approvalId());
+            WriteExecutionRecord begun = ledger.begin(approved, invocation).orElseThrow();
+            ledger.finish(begun.executionId(), ToolResult.success("receipt-ok"));
+        }
+
+        try (ConfigurableApplicationContext second = start(url)) {
+            AgentRun completed = awaitTerminal(second, state.runId(), 15_000);
+            assertEquals(RunStatus.SUCCEEDED, completed.status(), completed.error());
+            assertEquals(0, UPSTREAM_WRITES.get(), "must not re-invoke write tool");
+            List<RunEvent> events = second.getBean(RunStore.class).eventsAfter(state.runId(), 0);
+            int deltaIndex = -1;
+            int completedIndex = -1;
+            for (int i = 0; i < events.size(); i++) {
+                if (RunEventTypes.MESSAGE_DELTA.equals(events.get(i).type())) {
+                    deltaIndex = i;
+                } else if (RunEventTypes.RUN_COMPLETED.equals(events.get(i).type())) {
+                    completedIndex = i;
+                }
+            }
+            assertTrue(deltaIndex >= 0, "expected message.delta when finalizing existing ledger");
+            assertTrue(completedIndex > deltaIndex, "message.delta must precede run.completed");
         }
     }
 

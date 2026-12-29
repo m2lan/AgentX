@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdbcApprovalCheckpointStoreTest {
@@ -130,5 +131,49 @@ class JdbcApprovalCheckpointStoreTest {
         assertEquals(0, (int) jdbc.queryForObject(
             "SELECT COUNT(*) FROM agentx_approval_checkpoint WHERE confirmed_result_digest LIKE '%must-not%'",
             Integer.class));
+    }
+
+    @Test
+    void cancellingRunCancelsWaitingCheckpoint() {
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:checkpoint_cancel_" + UUID.randomUUID().toString()
+            .replace("-", "") + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        dataSource.setUser("sa");
+        dataSource.setPassword("");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transactions =
+            new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        JsonMapper json = JsonMapper.builder().build();
+        new JdbcSchemaMigrator(dataSource, jdbc, transactions, Clock.systemUTC()).migrate();
+        JdbcRunStore runs = new JdbcRunStore(jdbc, transactions, json);
+        JdbcSessionRepository sessions = new JdbcSessionRepository(jdbc, json);
+        JdbcToolApprovalStore approvals = new JdbcToolApprovalStore(jdbc, transactions, json);
+        JdbcApprovalCheckpointStore checkpoints =
+            new JdbcApprovalCheckpointStore(jdbc, transactions);
+        Instant now = Instant.parse("2026-12-29T00:00:00Z");
+
+        AgentSession session = new AgentSession(
+            "sess_cancel", "tenant-a", "workspace-1", "alice", "agent-1",
+            "cancel", Map.of(), now, now);
+        sessions.create(session);
+        AgentRun queued = new AgentRun(
+            "run_cancel", session.sessionId(), "tenant-a", "workspace-1",
+            "alice", "agent-1", "write something", RunStatus.QUEUED,
+            null, null, now, null);
+        runs.create(queued, null);
+        runs.markRunning(queued.runId(), "initial-worker", now, now.plusSeconds(30));
+        approvals.createPending(new ToolApproval(
+            "apr_cancel", queued.runId(), "call_cancel", "synthetic_write",
+            Map.of(), ToolApprovalStatus.PENDING, now, null, null, null, null), now);
+        checkpoints.createWaiting(ApprovalCheckpoint.waiting(
+            "acp_cancel", "apr_cancel", queued.runId(), null,
+            "call_cancel", "synthetic_write", now));
+        runs.releaseLeaseForSuspension(queued.runId(), "initial-worker", now);
+
+        AgentRun cancelled = runs.cancel(queued.runId(), now.plusSeconds(5));
+        assertEquals(RunStatus.CANCELLED, cancelled.status());
+        ApprovalCheckpoint after = checkpoints.findById("acp_cancel").orElseThrow();
+        assertEquals(ApprovalCheckpointStatus.CANCELLED, after.status());
+        assertNotNull(after.completedAt());
     }
 }
