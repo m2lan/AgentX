@@ -9,6 +9,7 @@ vi.mock('vue-router', () => ({
 
 import ApprovalsView from '../src/views/ApprovalsView.vue';
 import { session } from '../src/stores/session';
+import type { WriteExecution } from '../src/api/types';
 
 const pendingApproval = {
   approvalId: 'apr-1',
@@ -25,6 +26,25 @@ const pendingApproval = {
   decisionReason: null,
   approvalsReceived: 0,
   requiredApprovals: 1,
+};
+
+const unknownExecution = {
+  executionId: 'wxe-1',
+  approvalId: 'apr-1',
+  runId: 'run-1',
+  toolCallId: 'call-1',
+  toolName: 'synthetic_write_note',
+  status: 'unknown_outcome',
+  idempotencyKey: 'apr-1',
+  receiptDigest: null,
+  failureClass: 'timeout',
+  attemptCount: 1,
+  createdAt: '2026-12-29T08:00:00Z',
+  updatedAt: '2026-12-29T08:00:05Z',
+  finishedAt: '2026-12-29T08:00:05Z',
+  resolvedBy: null,
+  resolvedAt: null,
+  resolutionNote: null,
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -187,5 +207,126 @@ describe('ApprovalsView', () => {
     expect(queueCalls).toBe(2);
     expect(wrapper.find('[data-testid="approval-item-apr-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="approval-error"]').exists()).toBe(false);
+  });
+
+  it('filters the execution ledger and resolves an unknown outcome without re-executing', async () => {
+    let current: WriteExecution = { ...unknownExecution, status: 'unknown_outcome' };
+    const fetchMock = installFetch((url, init) => {
+      if (url === '/console/api/approvals/token') {
+        return jsonResponse({
+          token: 'embed-token',
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
+      }
+      if (url.endsWith('/v1/approvals/pending?limit=50')) {
+        return jsonResponse([]);
+      }
+      if (url.startsWith('/console/api/approvals/executions?')) {
+        return jsonResponse({ items: [current], nextCursor: null });
+      }
+      if (url === '/console/api/approvals/executions/wxe-1/resolve' && init?.method === 'POST') {
+        expect((init.headers as Record<string, string>)['X-AgentX-CSRF-Token'])
+          .toBe('approver-csrf');
+        expect(JSON.parse(String(init.body))).toEqual({
+          outcome: 'succeeded',
+          note: 'checked upstream order',
+        });
+        current = {
+          ...current,
+          status: 'resolved_succeeded',
+          resolvedBy: 'approver-1',
+          resolvedAt: '2026-12-29T08:05:00Z',
+          resolutionNote: 'checked upstream order',
+        };
+        return jsonResponse(current);
+      }
+      throw new Error(`unexpected request ${init?.method} ${url}`);
+    });
+
+    const wrapper = mount(ApprovalsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="approvals-empty"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="tab-executions"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="execution-item-wxe-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="execution-idempotency-wxe-1"]').text())
+      .toContain('apr-1');
+    expect(wrapper.find('[data-testid="execution-item-wxe-1"]').text()).toContain('timeout');
+    expect(wrapper.find('[data-testid="execution-item-wxe-1"]').text()).not.toContain('arguments');
+
+    await wrapper.find('[data-testid="execution-status-filter"]').setValue('unknown_outcome');
+    await wrapper.find('[data-testid="execution-filter-apply"]').trigger('click');
+    await flushPromises();
+    expect(fetchMock.mock.calls.some(([input]) =>
+      String(input).includes('status=unknown_outcome'))).toBe(true);
+
+    await wrapper.find('[data-testid="execution-resolve-wxe-1"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="execution-resolve-dialog"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="execution-resolve-note"]').setValue('checked upstream order');
+    await wrapper.find('[data-testid="execution-resolve-submit"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="execution-notice"]').text()).toContain('已记录核销结论');
+    expect(wrapper.find('[data-testid="execution-resolution-wxe-1"]').text())
+      .toContain('checked upstream order');
+    expect(wrapper.find('[data-testid="execution-resolve-wxe-1"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="execution-resolve-dialog"]').exists()).toBe(false);
+  });
+
+  it('refreshes the execution ledger and shows a conflict when a resolution conclusion changed', async () => {
+    let ledgerCalls = 0;
+    installFetch((url, init) => {
+      if (url === '/console/api/approvals/token') {
+        return jsonResponse({
+          token: 'embed-token',
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
+      }
+      if (url.endsWith('/v1/approvals/pending?limit=50')) {
+        return jsonResponse([]);
+      }
+      if (url.startsWith('/console/api/approvals/executions?')) {
+        ledgerCalls += 1;
+        return jsonResponse({
+          items: [ledgerCalls > 1
+            ? {
+                ...unknownExecution,
+                status: 'resolved_failed',
+                resolvedBy: 'other-approver',
+                resolvedAt: '2026-12-29T08:06:00Z',
+                resolutionNote: 'another conclusion',
+              }
+            : unknownExecution],
+          nextCursor: null,
+        });
+      }
+      if (url === '/console/api/approvals/executions/wxe-1/resolve' && init?.method === 'POST') {
+        return jsonResponse({
+          code: 'conflict',
+          message: 'Execution was already resolved with the opposite conclusion',
+        }, 409);
+      }
+      throw new Error(`unexpected request ${init?.method} ${url}`);
+    });
+
+    const wrapper = mount(ApprovalsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    await wrapper.find('[data-testid="tab-executions"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="execution-resolve-wxe-1"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="execution-resolve-note"]').setValue('my conclusion');
+    await wrapper.find('[data-testid="execution-resolve-submit"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="execution-error"]').text())
+      .toContain('already resolved with the opposite conclusion');
+    expect(wrapper.find('[data-testid="execution-resolution-wxe-1"]').text())
+      .toContain('another conclusion');
+    expect(wrapper.find('[data-testid="execution-resolve-dialog"]').exists()).toBe(false);
   });
 });

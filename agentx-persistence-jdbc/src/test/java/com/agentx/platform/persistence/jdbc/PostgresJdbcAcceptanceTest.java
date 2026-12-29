@@ -7,6 +7,11 @@ import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.policy.ConnectorAccessPolicyDefinition;
+import com.agentx.platform.core.policy.ConnectorAccessPolicyVersion;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
+import com.agentx.platform.core.execution.WriteExecutionStatus;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
@@ -85,7 +90,10 @@ class PostgresJdbcAcceptanceTest {
             "SELECT COUNT(*) FROM agentx_schema_version WHERE locked_by IS NOT NULL", Integer.class));
         for (String table : List.of(
             "agentx_session", "agentx_run", "agentx_run_event",
-            "agentx_run_idempotency", "agentx_tool_approval")) {
+            "agentx_run_idempotency", "agentx_tool_approval", "agentx_write_execution",
+            "agentx_approval_checkpoint", "agentx_console_session",
+            "agentx_console_admin_audit", "agentx_connector_access_policy",
+            "agentx_connector_access_policy_version")) {
             assertTrue(tableExists(table), "missing table on PostgreSQL: " + table);
         }
 
@@ -198,6 +206,102 @@ class PostgresJdbcAcceptanceTest {
         assertEquals("Prompt v1",
             store.findVersion("tenant-pg", "workspace-1", "agent-pg", 1)
                 .orElseThrow().systemPrompt());
+    }
+
+    @Test
+    void concurrentPolicyPublishOnPostgresCreatesOnlyOneVersion() throws Exception {
+        JdbcConnectorAccessPolicyStore policies = new JdbcConnectorAccessPolicyStore(
+            jdbc, transactions, JsonMapper.builder().build());
+        policies.updateDraft(
+            "tenant-pg", "workspace-1", 0,
+            ConnectorAccessPolicyDefinition.allowAll(), Instant.now(), "admin");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Object>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    try {
+                        return policies.publish(
+                            "tenant-pg", "workspace-1", 1, Instant.now(), "publisher");
+                    } catch (PlatformException error) {
+                        return error;
+                    }
+                }));
+            }
+            ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            int successes = 0;
+            int conflicts = 0;
+            for (Future<Object> future : futures) {
+                Object value = future.get(30, TimeUnit.SECONDS);
+                if (value instanceof ConnectorAccessPolicyVersion) {
+                    successes++;
+                } else if (value instanceof PlatformException error
+                    && error.code() == PlatformException.Code.CONFLICT) {
+                    conflicts++;
+                }
+            }
+            assertEquals(1, successes);
+            assertEquals(1, conflicts);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, policies.versions("tenant-pg", "workspace-1").size());
+        assertEquals(1, policies.findState("tenant-pg", "workspace-1")
+            .orElseThrow().latestVersion());
+    }
+
+    @Test
+    void concurrentWriteExecutionClaimOnPostgresAllowsOnlyOneExecution() throws Exception {
+        JdbcWriteExecutionStore executions = new JdbcWriteExecutionStore(jdbc, transactions);
+        String approvalId = "apr_pg_execution";
+        int callers = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        CountDownLatch ready = new CountDownLatch(callers);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                String executionId = "wxe_pg_" + i;
+                results.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    Instant now = Instant.now();
+                    return executions.begin(new WriteExecutionRecord(
+                        executionId, approvalId, "run_pg_execution", "call_pg",
+                        "create_refund", "tenant-a", "workspace-1", "agent-1", "alice",
+                        WriteExecutionStatus.PENDING_EXECUTION, approvalId,
+                        null, null, 0, now, now, null, null, null, null), now);
+                }));
+            }
+            ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            int winners = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get(30, TimeUnit.SECONDS)) {
+                    winners++;
+                }
+            }
+            assertEquals(1, winners);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, (long) jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_write_execution WHERE approval_id = ?",
+            Long.class, approvalId));
+        WriteExecutionRecord row = executions.findByApprovalId(approvalId).orElseThrow();
+        assertEquals(WriteExecutionStatus.EXECUTING, row.status());
+        assertEquals(1, row.attemptCount());
+        WriteExecutionRecord unknown = executions.finish(
+            row.executionId(), WriteExecutionStatus.UNKNOWN_OUTCOME, null,
+            ToolFailureKind.TIMEOUT, Instant.now());
+        assertEquals(WriteExecutionStatus.UNKNOWN_OUTCOME, unknown.status());
+        assertFalse(executions.claimForExecution(row.executionId(), Instant.now()));
+        assertEquals(1, executions.findByApprovalId(approvalId).orElseThrow().attemptCount());
     }
 
     @Test

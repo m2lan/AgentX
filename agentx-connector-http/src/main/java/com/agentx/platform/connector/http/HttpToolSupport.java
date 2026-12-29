@@ -2,6 +2,7 @@ package com.agentx.platform.connector.http;
 
 import com.agentx.platform.core.tool.DelegatedCredential;
 import com.agentx.platform.core.tool.DelegatedCredentialProvider;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolInvocationContext;
 import com.agentx.platform.core.tool.ToolResult;
 import org.slf4j.Logger;
@@ -352,34 +353,41 @@ final class HttpToolSupport {
                 }
                 byte[] bytes = body.readNBytes(maxResponseBytes + 1);
                 if (bytes.length > maxResponseBytes) {
-                    return ToolResult.failure("Tool response exceeded size limit");
+                    return ToolResult.unknownOutcome(
+                        ToolFailureKind.INVALID_RESPONSE, "Tool response exceeded size limit");
                 }
                 return ToolResult.success(new String(bytes, StandardCharsets.UTF_8));
             }
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return ToolResult.failure("Tool request was interrupted");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.INTERRUPTED, "Tool request was interrupted");
         } catch (TimeoutException e) {
             future.cancel(true);
-            return ToolResult.failure("HTTP tool request timed out");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.TIMEOUT, "HTTP tool request timed out");
         } catch (ExecutionException e) {
             Throwable cause = unwrap(e);
             if (cause instanceof HttpTimeoutException) {
-                return ToolResult.failure("HTTP tool request timed out");
+                return ToolResult.unknownOutcome(
+                    ToolFailureKind.TIMEOUT, "HTTP tool request timed out");
             }
             log.warn("{} {} failed for run {} ({})",
                 logLabel, toolName, runId, cause.getClass().getSimpleName());
-            return ToolResult.failure("HTTP tool request failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.CONNECTION_ERROR, "HTTP tool request failed");
         } catch (IOException e) {
             log.warn("{} {} failed for run {} ({})",
                 logLabel, toolName, runId, e.getClass().getSimpleName());
-            return ToolResult.failure("HTTP tool request failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.CONNECTION_ERROR, "HTTP tool request failed");
         } catch (RuntimeException e) {
             future.cancel(true);
             log.warn("{} {} failed for run {} ({})",
                 logLabel, toolName, runId, e.getClass().getSimpleName());
-            return ToolResult.failure("HTTP tool request failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.EXECUTION_ERROR, "HTTP tool request failed");
         }
     }
 

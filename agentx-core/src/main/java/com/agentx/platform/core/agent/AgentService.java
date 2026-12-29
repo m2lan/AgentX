@@ -215,6 +215,37 @@ public final class AgentService {
         return detailOf(updated);
     }
 
+    public AgentDetail archive(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        String actor
+    ) {
+        return changeStatus(tenantId, workspaceId, agentId, AgentStatus.ARCHIVED, actor);
+    }
+
+    public AgentDetail restore(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        String actor
+    ) {
+        return changeStatus(tenantId, workspaceId, agentId, AgentStatus.ACTIVE, actor);
+    }
+
+    private AgentDetail changeStatus(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        AgentStatus status,
+        String actor
+    ) {
+        requireAgentIdForLookup(agentId);
+        AgentRecord updated = store.updateStatus(
+            tenantId, workspaceId, agentId, status, clock.instant(), actor);
+        return detailOf(updated);
+    }
+
     private AgentDetail detailOf(AgentRecord record) {
         AgentVersion published = null;
         if (record.publishedVersion() != null) {

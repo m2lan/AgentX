@@ -1,12 +1,13 @@
 package com.agentx.platform.server.web;
 
 import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
+import com.agentx.platform.core.model.ModelCatalog;
+import com.agentx.platform.protocol.ConsoleModelOptionView;
 import com.agentx.platform.protocol.ConsoleWorkspaceView;
 import com.agentx.platform.protocol.ToolCatalogView;
 import com.agentx.platform.server.console.ConsoleSessionService;
 import com.agentx.platform.server.console.ConsoleSessionService.AdminSession;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,6 +37,7 @@ public class ConsoleWorkspaceController {
     private final Environment environment;
     private final Clock clock;
     private final List<String> modelOptions;
+    private final List<ConsoleModelOptionView> modelDetails;
 
     public ConsoleWorkspaceController(
         ConsoleSessionService sessions,
@@ -43,14 +45,20 @@ public class ConsoleWorkspaceController {
         JdbcTemplate jdbc,
         Environment environment,
         Clock clock,
-        @Value("${agentx.agents.model-refs:default}") String modelRefs
+        ModelCatalog modelCatalog
     ) {
         this.sessions = sessions;
         this.toolCatalog = toolCatalog;
         this.jdbc = jdbc;
         this.environment = environment;
         this.clock = clock;
-        this.modelOptions = parseList(modelRefs);
+        this.modelOptions = modelCatalog.options().stream()
+            .map(option -> option.ref())
+            .toList();
+        this.modelDetails = modelCatalog.options().stream()
+            .map(option -> new ConsoleModelOptionView(
+                option.ref(), option.displayName(), option.description()))
+            .toList();
     }
 
     @GetMapping("/workspace")
@@ -81,6 +89,7 @@ public class ConsoleWorkspaceController {
             session.tenantId(),
             session.workspaceId(),
             modelOptions,
+            modelDetails,
             new ConsoleWorkspaceView.Connectors(
                 environment.getProperty(
                     "agentx.connectors.http.enabled", Boolean.class, false),

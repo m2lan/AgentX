@@ -5,11 +5,18 @@ import type {
   AgentVersion,
   AgentVersionList,
   AgentView,
+  ConnectorPolicy,
+  ConnectorPolicySimulationRequest,
+  ConnectorPolicyView,
+  ConsoleAuditPage,
   ApproverSession,
   CreateAgentPayload,
   EmbedToken,
   ToolCatalog,
   UpdateAgentDraftPayload,
+  WriteExecution,
+  WriteExecutionFilters,
+  WriteExecutionPage,
   WorkspaceView,
 } from './types';
 
@@ -121,6 +128,30 @@ export function restoreAgentVersion(
   );
 }
 
+export function archiveAgent(
+  agentId: string,
+  csrfToken: string,
+): Promise<AgentView> {
+  return request<AgentView>(
+    'POST',
+    `${API}/agents/${encode(agentId)}/archive`,
+    {},
+    { csrfToken },
+  );
+}
+
+export function restoreAgent(
+  agentId: string,
+  csrfToken: string,
+): Promise<AgentView> {
+  return request<AgentView>(
+    'POST',
+    `${API}/agents/${encode(agentId)}/restore`,
+    {},
+    { csrfToken },
+  );
+}
+
 export function listAgentTools(
   agentId: string,
   query?: string,
@@ -147,5 +178,97 @@ export function issueDebugToken(
     `${API}/agents/${encode(agentId)}/debug-token`,
     {},
     { csrfToken },
+  );
+}
+
+export function listWriteExecutions(
+  filters: WriteExecutionFilters = {},
+): Promise<WriteExecutionPage> {
+  const query = new URLSearchParams();
+  if (filters.status) query.set('status', filters.status);
+  if (filters.toolName) query.set('toolName', filters.toolName);
+  query.set('limit', String(filters.limit ?? 50));
+  if (filters.cursor) query.set('cursor', filters.cursor);
+  return request<WriteExecutionPage>(
+    'GET',
+    `${API}/approvals/executions?${query.toString()}`,
+  );
+}
+
+export function resolveWriteExecution(
+  executionId: string,
+  outcome: 'succeeded' | 'failed',
+  note: string,
+  csrfToken: string,
+): Promise<WriteExecution> {
+  return request<WriteExecution>(
+    'POST',
+    `${API}/approvals/executions/${encode(executionId)}/resolve`,
+    { outcome, note },
+    { csrfToken },
+  );
+}
+
+export function listConsoleAudit(
+  limit = 50,
+  cursor?: string,
+): Promise<ConsoleAuditPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (cursor) query.set('cursor', cursor);
+  return request<ConsoleAuditPage>(
+    'GET',
+    `${API}/audit?${query.toString()}`,
+  );
+}
+
+export function getConnectorPolicy(): Promise<ConnectorPolicyView> {
+  return request<ConnectorPolicyView>('GET', `${API}/connector-access-policy`);
+}
+
+export function saveConnectorPolicyDraft(
+  revision: number,
+  policy: ConnectorPolicy,
+  csrfToken: string,
+): Promise<ConnectorPolicyView> {
+  return request<ConnectorPolicyView>(
+    'PUT',
+    `${API}/connector-access-policy/draft`,
+    { revision, defaultEffect: policy.defaultEffect, rules: policy.rules },
+    { csrfToken },
+  );
+}
+
+export function publishConnectorPolicy(
+  revision: number,
+  csrfToken: string,
+): Promise<ConnectorPolicyView> {
+  return request<ConnectorPolicyView>(
+    'POST',
+    `${API}/connector-access-policy/publish`,
+    { revision },
+    { csrfToken },
+  );
+}
+
+export function rollbackConnectorPolicy(
+  version: number,
+  expectedPublishedVersion: number,
+  csrfToken: string,
+): Promise<ConnectorPolicyView> {
+  return request<ConnectorPolicyView>(
+    'POST',
+    `${API}/connector-access-policy/versions/${version}/rollback`,
+    { expectedPublishedVersion },
+    { csrfToken },
+  );
+}
+
+export function simulateConnectorPolicy(
+  payload: ConnectorPolicySimulationRequest,
+): Promise<{ allowed: boolean }> {
+  return request<{ allowed: boolean }>(
+    'POST',
+    `${API}/connector-access-policy/simulate`,
+    payload,
   );
 }

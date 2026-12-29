@@ -49,6 +49,18 @@ export const router = createRouter({
       meta: { requiresApprover: true },
     },
     {
+      path: '/audit',
+      name: 'audit',
+      component: () => import('./views/OperationLogView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
+      path: '/access-policy',
+      name: 'access-policy',
+      component: () => import('./views/AccessPolicyView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

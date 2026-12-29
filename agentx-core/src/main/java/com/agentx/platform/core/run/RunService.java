@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -330,6 +331,7 @@ public final class RunService {
         );
         StringBuilder reply = new StringBuilder();
         AtomicLong usedTokens = new AtomicLong();
+        AtomicReference<String> suspendedApproval = new AtomicReference<>();
         try {
             runtime.stream(request)
                 .takeUntilOther(cancelSignal(running.runId()))
@@ -350,6 +352,8 @@ public final class RunService {
                     } else if (output instanceof RuntimeOutput.ToolCallFailed failed) {
                         appendToolEvent(running, workerId, RunEventTypes.TOOL_CALL_FAILED,
                             failed.toolCallId(), failed.toolName(), TOOL_CALL_FAILED_ERROR);
+                    } else if (output instanceof RuntimeOutput.ApprovalSuspended suspended) {
+                        suspendedApproval.set(suspended.approvalId());
                     } else if (output instanceof ModelUsage usage) {
                         appendWithLease(running, workerId, () -> runs.appendModelUsage(
                             running.runId(), workerId, usage, clock.instant()));
@@ -392,9 +396,17 @@ public final class RunService {
         } catch (PersistenceFailure failure) {
             throw failure.cause;
         } catch (RuntimeException runtimeFailure) {
+            if (suspendedApproval.get() != null) {
+                runs.releaseLeaseForSuspension(running.runId(), workerId, clock.instant());
+                return current(running);
+            }
             return failIfStillRunning(running, workerId, reply.toString(), "Agent runtime failed");
         }
 
+        if (suspendedApproval.get() != null) {
+            runs.releaseLeaseForSuspension(running.runId(), workerId, clock.instant());
+            return current(running);
+        }
         if (current(running).status() != RunStatus.RUNNING) {
             return current(running);
         }

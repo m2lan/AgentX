@@ -1,6 +1,8 @@
 package com.agentx.platform.server.worker;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.approval.ApprovalCheckpoint;
+import com.agentx.platform.core.approval.ApprovalResumeService;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
 import jakarta.annotation.PreDestroy;
@@ -41,6 +43,7 @@ public class RunWorker {
     private static final Logger log = LoggerFactory.getLogger(RunWorker.class);
 
     private final RunService runs;
+    private final ApprovalResumeService resumes;
     private final WorkerSlots slots;
     private final long pollIntervalMs;
     private final long leaseTtlMs;
@@ -54,6 +57,7 @@ public class RunWorker {
 
     public RunWorker(
         RunService runs,
+        ApprovalResumeService resumes,
         WorkerSlots slots,
         Clock clock,
         @Value("${agentx.worker.poll-interval-ms:200}") long pollIntervalMs,
@@ -66,6 +70,7 @@ public class RunWorker {
             throw new IllegalArgumentException("agentx.worker.lease-ttl-ms must be at least three poll intervals");
         }
         this.runs = runs;
+        this.resumes = resumes;
         this.slots = slots;
         this.clock = clock;
         this.pollIntervalMs = pollIntervalMs;
@@ -169,6 +174,63 @@ public class RunWorker {
                 log.error("Could not submit claimed run {}", runId, e);
             }
         }
+        resumeReady();
+    }
+
+    /**
+     * Claims checkpoints whose approval left PENDING and whose Run lease is
+     * available. The claim transaction takes over the Run lease, so completion
+     * events and terminal transitions continue to use the normal lease fence.
+     */
+    private void resumeReady() {
+        if (resumes == null) {
+            return;
+        }
+        int available = slots.claimCapacity();
+        if (available < 1) {
+            return;
+        }
+        List<ApprovalCheckpoint> ready = resumes.findResumable(available);
+        for (ApprovalCheckpoint checkpoint : ready) {
+            if (!slots.tryReserve()) {
+                return;
+            }
+            if (!active.add(checkpoint.runId())) {
+                slots.releaseReservation();
+                continue;
+            }
+            try {
+                var claimed = resumes.claim(
+                    checkpoint.checkpointId(),
+                    workerId,
+                    clock.instant().plusMillis(leaseTtlMs));
+                if (claimed.isEmpty()) {
+                    active.remove(checkpoint.runId());
+                    slots.releaseReservation();
+                    continue;
+                }
+                boolean registered = false;
+                try {
+                    slots.register(checkpoint.runId());
+                    registered = true;
+                    executors.submit(() -> executeResume(claimed.get()));
+                } catch (RuntimeException submitFailure) {
+                    active.remove(checkpoint.runId());
+                    if (registered) {
+                        slots.finish(checkpoint.runId());
+                    } else {
+                        slots.releaseReservation();
+                    }
+                    log.error("Could not submit resumed checkpoint {}",
+                        checkpoint.checkpointId(), submitFailure);
+                }
+            } catch (RuntimeException claimFailure) {
+                active.remove(checkpoint.runId());
+                slots.releaseReservation();
+                log.warn("Could not claim resume checkpoint {}",
+                    checkpoint.checkpointId(), claimFailure);
+            }
+        }
     }
 
     private void execute(AgentRun run) {
@@ -179,6 +241,18 @@ public class RunWorker {
         } finally {
             active.remove(run.runId());
             slots.finish(run.runId());
+        }
+    }
+
+    private void executeResume(ApprovalCheckpoint checkpoint) {
+        try {
+            resumes.executeClaimed(checkpoint, workerId);
+        } catch (RuntimeException e) {
+            log.error("Resumed approval checkpoint {} failed outside the continuation",
+                checkpoint.checkpointId(), e);
+        } finally {
+            active.remove(checkpoint.runId());
+            slots.finish(checkpoint.runId());
         }
     }
 

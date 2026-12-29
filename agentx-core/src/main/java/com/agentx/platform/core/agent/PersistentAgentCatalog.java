@@ -30,6 +30,11 @@ public final class PersistentAgentCatalog implements AgentCatalog {
             return Optional.empty();
         }
         AgentRecord definition = record.get();
+        if (definition.archived()) {
+            throw new PlatformException(
+                PlatformException.Code.CONFLICT,
+                "Agent is archived");
+        }
         if (definition.publishedVersion() == null) {
             throw new PlatformException(
                 PlatformException.Code.CONFLICT,

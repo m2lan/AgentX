@@ -187,7 +187,13 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                       AND EXISTS (
                           SELECT 1 FROM agentx_run r
                           WHERE r.run_id = agentx_tool_approval.run_id
-                            AND r.status = ? AND r.lease_expires_at > ?
+                            AND r.status = ?
+                            AND (r.lease_expires_at > ?
+                                 OR EXISTS (
+                                     SELECT 1 FROM agentx_approval_checkpoint c
+                                     WHERE c.approval_id = agentx_tool_approval.approval_id
+                                       AND c.run_id = r.run_id
+                                       AND c.status = 'WAITING_APPROVAL'))
                       )
                     """,
                 decision.name(), JdbcValues.timestamp(decidedAt), decidedBy, reason,
@@ -270,11 +276,16 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             }
             Integer active = jdbc.queryForObject(
                 """
-                    SELECT COUNT(*) FROM agentx_run
-                    WHERE run_id = ? AND status = ? AND lease_expires_at > ?
+                    SELECT COUNT(*) FROM agentx_run r
+                    WHERE r.run_id = ? AND r.status = ?
+                      AND (r.lease_expires_at > ?
+                           OR EXISTS (
+                               SELECT 1 FROM agentx_approval_checkpoint c
+                               WHERE c.approval_id = ? AND c.run_id = r.run_id
+                                 AND c.status = 'WAITING_APPROVAL'))
                     """,
                 Integer.class, runId, RunStatus.RUNNING.name(),
-                JdbcValues.timestamp(decidedAt));
+                JdbcValues.timestamp(decidedAt), approvalId);
             if (active == null || active == 0) {
                 return new QuorumApproval(current, count, false);
             }

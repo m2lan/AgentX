@@ -4,17 +4,28 @@ import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
+import com.agentx.platform.core.policy.ConnectorAccessPolicyProvider;
+import com.agentx.platform.core.policy.ConnectorAccessPolicyService;
+import com.agentx.platform.core.policy.ConnectorAccessPolicyVersionStore;
+import com.agentx.platform.core.policy.LayeredConnectorAccessPolicy;
 import com.agentx.platform.core.pricing.ModelCostEstimator;
 import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.approval.ApprovalCheckpointStore;
+import com.agentx.platform.core.approval.ApprovalResumeService;
+import com.agentx.platform.core.approval.ApprovalSuspensionService;
 import com.agentx.platform.core.agent.AgentCatalog;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
+import com.agentx.platform.core.execution.WriteExecutionLedger;
+import com.agentx.platform.core.execution.WriteExecutionService;
+import com.agentx.platform.core.execution.WriteExecutionStore;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.AuditSiemCursorStore;
 import com.agentx.platform.core.audit.ToolCallAuditForwardService;
 import com.agentx.platform.core.audit.ToolCallAuditForwardStore;
 import com.agentx.platform.core.metrics.RuntimeMetricsStore;
+import com.agentx.platform.core.model.ModelCatalog;
 import com.agentx.platform.core.quota.QuotaStore;
 import com.agentx.platform.core.quota.RunLimitPolicy;
 import com.agentx.platform.core.quota.RunQuotaService;
@@ -27,11 +38,14 @@ import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
 import com.agentx.platform.persistence.jdbc.JdbcRuntimeMetricsStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
+import com.agentx.platform.persistence.jdbc.JdbcConnectorAccessPolicyStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditSiemCursorStore;
 import com.agentx.platform.persistence.jdbc.JdbcQuotaStore;
 import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
+import com.agentx.platform.persistence.jdbc.JdbcWriteExecutionStore;
+import com.agentx.platform.persistence.jdbc.JdbcApprovalCheckpointStore;
 import com.agentx.platform.server.worker.WorkerSlots;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -53,13 +67,19 @@ import java.time.Duration;
     SecurityProperties.class,
     ConnectorAccessPolicyProperties.class,
     ModelCostProperties.class,
-    QuotaLimitOverridesProperties.class
+    QuotaLimitOverridesProperties.class,
+    AgentModelsProperties.class
 })
 public class PlatformConfiguration {
 
     @Bean
     Clock clock() {
         return Clock.systemUTC();
+    }
+
+    @Bean
+    ModelCatalog modelCatalog(AgentModelsProperties properties) {
+        return new ConfiguredModelCatalog(properties);
     }
 
     @Bean
@@ -134,8 +154,40 @@ public class PlatformConfiguration {
     }
 
     @Bean
-    ConnectorAccessPolicy connectorAccessPolicy(ConnectorAccessPolicyProperties properties) {
-        return properties.toPolicy();
+    @DependsOn("schemaMigrator")
+    ConnectorAccessPolicyVersionStore connectorAccessPolicyVersionStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        ObjectMapper json
+    ) {
+        return new JdbcConnectorAccessPolicyStore(
+            jdbc, new TransactionTemplate(transactions), json);
+    }
+
+    @Bean
+    ConnectorAccessPolicyProvider connectorAccessPolicyProvider(
+        ConnectorAccessPolicyVersionStore store
+    ) {
+        return (tenantId, workspaceId) -> store
+            .findPublishedDefinition(tenantId, workspaceId)
+            .map(definition -> definition.toPolicy());
+    }
+
+    @Bean
+    ConnectorAccessPolicy connectorAccessPolicy(
+        ConnectorAccessPolicyProperties properties,
+        ConnectorAccessPolicyProvider dynamicPolicies
+    ) {
+        return new LayeredConnectorAccessPolicy(properties.toPolicy(), dynamicPolicies);
+    }
+
+    @Bean
+    ConnectorAccessPolicyService connectorAccessPolicyService(
+        ConnectorAccessPolicyVersionStore store,
+        ConnectorAccessPolicyProperties properties,
+        Clock clock
+    ) {
+        return new ConnectorAccessPolicyService(store, properties.toPolicy(), clock);
     }
 
     @Bean
@@ -198,6 +250,61 @@ public class PlatformConfiguration {
         ObjectMapper json
     ) {
         return new JdbcToolApprovalStore(jdbc, new TransactionTemplate(transactions), json);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    WriteExecutionStore writeExecutionStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions
+    ) {
+        return new JdbcWriteExecutionStore(jdbc, new TransactionTemplate(transactions));
+    }
+
+    @Bean
+    WriteExecutionLedger writeExecutionLedger(WriteExecutionStore store, Clock clock) {
+        return new WriteExecutionLedger(store, clock);
+    }
+
+    @Bean
+    WriteExecutionService writeExecutionService(
+        WriteExecutionStore store,
+        ApprovalAccessPolicy accessPolicy,
+        Clock clock
+    ) {
+        return new WriteExecutionService(store, accessPolicy, clock);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    ApprovalCheckpointStore approvalCheckpointStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions
+    ) {
+        return new JdbcApprovalCheckpointStore(jdbc, new TransactionTemplate(transactions));
+    }
+
+    @Bean
+    ApprovalSuspensionService approvalSuspensionService(
+        ApprovalCheckpointStore checkpoints,
+        Clock clock
+    ) {
+        return new ApprovalSuspensionService(checkpoints, clock);
+    }
+
+    @Bean
+    ApprovalResumeService approvalResumeService(
+        ApprovalCheckpointStore checkpoints,
+        ToolApprovalStore approvals,
+        WriteExecutionLedger ledger,
+        RunStore runs,
+        SessionService sessions,
+        AgentCatalog agentCatalog,
+        AgentRuntime runtime,
+        Clock clock
+    ) {
+        return new ApprovalResumeService(
+            checkpoints, approvals, ledger, runs, sessions, agentCatalog, runtime, clock);
     }
 
     @Bean

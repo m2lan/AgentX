@@ -6,13 +6,15 @@
 
 它不依赖工作区里的 ERP 模块、`agent-standalone` 或 Spring AI 运行时。当前目录中的代码是一条独立的平台基线：**服务优先、同一内核、自托管与托管同源**。
 
-> 当前状态：**v0.299（下一轮：工程验收与 Agent 管理控制台）**。本轮新增统一验收入口 `scripts/verify-all.ps1`、Agent 草稿/不可变发布版本（schema V13）、独立试点控制台、受限调试与独立审批页面，以及真实无头浏览器控制台验收。控制台默认关闭，只有部署配置中的试点管理员身份可登录，浏览器不持有管理员密钥。完整 RBAC / SSO 和真实 ERP 联调仍在本轮范围之外，详见[当前边界](#当前边界)与 [Agent 配置契约 ADR](architecture/0299-agent-configuration-and-console.md)。
+> 当前状态：**v0.300（阶段四 M1/M2：写操作治理、多模型与企业权限）**。在 v0.299 的控制台和发布版本之上，本轮新增写执行台账/人工核销、跨重启审批恢复原型、服务端多模型真实路由、控制台多账号角色/持久化会话/管理操作审计、连接器访问策略版本化与 Agent 归档生命周期（schema V17）。控制台默认关闭，只有部署配置中的管理员/审批人身份可登录，浏览器不持有管理员密钥。完整 OIDC/SSO、真实 ERP 联调仍待条件成熟，详见[当前边界](#当前边界)与 [ADR 0300](architecture/0300-durable-approval-resume.md)、[ADR 0301](architecture/0301-multi-model-routing.md)、[ADR 0302](architecture/0302-console-rbac-sessions-audit.md)、[ADR 0303](architecture/0303-policy-versioning-and-agent-lifecycle.md)。
 
 ## 已经成立的基础
 
 - **统一验收入口（v0.299，AX-002/003）**：`scripts/verify-all.ps1 -Profile Local|Full` 先检查 Java 17、Maven、Node 22 及 Full 所需环境，只打包一次并校验本轮 JAR 的路径/manifest/SHA-256，复用既有 PostgreSQL、MCP SDK、Node 宿主、管理观测与浏览器脚本；控制台构建后 Local 追加前端单测/类型检查/构建，Full 追加控制台端到端。缺依赖标记 BLOCKED 并返回非零，任一步骤失败即停止并在 `target/verification/<run>/report.json` 与 `summary.md` 中指明。
 - **Agent 配置与发布版本（v0.299，AX-005/006/011）**：按租户/工作区/Agent 标识保存带修订号的草稿；发布在事务内校验并生成不可变版本，支持版本历史与“恢复为草稿后再发布”的回退流程。Run 入队时固定已发布版本，Worker 按该版本执行；旧版未托管 Agent 保持全局配置，已托管未发布的 Agent 拒绝起始而不会回退。
 - **管理控制台（v0.299，AX-007/008/012/013/014）**：`agentx-console/`（Vue 3 + TypeScript + Vite）由服务端提供静态产物；控制台 API 使用服务端会话 Cookie（HttpOnly、SameSite=Strict，HTTPS 时 Secure）与 CSRF 校验，默认关闭。页面覆盖登录、工作台与 HTTP/MCP 只读工具目录、Agent 列表/编辑/发布/冲突提示/版本历史、受限调试（版本/状态/工具事件/取消/回放）以及独立审批人页面；前端不保存管理员密钥或长期凭据。
+- **写执行治理（v0.300，AX-010A/010B/010C）**：写工具调用前用唯一 `approval_id` 原子占据 `EXECUTING`，结果分为 `SUCCEEDED`/`FAILED`/`UNKNOWN_OUTCOME`；超时/断连/空回执固定未知且零自动重试，人工只能在 `approver` 身份下核销，核销不再次调用工具。可选 `agentx.approval.durable-resume`（默认关闭）使用最小 checkpoint 跨重启恢复已批准写步骤，不重放整轮 ReAct。
+- **多模型与企业权限（v0.300，AX-017/018/019）**：`ModelRegistry` 按 pinned `modelRef` 真实路由 `default`/`fast`；控制台会话经 JDBC 跨实例共享，支持多管理员角色、审计员只读和脱敏操作日志；连接器访问策略按作用域版本化发布/回滚，与静态基线叠加时只能收窄；Agent 支持归档/恢复，归档后拒绝新 Run 并保留历史。
 - Java 17、Spring Boot 4.1 的独立服务，启动不依赖 RuoYi 或其他宿主。
 - `agentx-protocol` 与内部实现分离，公共响应不暴露 Spring、Spring AI 或 AgentScope 类型。
 - 多租户模型从第一条请求开始生效：`tenant + workspace + externalUserId + agent`。
@@ -344,10 +346,10 @@
 - **事件分发仍是数据库轮询**：正确性不依赖进程内广播，适合先跑通；高并发下需要 PostgreSQL NOTIFY、消息总线或长轮询优化。每个 delta 目前仍是一次数据库事务。
 - **连接器范围有限**：只有配置驱动的 HTTP GET（只读）与 POST/PUT/PATCH/DELETE（写，经审批）；v0.23 可从 OpenAPI 3.0/3.1 JSON 的只读 `openapi` 列表导入显式命名的 GET 操作（仅 path/query 标量，无 requestBody），v0.24 可从独立的 `openapi-write` 列表导入显式命名的 POST/PUT/PATCH/DELETE 操作（仅 path/query 标量与 `application/json` 对象 body 的顶层标量属性）。两个列表都不导入 header/cookie 参数、外部 `$ref` 或 operation-level server，也不读取 spec 的 security schemes。v0.25 增加受控 MCP 客户端：仅支持管理员配置的 Streamable HTTP 端点、启动时 `tools/list` 快照、显式 `allowed-tools` 白名单与 `read-only-tools` 分类；只有 `type: text` 内容或 `structuredContent` 会返回，忽略服务器 `readOnlyHint`。v0.27 可用 `credential-header` + `DelegatedCredentialProvider` 为 MCP 工具调用按用户解析凭据；v0.87 支持 admin 手动刷新 MCP 工具目录，v0.88 支持可选定时刷新；v0.32/v0.38 分别提供 OAuth client-credentials 与按用户授权码连接。启动发现仍依赖静态引导 header；仍没有 stdio/SSE 服务器推送传输、MCP 通知式动态工具发现（刷新仅手动/定时）、MCP sampling/roots/elicitation、GraphQL、SAML/OIDC 连接器或具体业务系统实现。不要给模型任意 URL、请求头或 HTTP 方法。
 - **嵌入体验有 SDK/Web Component/iframe，但不是完整 UI 产品**：v0.48 提供无依赖 `AgentXEmbedClient`，v0.50 提供 `<agentx-chat>`，v0.52 提供 iframe 页面与 fragment 配置，v0.57 起 SDK 支持审批辅助，v0.112/v0.113 增加 iframe 高度通知与 host helper，v0.118/v0.119 增加 Web Component TypeScript 类型与事件类型；v0.177/0.179 的 `sendMessage`/`cancel` 成功时 resolve 最终/取消后的 `RunView`，v0.180/0.198 暴露只读 `sessionId`/`runId`/`isSending`，v0.188 `sendMessage` 支持可选 `idempotencyKey`。SDK 侧 v0.183/0.186/0.190 支持 events/run approvals/votes 的 `limit`，v0.195/0.196 支持 run `createdBefore` 与 session `updatedBefore` 严格上界（均可与既有过滤/游标组合），v0.211 增加 `getApproval`，v0.217–v0.221 增加 events/approvals/votes/sessions/runs/ownedRuns/pending/audit 自动翻页 async iterator，v0.224/0.226/0.227 增加 opaque cursor 循环检测与事件数值 cursor 校验；v0.230–v0.235 为所有公开网络方法补齐可选 AbortSignal（等待轮询、列表/迭代器、读取、写请求、OAuth 授权、审计导出/交付），v0.237–v0.238 让 Chat 的初始请求共用 signal、清空旧 runId 并在当前 runId 已知前禁用 Stop；v0.228/v0.233/v0.239 用 Windows Edge 159 与 Chrome 159 通过当前树双浏览器 smoke（含 `a11ySemantics` 与 CDP AX tree 基础检查），但不代表 Firefox/Safari/移动端矩阵。仍没有完整 UI 皮肤、审批面板、严格 iframe sandbox/CSP 安全验收或完整可访问性验收。
-- **管理控制台是单实例试点（v0.299）**：`agentx.console.enabled` 默认关闭；登录账号来自部署环境变量中的试点管理员/审批人身份，会话保存在进程内存，默认 30 分钟过期，服务重启或多实例部署需要重新登录且不是分布式会话。不是 OIDC/SSO、用户管理或完整 RBAC；审批人配置是静态目录，不是审批人管理系统。没有 Agent/版本删除、在线编辑连接器地址/凭据或真实 ERP 写入。
-- **Agent 发布版本只控制服务端模型引用、系统提示词与只读工具绑定（v0.299）**：首版只有一个模型引用 `default`，模型端点和密钥仍由服务端启动配置提供；编辑器禁止绑定写工具，写操作继续完全走既有 `WriteToolProvider`/审批/作用域/角色门，不由 Agent 版本配置授予。版本绑定在运行时只与当前授权取交集，不能把未授权工具变可见；不提供模型评测、A/B 分流、自动回滚或多模型供应商管理。
+- **管理控制台已支持多账号与企业角色，但不是完整 IdP（v0.300）**：`agentx.console.enabled` 默认关闭；管理员来自部署配置的 `admins[]`（或旧单管理员兼容），角色包含 `platform_admin`/`workspace_admin`/`auditor`/`approver`；会话跨实例持久化、注销全局失效，默认 30 分钟过期。仍不是 OIDC/SSO、在线用户管理或完整 RBAC 管理产品；审批人仍是独立 Cookie/凭据的静态目录，管理员身份不会自动审批或核销。没有 Agent/版本物理删除、在线编辑连接器地址/凭据或真实 ERP 写入。
+- **模型路由与 Agent 发布版本（v0.300）**：服务端 `agentx.agents.models.<ref>` 注册多个模型，运行时按 pinned `modelRef` 真实路由；未托管 Run 使用 `default`，缺失引用固定失败不回退。模型端点、base URL 与 API Key 只在服务端配置中，编辑器仍禁止绑定写工具，写操作继续完全走既有 `WriteToolProvider`/审批/作用域/角色门。连接器策略版本可发布/回滚但只能收窄静态基线；归档 Agent 拒绝新 Run，历史 Run/版本仍可读；仍不提供模型评测、A/B 分流、自动回滚或多模型供应商框架管理。
 - **`agentx.runtime=contract` 与 `agentx.console.acceptance.enabled` 只用于本地验收**：contract 运行时是确定性测试替身，回复只含版本、提示词摘要与工具名，不是语言模型；acceptance 接口默认关闭，只在本地浏览器验收中创建一个真实 PENDING 审批种子，不调用写工具。二者不能当作真实模型/真实审批写链路或生产功能验收。
-- **仍没有 OIDC/SSO、完整权限角色管理与计费**：已有 v0.30/v0.36/v0.44 配额/限流/成本配额、v0.17 `allowed-roles` 连接器角色门、v0.58 角色目录与 `GET /v1/admin/roles`、v0.55 审批票数门槛；仍没有 OIDC/SSO、审批人目录、完整 RBAC/策略编辑或真实账单/计费系统。
+- **仍没有 OIDC/SSO、审批人目录与计费**：已有 v0.30/v0.36/v0.44 配额/限流/成本配额、v0.17 `allowed-roles` 连接器角色门、v0.58 角色目录与 `GET /v1/admin/roles`、v0.55 审批票数门槛、v0.300 控制台多账号角色与策略版本；仍没有 OIDC/SSO、审批人目录、完整 IdP/RBAC 管理或真实账单/计费系统。
 - **测试引擎**：受当前可验证工具链约束，测试使用 JUnit 5.11.4 和显式 Spring 启动方式；不依赖 `spring-boot-starter-test` 的 JUnit 6 集成。后续可在正常联网 CI 上升级。
 
 ## 目录
@@ -395,14 +397,14 @@ $env:AGENTX_ADMIN_KEY = "<replace-with-a-random-admin-key-of-at-least-24-charact
 $env:AGENTX_ADMIN_VERIFICATION_KEYS = "<old-key-1>,<old-key-2>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.299.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.300.0-SNAPSHOT.jar
 ```
 
 服务默认监听 `8080`，可用 `AGENTX_PORT` 覆盖。没有配置密钥时服务会启动失败，这是有意的：不要在生产使用默认 secret。
 
 **v0.68 admin key 轮换**：`agentx.security.admin-key`（`AGENTX_ADMIN_KEY`）仍是当前 key；`agentx.security.admin-verification-keys`（`AGENTX_ADMIN_VERIFICATION_KEYS`，逗号分隔）是可选的仅验证旧 key 列表。所有 key 必须至少 24 字符且两两不同；只配置空白项忽略，短/重复配置启动失败。轮换步骤：新 key 设为 `admin-key` 并把旧 key 放入验证列表 → 重启/deploy → 调用方切到新 key → 从验证列表移除旧 key → 重启后旧 key 立即失效（全部使用恒定时间摘要比较，不打印 key）。没有 KMS、自动轮换、管理角色或在线吊销；验证列表中的旧 key 也拥有管理员接口访问权（只是不再作为当前 key 签发/配置）。
 
-默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V13` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
+默认使用当前目录的 `./agentx.db` SQLite 文件数据库，首次启动会按 `db/migration/V1..V17` 建库，已有 v0.3–v0.16 的本地库会原地升级，无需单独安装数据库。**SQLite 只用于本地开发，不应作为生产存储。** 生产部署应把以下三项指向 PostgreSQL：
 
 ```powershell
 $env:AGENTX_DB_URL = "jdbc:postgresql://<host>:5432/agentx"
@@ -482,23 +484,23 @@ $env:AGENTX_CONSOLE_APPROVER_WORKSPACE_ID = 'workspace-local'
 $env:AGENTX_CONSOLE_APPROVER_AGENT_ID = 'support-assistant'
 $env:AGENTX_CONSOLE_APPROVER_EXTERNAL_USER_ID = 'approver-local'
 
-java -jar agentx-server\target\agentx-server-0.299.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.300.0-SNAPSHOT.jar
 # 浏览器打开 http://127.0.0.1:8080/console/
 ```
 
 控制台会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console，HTTPS 或 `agentx.console.cookie-secure=true` 时带 Secure；会话默认 30 分钟过期（`AGENTX_CONSOLE_SESSION_TTL_MINUTES`），注销后旧 Cookie 重放被拒绝。写请求需要会话内的 `X-AgentX-CSRF-Token` 并要求同源 Origin。`GET /console/api/auth/session` 只返回当前会话信息，不返回管理员密钥；调试 token 通过 `POST /console/api/agents/{agentId}/debug-token` 单独签发且只存于页面内存。前端目录、测试/构建命令和脱敏配置示例见 [控制台说明](agentx-console/README.md)。
 
-编辑器只允许绑定只读工具名（发布时校验当前作用域工具目录，运行时再与当前授权取交集）；模型端点/密钥只在服务端启动配置中。`agentx.runtime=contract` 是本地验收用确定性运行时（回复只包含版本、提示词摘要和工具名，不是模型）；生产默认仍是 `echo`。`agentx.console.acceptance.enabled=true` 同样只用于本地浏览器验收（创建一个真实 PENDING 审批种子，不执行写工具）。默认演示口令和 token 不会出现在 README 可执行配置中；管理控制台的会话是单实例内存会话，生产完整 RBAC/SSO、在线编辑连接器凭据和跨重启审批恢复不属于本轮。
+编辑器只允许绑定只读工具名（发布时校验当前作用域工具目录，运行时再与当前授权取交集）；模型端点/密钥只在服务端启动配置中。`agentx.runtime=contract` 是本地验收用确定性运行时（回复只包含版本、提示词摘要和工具名，不是模型）；生产默认仍是 `echo`。`agentx.console.acceptance.enabled=true` 同样只用于本地浏览器验收（创建一个真实 PENDING 审批种子，不执行写工具）。默认演示口令和 token 不会出现在 README 可执行配置中；控制台会话已跨实例持久化，支持多管理员角色和脱敏操作审计；仍不包含 OIDC/SSO、在线用户管理或连接器凭据在线编辑。
 
 ### 数据库迁移
 
-平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **13**：
+平台启动时由 `JdbcSchemaMigrator` 检查 `agentx_schema_version`（单行 id=1）并应用 `agentx-persistence-jdbc/src/main/resources/db/migration/` 中尚未应用的脚本。当前 schema 版本为 **17**：
 
-- 全新库：版本从 0 依次应用 V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13。
-- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json、V4 approvals、V5 角色快照、V6 配额窗口、V7 成本窗口、V8 OAuth 用户连接/state 表、V9 SIEM 调度游标表、V10 审批投票表、V11 迁移校验历史、V12 审批决定理由列和 V13 Agent 配置/版本表与 Run 版本列。
-- v0.4/v0.5 库：识别为 schema 2，追加 V3、V4、V5、V6、V7、V8、V9、V10、V11、V12 和 V13。
-- v0.6–v0.9 库：识别为 schema 3，追加 V4、V5、V6、V7、V8、V9、V10、V11、V12 和 V13。
-- v0.10+ 库：按已记录版本继续应用尚未执行的后续迁移（v0.16 的 schema 4 补 V5 `agentx_run.roles_json`；v0.30 的 schema 5 补 V6 `agentx_quota_window`；v0.36 的 schema 6 补 V7 `agentx_cost_window`；v0.38 的 schema 7 补 V8 OAuth 用户连接/state 表；v0.52 的 schema 8 补 V9 `agentx_audit_siem_cursor`；v0.54 的 schema 9 补 V10 `agentx_tool_approval_vote` 并回填已批准历史票；v0.55 的 schema 10 补 V11 `agentx_schema_migration_history`；v0.60 的 schema 11 补 V12 `agentx_tool_approval.decision_reason` 与 `agentx_tool_approval_vote.reason`；v0.299 的 schema 12 补 V13 `agentx_agent_definition`、`agentx_agent_version` 与 `agentx_run.agent_version`）。
+- 全新库：版本从 0 依次应用 V1 → V2 → … → V16 → V17。
+- v0.3 库：识别为 schema 1，追加 V2 leases/attempts、V3 event data_json、V4 approvals、V5 角色快照、V6 配额窗口、V7 成本窗口、V8 OAuth 用户连接/state 表、V9 SIEM 调度游标表、V10 审批投票表、V11 迁移校验历史、V12 审批决定理由列和 V13–V17 后续迁移。
+- v0.4/v0.5 库：识别为 schema 2，追加 V3 及后续 V4–V17。
+- v0.6–v0.9 库：识别为 schema 3，追加 V4 及后续 V5–V17。
+- v0.10+ 库：按已记录版本继续应用尚未执行的后续迁移（v0.300 的 schema 13→17 补 V14 写执行台账、V15 审批恢复 checkpoint、V16 控制台持久会话/管理审计、V17 策略版本与 Agent 状态；v0.299 schema 12 补 V13 Agent 配置/版本表与 Run 版本列）。
 
 迁移版本行同时用条件 UPDATE 租约保护，多个实例同时启动时只有一个执行迁移，其他等待或读取最新版本；崩溃遗留的锁在 30 秒后可被接管，应用版本低于数据库版本时启动失败。旧的 `spring.sql.init` / `db/agentx-schema.sql` 初始化已移除。**v0.56 起** `agentx_schema_migration_history` 对每个迁移资源的 UTF-8 内容做行尾规范化（CRLF/CR→LF）后计算 SHA-256：已记录校验和不匹配时启动失败；缺失记录会自动补齐（用于 V11 升级或崩溃恢复）；校验和只防脚本意外变更/资源漂移，不是签名，也不防有数据库管理权限的攻击者。迁移只向前，没有 down migration；发布前仍应备份，不要修改已发布的 V 文件，新的结构变更追加下一个 V 编号。完整设计见 [ADR 0010](architecture/0010-versioned-schema-migrations.md) 和 [ADR 0056](architecture/0056-migration-checksum-history.md)。
 
@@ -1238,7 +1240,7 @@ mvn -pl agentx-core -am test
 
 ## 下一步顺序
 
-v0.299 已按 [NEXT_ITERATION](docs/NEXT_ITERATION.md) 交付 **AX-001～003、AX-005～008、AX-011～015**：统一验收入口与报告、Agent 草稿/不可变发布版本（schema V13）、独立试点控制台、受限调试与独立审批页面，并将前端单测/类型检查/构建和真实浏览器控制台端到端纳入统一验收。**AX-004 / AX-009**（第二阶段真实 ERP 接入）与 **AX-010**（第四阶段审批恢复与对账）保留待办。下一步安排见[路线图](docs/ROADMAP.md)，已完成版本见 [CHANGELOG.md](CHANGELOG.md)。
+v0.300 已按 [NEXT_ITERATION](docs/NEXT_ITERATION.md) 交付 **AX-010A/B/C、AX-017、AX-018、AX-019**：写执行台账与人工核销、跨重启审批恢复原型、服务端多模型路由、控制台多账号/多角色/持久化会话/操作审计、策略版本化与 Agent 归档生命周期（schema V17），并保持统一验收与真实浏览器控制台端到端全绿。**AX-004 / AX-009**（第二阶段真实 ERP 接入）仍因外部 `wl95` 环境、最小权限账号与真实模型 Key 未就绪而保持条件待办。下一步安排见[路线图](docs/ROADMAP.md)，已完成版本见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 后续专项储备
 

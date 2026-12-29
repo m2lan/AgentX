@@ -12,6 +12,7 @@ public record AgentSummaryView(
     boolean unpublishedChanges,
     Instant createdAt,
     Instant updatedAt,
-    String updatedBy
+    String updatedBy,
+    String status
 ) {
 }

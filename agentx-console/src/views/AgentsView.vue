@@ -29,6 +29,19 @@ const form = reactive({
 });
 
 const modelOptions = computed(() => workspace.value?.modelOptions ?? []);
+const modelDetails = computed(() => workspace.value?.modelDetails ?? []);
+const canManageAgents = computed(() => {
+  const roles = session.admin?.roles;
+  return roles === undefined
+    || roles.some((role) => role === 'platform_admin' || role === 'workspace_admin');
+});
+const selectedModelDescription = computed(() => modelDetails.value
+  .find((item) => item.ref === form.modelRef)?.description ?? '');
+
+function modelLabel(ref: string): string {
+  const item = modelDetails.value.find((model) => model.ref === ref);
+  return item ? `${item.displayName}（${ref}）` : ref;
+}
 
 function handleAuthError(caught: unknown): boolean {
   if (caught instanceof ConsoleApiError && caught.status === 401) {
@@ -116,12 +129,12 @@ onMounted(() => { void load(true); });
       </div>
       <div class="actions">
         <button type="button" data-testid="agents-refresh" :disabled="loading" @click="load(true)">刷新列表</button>
-        <button type="button" class="primary" data-testid="toggle-create" @click="showCreate = !showCreate">
+        <button v-if="canManageAgents" type="button" class="primary" data-testid="toggle-create" @click="showCreate = !showCreate">
           新建 Agent
         </button>
       </div>
     </header>
-    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
+    <div v-if="showCreate && canManageAgents" class="modal-backdrop" @click.self="showCreate = false">
       <section class="modal" role="dialog" aria-modal="true" aria-label="新建 Agent">
         <div class="modal-head">
           <h2>新建 Agent</h2>
@@ -149,9 +162,14 @@ onMounted(() => { void load(true); });
             <div>
               <label for="new-agent-model">模型引用</label>
               <select id="new-agent-model" v-model="form.modelRef" data-testid="create-agent-model">
-                <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
+                <option v-for="model in modelOptions" :key="model" :value="model">{{ modelLabel(model) }}</option>
                 <option v-if="modelOptions.length === 0" value="default">default</option>
               </select>
+              <span
+                v-if="selectedModelDescription"
+                class="muted small field-hint"
+                data-testid="create-agent-model-description"
+              >{{ selectedModelDescription }}</span>
             </div>
           </div>
           <label for="new-agent-description">描述</label>
@@ -201,6 +219,7 @@ onMounted(() => { void load(true); });
               <td>{{ agent.revision }}</td>
               <td>{{ agent.publishedVersion === null ? '—' : 'v' + agent.publishedVersion }}</td>
               <td>
+                <span v-if="agent.status === 'archived'" class="badge danger">已归档</span>
                 <span v-if="agent.publishedVersion === null" class="badge warn">尚未发布</span>
                 <span v-else-if="agent.unpublishedChanges" class="badge warn">有未发布更改</span>
                 <span v-else class="badge ok">已同步</span>

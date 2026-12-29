@@ -487,6 +487,21 @@ try {
   await page.waitForSelector('[data-testid="approvals-empty"]');
   passed.push('approval-approve-with-reason');
 
+  // 10b. Read-only admin operation log contains management actions and no sensitive text.
+  await page.navigateHash('#/audit', '[data-testid="operation-log-page"]');
+  await page.waitFor(
+    `document.querySelector('[data-testid="audit-list"]')?.textContent.includes('agent.publish')`,
+    'admin audit agent.publish',
+  );
+  const auditText = await page.text('[data-testid="audit-list"]');
+  assert(auditText.includes('platform_admin') || auditText.includes('workspace_admin'),
+    'admin audit role metadata missing');
+  assert(auditText.includes('agent.create') && auditText.includes('login'),
+    'admin audit action metadata missing');
+  assert(!auditText.includes(promptV1) && !auditText.includes(adminPassword),
+    'sensitive text leaked into admin audit view');
+  passed.push('admin-audit-log');
+
   // 11. Admin logout; replaying navigation in the same browser is rejected.
   await page.navigateHash('#/');
   await page.waitForSelector('[data-testid="workbench"]');

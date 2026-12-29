@@ -65,7 +65,7 @@ public class ConsoleAcceptanceController {
         @RequestBody SeedApprovalRequest request,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         if (request == null || request.agentId() == null || request.agentId().isBlank()) {
             throw com.agentx.platform.core.error.PlatformException.invalid("agentId is required");
         }

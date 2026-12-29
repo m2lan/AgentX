@@ -9,6 +9,7 @@ public sealed interface RuntimeOutput permits
     RuntimeOutput.ToolCallStarted,
     RuntimeOutput.ToolCallCompleted,
     RuntimeOutput.ToolCallFailed,
+    RuntimeOutput.ApprovalSuspended,
     ModelUsage {
 
     record TextDelta(String text) implements RuntimeOutput {
@@ -21,5 +22,14 @@ public sealed interface RuntimeOutput permits
     }
 
     record ToolCallFailed(String toolCallId, String toolName) implements RuntimeOutput {
+    }
+
+    /**
+     * Internal runtime signal that a write tool created a PENDING approval and
+     * the run should stop without a tool result. It is never written as a
+     * public run event or included in conversation history.
+     */
+    record ApprovalSuspended(String approvalId, String toolCallId, String toolName)
+        implements RuntimeOutput {
     }
 }

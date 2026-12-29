@@ -93,7 +93,19 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_tool_approval_vote", "reason"));
         assertTrue(tableExists(env.jdbc(), "agentx_agent_definition"));
         assertTrue(tableExists(env.jdbc(), "agentx_agent_version"));
+        assertTrue(tableExists(env.jdbc(), "agentx_write_execution"));
+        assertTrue(tableExists(env.jdbc(), "agentx_approval_checkpoint"));
+        assertTrue(tableExists(env.jdbc(), "agentx_console_session"));
+        assertTrue(tableExists(env.jdbc(), "agentx_console_admin_audit"));
+        assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
+        assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "idempotency_key"));
+        assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "failure_class"));
+        assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "resolved_by"));
+        assertTrue(columnExists(env.jdbc(), "agentx_approval_checkpoint", "agent_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_approval_checkpoint", "confirmed_result_digest"));
         assertTrue(columnExists(env.jdbc(), "agentx_run", "agent_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_agent_definition", "status"));
     }
 
     @Test
@@ -223,6 +235,81 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_agent_definition"));
         assertTrue(tableExists(env.jdbc(), "agentx_agent_version"));
         assertTrue(columnExists(env.jdbc(), "agentx_run", "agent_version"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV13DatabaseByAddingWriteExecutionLedger() {
+        Env env = env("v13-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_write_execution");
+        env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 14");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 13 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_write_execution"));
+        assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "approval_id"));
+        assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "attempt_count"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV14DatabaseByAddingApprovalResumeCheckpoint() {
+        Env env = env("v14-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_approval_checkpoint");
+        env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 15");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 14 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_approval_checkpoint"));
+        assertTrue(columnExists(env.jdbc(), "agentx_approval_checkpoint", "agent_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_approval_checkpoint", "claimed_by"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV15DatabaseByAddingConsoleSessionsAndAdminAudit() {
+        Env env = env("v15-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_console_session");
+        env.jdbc().execute("DROP TABLE agentx_console_admin_audit");
+        env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 16");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 15 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_console_session"));
+        assertTrue(tableExists(env.jdbc(), "agentx_console_admin_audit"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_session", "roles"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_admin_audit", "action"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV16DatabaseByAddingPolicyVersionsAndAgentLifecycle() {
+        Env env = env("v16-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_connector_access_policy_version");
+        env.jdbc().execute("DROP TABLE agentx_connector_access_policy");
+        env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 17");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 16 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
+        assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
+        assertTrue(columnExists(env.jdbc(), "agentx_agent_definition", "status"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

@@ -2,6 +2,13 @@ package com.agentx.platform.server.console;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.RoleCatalog;
+import com.agentx.platform.core.console.AdminAuditActions;
+import com.agentx.platform.core.console.AdminAuditService;
+import com.agentx.platform.core.console.ConsoleRoles;
+import com.agentx.platform.core.console.ConsoleSession;
+import com.agentx.platform.core.console.ConsoleSessionKind;
+import com.agentx.platform.core.console.ConsoleSessionStore;
+import com.agentx.platform.core.console.InMemoryConsoleSessionStore;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.ConsoleProperties;
 import jakarta.servlet.http.Cookie;
@@ -10,9 +17,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -22,14 +26,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * In-memory pilot console sessions. Only the server resolves the session
- * identity; the browser receives an opaque HttpOnly cookie plus a per-session
- * CSRF token. Platform administrators and approvers use separate cookies and
- * separate session maps, so an administrator never gains approval rights.
+ * Console session and authorization service. Sessions are persisted through
+ * {@link ConsoleSessionStore} (shared across instances); credentials are
+ * authenticated through {@link ConsoleAuthProvider}; and successful
+ * login/logout is written to the append-only admin audit.
  */
 @Component
 public class ConsoleSessionService {
@@ -52,8 +58,9 @@ public class ConsoleSessionService {
     private final Clock clock;
     private final EmbedTokenService tokenService;
     private final RoleCatalog roleCatalog;
-    private final Map<String, AdminSession> admins = new ConcurrentHashMap<>();
-    private final Map<String, ApproverSession> approvers = new ConcurrentHashMap<>();
+    private final ConsoleSessionStore sessions;
+    private final ConsoleAuthProvider authProvider;
+    private final AdminAuditService audit;
     private final Map<String, LoginFailure> loginFailures = new ConcurrentHashMap<>();
 
     public ConsoleSessionService(
@@ -64,18 +71,41 @@ public class ConsoleSessionService {
         this(properties, clock, tokenService, (RoleCatalog) null);
     }
 
-    @Autowired
     public ConsoleSessionService(
         ConsoleProperties properties,
         Clock clock,
         EmbedTokenService tokenService,
-        ObjectProvider<RoleCatalog> roleCatalogProvider
+        RoleCatalog roleCatalog
     ) {
         this(
             properties,
             clock,
             tokenService,
-            roleCatalogProvider == null ? null : roleCatalogProvider.getIfAvailable()
+            new InMemoryConsoleSessionStore(),
+            new LocalConsoleAuthProvider(properties),
+            roleCatalog,
+            null
+        );
+    }
+
+    @Autowired
+    public ConsoleSessionService(
+        ConsoleProperties properties,
+        Clock clock,
+        EmbedTokenService tokenService,
+        ConsoleSessionStore sessions,
+        ConsoleAuthProvider authProvider,
+        ObjectProvider<RoleCatalog> roleCatalogProvider,
+        ObjectProvider<AdminAuditService> auditProvider
+    ) {
+        this(
+            properties,
+            clock,
+            tokenService,
+            sessions,
+            authProvider,
+            roleCatalogProvider == null ? null : roleCatalogProvider.getIfAvailable(),
+            auditProvider == null ? null : auditProvider.getIfAvailable()
         );
     }
 
@@ -83,12 +113,18 @@ public class ConsoleSessionService {
         ConsoleProperties properties,
         Clock clock,
         EmbedTokenService tokenService,
-        RoleCatalog roleCatalog
+        ConsoleSessionStore sessions,
+        ConsoleAuthProvider authProvider,
+        RoleCatalog roleCatalog,
+        AdminAuditService audit
     ) {
         this.properties = properties;
         this.clock = clock;
         this.tokenService = tokenService;
         this.roleCatalog = roleCatalog;
+        this.sessions = sessions;
+        this.authProvider = authProvider;
+        this.audit = audit;
         normalizeApprovers();
         validateConfiguration();
     }
@@ -111,33 +147,28 @@ public class ConsoleSessionService {
         purgeExpired(now);
         String failureKey = "admin:" + normalizeFailureKey(username);
         checkLoginNotRateLimited(failureKey, now);
-        ConsoleProperties.PilotAdmin admin = properties.getAdmin();
-        boolean usernameMatches = constantTimeEquals(
-            username == null ? "" : username, admin.getUsername() == null ? "" : admin.getUsername());
-        boolean passwordMatches = constantTimeEquals(
-            password == null ? "" : password,
-            admin.getPassword() == null ? "" : admin.getPassword());
-        if (!usernameMatches || !passwordMatches) {
+        ConsoleIdentity identity = authProvider.authenticateAdmin(username, password)
+            .orElse(null);
+        if (identity == null) {
             recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid console credentials");
         }
         loginFailures.remove(failureKey);
-        if (admins.size() >= MAX_SESSIONS) {
+        if (sessions.countActive(ConsoleSessionKind.ADMIN, now) >= MAX_SESSIONS) {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
         }
         String id = randomToken();
         String csrf = randomToken();
-        AdminSession session = new AdminSession(
-            id,
-            admin.getUsername(),
-            admin.getTenantId(),
-            admin.getWorkspaceId(),
-            csrf,
-            now.plus(adminSessionTtl())
-        );
-        admins.put(id, session);
-        return session;
+        ConsoleSession stored = new ConsoleSession(
+            id, ConsoleSessionKind.ADMIN, identity.username(),
+            identity.tenantId(), identity.workspaceId(), "", "",
+            identity.roles(), csrf, now, now.plus(adminSessionTtl()));
+        sessions.create(stored);
+        recordAudit(identity.username(), identity.tenantId(), identity.workspaceId(),
+            identity.roles(), AdminAuditActions.LOGIN, "console_session",
+            identity.username(), "success");
+        return adminView(stored);
     }
 
     public AdminSession requireAdmin(
@@ -145,18 +176,59 @@ public class ConsoleSessionService {
         String csrfHeader,
         boolean write
     ) {
+        return requireAdminRole(request, csrfHeader, write, ConsoleRoles.ADMIN_READERS);
+    }
+
+    public AdminSession requireAgentWrite(
+        HttpServletRequest request,
+        String csrfHeader,
+        boolean write
+    ) {
+        return requireAdminRole(request, csrfHeader, write, ConsoleRoles.AGENT_WRITERS);
+    }
+
+    public AdminSession requirePolicyWrite(
+        HttpServletRequest request,
+        String csrfHeader,
+        boolean write
+    ) {
+        return requireAdminRole(request, csrfHeader, write, ConsoleRoles.POLICY_WRITERS);
+    }
+
+    public AdminSession requireAuditRead(
+        HttpServletRequest request,
+        String csrfHeader,
+        boolean write
+    ) {
+        return requireAdminRole(request, csrfHeader, write, ConsoleRoles.AUDIT_READERS);
+    }
+
+    private AdminSession requireAdminRole(
+        HttpServletRequest request,
+        String csrfHeader,
+        boolean write,
+        Set<String> allowedRoles
+    ) {
         requireEnabled();
         if (write) {
             requireSameOrigin(request);
         }
         String cookieValue = cookie(request, ADMIN_COOKIE);
-        AdminSession session = cookieValue == null ? null : admins.get(cookieValue);
+        ConsoleSession stored = cookieValue == null ? null : sessions.findById(cookieValue)
+            .filter(session -> session.kind() == ConsoleSessionKind.ADMIN)
+            .orElse(null);
+        AdminSession session = stored == null ? null : adminView(stored);
         if (session == null) {
             throw PlatformException.unauthenticated("Console authentication required");
         }
         if (!session.expiresAt().isAfter(clock.instant())) {
-            admins.remove(cookieValue);
+            sessions.delete(cookieValue);
             throw PlatformException.unauthenticated("Console session expired");
+        }
+        if (!session.roles().stream().anyMatch(allowedRoles::contains)) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN,
+                "The console role is not allowed to perform this action");
         }
         if (write) {
             requireCsrf(csrfHeader, session.csrfToken());
@@ -166,7 +238,10 @@ public class ConsoleSessionService {
 
     public void logoutAdmin(HttpServletRequest request, String csrfHeader) {
         AdminSession session = requireAdmin(request, csrfHeader, true);
-        admins.remove(session.id());
+        sessions.delete(session.id());
+        recordAudit(session.username(), session.tenantId(), session.workspaceId(),
+            session.roles(), AdminAuditActions.LOGOUT, "console_session",
+            session.username(), "success");
     }
 
     public ApproverSession loginApprover(String username, String password) {
@@ -175,41 +250,29 @@ public class ConsoleSessionService {
         purgeExpired(now);
         String failureKey = "approver:" + normalizeFailureKey(username);
         checkLoginNotRateLimited(failureKey, now);
-        ConsoleProperties.PilotApprover matched = null;
-        for (ConsoleProperties.PilotApprover candidate : properties.getApprovers()) {
-            boolean usernameMatches = constantTimeEquals(
-                username == null ? "" : username,
-                candidate.getUsername() == null ? "" : candidate.getUsername());
-            boolean passwordMatches = constantTimeEquals(
-                password == null ? "" : password,
-                candidate.getPassword() == null ? "" : candidate.getPassword());
-            if (usernameMatches && passwordMatches) {
-                matched = candidate;
-            }
-        }
-        if (matched == null) {
+        ConsoleIdentity identity = authProvider.authenticateApprover(username, password)
+            .orElse(null);
+        if (identity == null) {
             recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid approver credentials");
         }
         loginFailures.remove(failureKey);
-        if (approvers.size() >= MAX_SESSIONS) {
+        if (sessions.countActive(ConsoleSessionKind.APPROVER, now) >= MAX_SESSIONS) {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
         }
         String id = randomToken();
         String csrf = randomToken();
-        ApproverSession session = new ApproverSession(
-            id,
-            matched.getUsername(),
-            matched.getTenantId(),
-            matched.getWorkspaceId(),
-            matched.getAgentId(),
-            matched.getExternalUserId(),
-            csrf,
-            now.plus(adminSessionTtl())
-        );
-        approvers.put(id, session);
-        return session;
+        ConsoleSession stored = new ConsoleSession(
+            id, ConsoleSessionKind.APPROVER, identity.username(),
+            identity.tenantId(), identity.workspaceId(), identity.agentId(),
+            identity.externalUserId(), identity.roles(), csrf, now,
+            now.plus(adminSessionTtl()));
+        sessions.create(stored);
+        recordAudit(identity.username(), identity.tenantId(), identity.workspaceId(),
+            identity.roles(), AdminAuditActions.LOGIN, "console_session",
+            identity.username(), "success");
+        return approverView(stored);
     }
 
     public ApproverSession requireApprover(
@@ -222,12 +285,15 @@ public class ConsoleSessionService {
             requireSameOrigin(request);
         }
         String cookieValue = cookie(request, APPROVER_COOKIE);
-        ApproverSession session = cookieValue == null ? null : approvers.get(cookieValue);
+        ConsoleSession stored = cookieValue == null ? null : sessions.findById(cookieValue)
+            .filter(session -> session.kind() == ConsoleSessionKind.APPROVER)
+            .orElse(null);
+        ApproverSession session = stored == null ? null : approverView(stored);
         if (session == null) {
             throw PlatformException.unauthenticated("Approver authentication required");
         }
         if (!session.expiresAt().isAfter(clock.instant())) {
-            approvers.remove(cookieValue);
+            sessions.delete(cookieValue);
             throw PlatformException.unauthenticated("Approver session expired");
         }
         if (write) {
@@ -238,7 +304,10 @@ public class ConsoleSessionService {
 
     public void logoutApprover(HttpServletRequest request, String csrfHeader) {
         ApproverSession session = requireApprover(request, csrfHeader, true);
-        approvers.remove(session.id());
+        sessions.delete(session.id());
+        recordAudit(session.username(), session.tenantId(), session.workspaceId(),
+            Set.of(ConsoleRoles.APPROVER), AdminAuditActions.LOGOUT,
+            "console_session", session.username(), "success");
     }
 
     public IssuedDebugToken issueDebugToken(AdminSession session, String agentId) {
@@ -304,8 +373,7 @@ public class ConsoleSessionService {
     }
 
     private void purgeExpired(Instant now) {
-        admins.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
-        approvers.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
+        sessions.deleteExpired(now);
         loginFailures.entrySet().removeIf(entry ->
             !entry.getValue().windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now));
     }
@@ -361,7 +429,6 @@ public class ConsoleSessionService {
                 && approver.getWorkspaceId().isEmpty()
                 && approver.getAgentId().isEmpty()
                 && approver.getExternalUserId().isEmpty()) {
-                // Optional env-backed approver placeholder is simply not configured.
                 continue;
             }
             configured.add(approver);
@@ -373,19 +440,46 @@ public class ConsoleSessionService {
         if (!properties.isEnabled()) {
             return;
         }
-        ConsoleProperties.PilotAdmin admin = properties.getAdmin();
-        if (admin == null || !USERNAME.matcher(trim(admin.getUsername())).matches()) {
+        List<ConsoleProperties.PilotAdmin> admins = ConfiguredConsoleAdmins.all(properties);
+        if (admins.isEmpty()) {
             throw new IllegalArgumentException(
-                "agentx.console.admin.username must be a valid pilot administrator name");
+                "agentx.console.admins must contain at least one administrator");
         }
-        if (admin.getPassword() == null || admin.getPassword().length() < 12) {
-            throw new IllegalArgumentException(
-                "agentx.console.admin.password must be at least 12 characters when console is enabled");
-        }
-        if (!SIMPLE_ID.matcher(trim(admin.getTenantId())).matches()
-            || !SIMPLE_ID.matcher(trim(admin.getWorkspaceId())).matches()) {
-            throw new IllegalArgumentException(
-                "agentx.console.admin tenantId/workspaceId must be valid identifiers");
+        Set<String> names = new java.util.HashSet<>();
+        Set<String> debugIdentities = new java.util.HashSet<>();
+        for (ConsoleProperties.PilotAdmin admin : admins) {
+            if (admin == null) {
+                throw new IllegalArgumentException("agentx.console.admins entry must not be null");
+            }
+            admin.setUsername(trim(admin.getUsername()));
+            admin.setTenantId(trim(admin.getTenantId()));
+            admin.setWorkspaceId(trim(admin.getWorkspaceId()));
+            if (!USERNAME.matcher(admin.getUsername()).matches()) {
+                throw new IllegalArgumentException(
+                    "agentx.console.admins usernames must be valid");
+            }
+            if (admin.getPassword() == null || admin.getPassword().length() < 12) {
+                throw new IllegalArgumentException(
+                    "agentx.console.admin credential must be at least 12 characters when console is enabled");
+            }
+            if (!SIMPLE_ID.matcher(admin.getTenantId()).matches()
+                || !SIMPLE_ID.matcher(admin.getWorkspaceId()).matches()) {
+                throw new IllegalArgumentException(
+                    "agentx.console.admin tenantId/workspaceId must be valid identifiers");
+            }
+            Set<String> roles = ConfiguredConsoleAdmins.roles(properties, admin);
+            if (roles.isEmpty()
+                || roles.stream().anyMatch(role ->
+                    !ConsoleRoles.CONFIGURABLE_ADMIN_ROLES.contains(role))) {
+                throw new IllegalArgumentException(
+                    "agentx.console.admins roles must be non-empty and use platform_admin/workspace_admin/approver/auditor");
+            }
+            if (!names.add(admin.getUsername())) {
+                throw new IllegalArgumentException(
+                    "agentx.console.admins usernames must be unique");
+            }
+            debugIdentities.add(admin.getTenantId() + "|" + admin.getWorkspaceId()
+                + "|console-debug:" + admin.getUsername());
         }
         if (properties.getSessionTtlMinutes() < 1 || properties.getSessionTtlMinutes() > 480) {
             throw new IllegalArgumentException(
@@ -407,7 +501,7 @@ public class ConsoleSessionService {
             throw new IllegalArgumentException(
                 "agentx.security.allowed-roles must include 'approver' when console approvers are configured");
         }
-        java.util.Set<String> names = new java.util.HashSet<>();
+        java.util.Set<String> approverNames = new java.util.HashSet<>();
         for (ConsoleProperties.PilotApprover approver : properties.getApprovers()) {
             if (!USERNAME.matcher(approver.getUsername()).matches()
                 || approver.getPassword() == null || approver.getPassword().length() < 12
@@ -416,20 +510,52 @@ public class ConsoleSessionService {
                 || !SIMPLE_ID.matcher(approver.getAgentId()).matches()
                 || !SIMPLE_ID.matcher(approver.getExternalUserId()).matches()) {
                 throw new IllegalArgumentException(
-                    "agentx.console.approvers entries require valid username/password(12+)/tenant/workspace/agent/externalUserId");
+                    "agentx.console.approvers entries require valid username/credential(12+)/tenant/workspace/agent/externalUserId");
             }
-            if (approver.getTenantId().equals(admin.getTenantId())
-                && approver.getWorkspaceId().equals(admin.getWorkspaceId())
-                && approver.getExternalUserId().equals(
-                    "console-debug:" + admin.getUsername())) {
+            if (debugIdentities.contains(approver.getTenantId() + "|"
+                + approver.getWorkspaceId() + "|" + approver.getExternalUserId())) {
                 throw new IllegalArgumentException(
-                    "A pilot approver must be independent from the console debug identity");
+                    "A pilot approver must be independent from every console debug identity");
             }
-            if (!names.add(approver.getUsername())) {
+            if (!approverNames.add(approver.getUsername())) {
                 throw new IllegalArgumentException(
                     "agentx.console.approvers usernames must be unique");
             }
         }
+    }
+
+    private record LoginFailure(Instant windowStart, int count) {
+    }
+
+    private AdminSession adminView(ConsoleSession session) {
+        return new AdminSession(
+            session.sessionId(), session.username(), session.tenantId(),
+            session.workspaceId(), session.csrfToken(), session.expiresAt(),
+            session.roles());
+    }
+
+    private ApproverSession approverView(ConsoleSession session) {
+        return new ApproverSession(
+            session.sessionId(), session.username(), session.tenantId(),
+            session.workspaceId(), session.agentId(), session.externalUserId(),
+            session.csrfToken(), session.expiresAt());
+    }
+
+    private void recordAudit(
+        String username,
+        String tenantId,
+        String workspaceId,
+        Set<String> roles,
+        String action,
+        String targetType,
+        String targetId,
+        String result
+    ) {
+        if (audit == null) {
+            return;
+        }
+        audit.record(username, tenantId, workspaceId, roles,
+            action, targetType, targetId, result);
     }
 
     private static String trim(String value) {
@@ -456,14 +582,14 @@ public class ConsoleSessionService {
     }
 
     private static boolean constantTimeEquals(String left, String right) {
-        return MessageDigest.isEqual(digest(left), digest(right));
+        return java.security.MessageDigest.isEqual(digest(left), digest(right));
     }
 
     private static byte[] digest(String value) {
         try {
-            return MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException e) {
+            return java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
@@ -474,7 +600,8 @@ public class ConsoleSessionService {
         String tenantId,
         String workspaceId,
         String csrfToken,
-        Instant expiresAt
+        Instant expiresAt,
+        Set<String> roles
     ) {
     }
 
@@ -491,8 +618,5 @@ public class ConsoleSessionService {
     }
 
     public record IssuedDebugToken(String token, Instant expiresAt, String externalUserId) {
-    }
-
-    private record LoginFailure(Instant windowStart, int count) {
     }
 }

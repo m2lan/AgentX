@@ -65,4 +65,20 @@ public interface AgentDefinitionStore {
         Instant now,
         String actor
     );
+
+    /**
+     * Conditionally changes lifecycle status. Same-status calls are
+     * idempotent; unknown agents throw NOT_FOUND.
+     */
+    default AgentRecord updateStatus(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        AgentStatus status,
+        Instant now,
+        String actor
+    ) {
+        throw new UnsupportedOperationException(
+            "Agent lifecycle status is not supported by this store");
+    }
 }

@@ -1,8 +1,12 @@
 package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ApprovalSuspensionService;
 import com.agentx.platform.core.approval.ToolApprovalGate;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.execution.WriteExecutionLedger;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
+import com.agentx.platform.core.execution.WriteExecutionStatus;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
@@ -12,6 +16,7 @@ import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.ToolDescriptor;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolInvocationContext;
 import com.agentx.platform.core.tool.ToolResult;
@@ -71,13 +76,14 @@ public final class AgentScopeRuntime implements AgentRuntime {
     private static final Logger log = LoggerFactory.getLogger(AgentScopeRuntime.class);
     private static final int MAX_TOOLS = 64;
 
-    private final Model model;
+    private final ModelRegistry models;
     private final String systemPrompt;
-    private final int maxIters;
-    private final int maxRetries;
     private final ReadOnlyToolProvider tools;
     private final WriteToolProvider writeTools;
     private final ToolApprovalGate approvals;
+    private final WriteExecutionLedger executions;
+    private final boolean durableApprovals;
+    private final ApprovalSuspensionService suspensions;
     private final Map<String, ActiveCall> activeCalls = new ConcurrentHashMap<>();
 
     public AgentScopeRuntime(Model model, String systemPrompt, int maxIters) {
@@ -108,33 +114,81 @@ public final class AgentScopeRuntime implements AgentRuntime {
         WriteToolProvider writeTools,
         ToolApprovalGate approvals
     ) {
-        this.model = Objects.requireNonNull(model, "model");
+        this(model, systemPrompt, maxIters, maxRetries, tools, writeTools, approvals,
+            WriteExecutionLedger.inMemory());
+    }
+
+    public AgentScopeRuntime(
+        Model model,
+        String systemPrompt,
+        int maxIters,
+        int maxRetries,
+        ReadOnlyToolProvider tools,
+        WriteToolProvider writeTools,
+        ToolApprovalGate approvals,
+        WriteExecutionLedger executions
+    ) {
+        this(model, systemPrompt, maxIters, maxRetries, tools, writeTools, approvals,
+            executions, false, null);
+    }
+
+    public AgentScopeRuntime(
+        Model model,
+        String systemPrompt,
+        int maxIters,
+        int maxRetries,
+        ReadOnlyToolProvider tools,
+        WriteToolProvider writeTools,
+        ToolApprovalGate approvals,
+        WriteExecutionLedger executions,
+        boolean durableApprovals,
+        ApprovalSuspensionService suspensions
+    ) {
+        this(ModelRegistry.single(model, maxIters, maxRetries), systemPrompt,
+            tools, writeTools, approvals, executions, durableApprovals, suspensions);
+    }
+
+    public AgentScopeRuntime(
+        ModelRegistry models,
+        String systemPrompt,
+        ReadOnlyToolProvider tools,
+        WriteToolProvider writeTools,
+        ToolApprovalGate approvals,
+        WriteExecutionLedger executions,
+        boolean durableApprovals,
+        ApprovalSuspensionService suspensions
+    ) {
+        this.models = Objects.requireNonNull(models, "models");
         this.tools = Objects.requireNonNull(tools, "tools");
         this.writeTools = Objects.requireNonNull(writeTools, "writeTools");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
+        this.executions = Objects.requireNonNull(executions, "executions");
+        this.durableApprovals = durableApprovals;
+        this.suspensions = suspensions;
+        if (durableApprovals
+            && (!approvals.supportsDurableApproval() || suspensions == null)) {
+            throw new IllegalArgumentException(
+                "Durable approvals require a submitting approval gate and checkpoint service");
+        }
         if (systemPrompt == null || systemPrompt.isBlank()) {
             throw new IllegalArgumentException("systemPrompt must not be blank");
         }
-        if (maxIters < 1 || maxIters > 50) {
-            throw new IllegalArgumentException("maxIters must be between 1 and 50");
-        }
-        if (maxRetries < 1 || maxRetries > 10) {
-            throw new IllegalArgumentException("maxRetries must be between 1 and 10");
-        }
         this.systemPrompt = systemPrompt;
-        this.maxIters = maxIters;
-        this.maxRetries = maxRetries;
     }
 
     @Override
     public Flux<RuntimeOutput> stream(RuntimeRequest request) {
         return Flux.defer(() -> {
+            ModelRegistry.Registration registration = models.require(
+                request.agentConfig() == null ? null : request.agentConfig().modelRef());
             List<ReadOnlyTool> allowedTools = tools.toolsFor(request);
             List<WriteTool> allowedWriteTools = writeTools.toolsFor(request);
+            AtomicReference<SuspendedApproval> suspension = new AtomicReference<>();
             ToolSetup setup = toolSetup(
                 allowedTools == null ? List.of() : allowedTools,
                 allowedWriteTools == null ? List.of() : allowedWriteTools,
-                request
+                request,
+                suspension
             );
             String effectiveSystemPrompt = request.agentConfig() == null
                 ? systemPrompt
@@ -143,9 +197,9 @@ public final class AgentScopeRuntime implements AgentRuntime {
                 .name("agentx-assistant")
                 .description("AgentX Platform runtime")
                 .sysPrompt(effectiveSystemPrompt)
-                .model(model)
-                .maxIters(maxIters)
-                .maxRetries(maxRetries);
+                .model(registration.model())
+                .maxIters(registration.maxIters())
+                .maxRetries(registration.maxRetries());
             if (!setup.toolNames().isEmpty()) {
                 builder.toolkit(setup.toolkit());
             }
@@ -160,6 +214,7 @@ public final class AgentScopeRuntime implements AgentRuntime {
                 .build();
 
             AtomicBoolean sawDelta = new AtomicBoolean(false);
+            AtomicBoolean suspendedEmitted = new AtomicBoolean(false);
             AtomicReference<String> finalText = new AtomicReference<>();
             List<Msg> inputMessages = new ArrayList<>(request.history().size() + 1);
             for (ConversationTurn turn : request.history()) {
@@ -189,7 +244,9 @@ public final class AgentScopeRuntime implements AgentRuntime {
                         if (usage != null) {
                             sink.next(new ModelUsage(
                                 usageEvent.getReplyId() == null ? "" : usageEvent.getReplyId(),
-                                model.getModelName() == null ? "" : model.getModelName(),
+                                registration.model().getModelName() == null
+                                    ? ""
+                                    : registration.model().getModelName(),
                                 Math.max(0, usage.getInputTokens()),
                                 Math.max(0, usage.getOutputTokens()),
                                 Math.max(0, usage.getCachedTokens()),
@@ -206,6 +263,18 @@ public final class AgentScopeRuntime implements AgentRuntime {
                             tool.getToolCallId(), tool.getToolCallName()));
                     } else if (event instanceof ToolResultEndEvent result
                         && setup.toolNames().contains(result.getToolCallName())) {
+                        SuspendedApproval suspended = suspension.get();
+                        if (suspended != null
+                            && suspended.toolCallId().equals(result.getToolCallId())) {
+                            if (suspendedEmitted.compareAndSet(false, true)) {
+                                sink.next(new RuntimeOutput.ApprovalSuspended(
+                                    suspended.approvalId(),
+                                    suspended.toolCallId(),
+                                    suspended.toolName()));
+                            }
+                            sink.complete();
+                            return;
+                        }
                         if (result.getState() == ToolResultState.SUCCESS) {
                             sink.next(new RuntimeOutput.ToolCallCompleted(
                                 result.getToolCallId(), result.getToolCallName()));
@@ -219,6 +288,16 @@ public final class AgentScopeRuntime implements AgentRuntime {
             // A non-streaming or partially streaming provider may expose only the
             // final AgentResultEvent. Emit it only when no text delta was seen.
             Flux<RuntimeOutput> fallback = Flux.defer(() -> {
+                SuspendedApproval suspended = suspension.get();
+                if (suspended != null) {
+                    if (suspendedEmitted.compareAndSet(false, true)) {
+                        return Flux.just(new RuntimeOutput.ApprovalSuspended(
+                            suspended.approvalId(),
+                            suspended.toolCallId(),
+                            suspended.toolName()));
+                    }
+                    return Flux.empty();
+                }
                 if (sawDelta.get()) {
                     return Flux.empty();
                 }
@@ -259,13 +338,104 @@ public final class AgentScopeRuntime implements AgentRuntime {
         }
     }
 
+    @Override
+    public Flux<RuntimeOutput> resumeApprovedWrite(
+        RuntimeRequest request,
+        ToolApproval approval
+    ) {
+        return Flux.defer(() -> {
+            if (approval.status() != ToolApprovalStatus.APPROVED) {
+                return Flux.error(new IllegalStateException(
+                    "Approved write continuation requires an APPROVED approval"));
+            }
+            List<WriteTool> allowed = writeTools.toolsFor(request);
+            WriteTool tool = (allowed == null ? List.<WriteTool>of() : allowed).stream()
+                .filter(candidate -> candidate != null
+                    && candidate.descriptor() != null
+                    && approval.toolName().equals(candidate.descriptor().name()))
+                .findFirst()
+                .orElse(null);
+            if (tool == null) {
+                return Flux.error(new IllegalStateException(
+                    "Approved write tool is not available for continuation"));
+            }
+            ToolInvocationContext invocationContext = new ToolInvocationContext(
+                request.runId(),
+                request.sessionId(),
+                request.tenantId(),
+                request.workspaceId(),
+                request.externalUserId(),
+                request.agentId(),
+                request.roles()
+            );
+            ToolInvocation invocation = new ToolInvocation(
+                approval.toolCallId(),
+                approval.toolName(),
+                approval.arguments(),
+                invocationContext,
+                approval.approvalId()
+            );
+            executeApprovedWrite(tool, approval, invocation);
+            WriteExecutionStatus status = executions
+                .findByApprovalId(approval.approvalId())
+                .map(WriteExecutionRecord::status)
+                .orElse(null);
+            List<RuntimeOutput> outputs = new ArrayList<>(2);
+            boolean succeeded = status == WriteExecutionStatus.SUCCEEDED
+                || status == WriteExecutionStatus.RESOLVED_SUCCEEDED;
+            outputs.add(succeeded
+                ? new RuntimeOutput.ToolCallCompleted(approval.toolCallId(), approval.toolName())
+                : new RuntimeOutput.ToolCallFailed(approval.toolCallId(), approval.toolName()));
+            outputs.add(new RuntimeOutput.TextDelta(continuationSummary(
+                approval.toolName(), status, executions, approval.approvalId())));
+            return Flux.fromIterable(outputs);
+        });
+    }
+
+    private static String continuationSummary(
+        String toolName,
+        WriteExecutionStatus status,
+        WriteExecutionLedger executions,
+        String approvalId
+    ) {
+        String executionId = executions.findByApprovalId(approvalId)
+            .map(WriteExecutionRecord::executionId)
+            .orElse("unknown");
+        if (status == WriteExecutionStatus.SUCCEEDED
+            || status == WriteExecutionStatus.RESOLVED_SUCCEEDED) {
+            return "Approved write tool " + toolName + " completed (execution "
+                + executionId + ").";
+        }
+        if (status == WriteExecutionStatus.UNKNOWN_OUTCOME
+            || status == WriteExecutionStatus.EXECUTING) {
+            return "Approved write tool " + toolName
+                + " has an unknown outcome and requires manual reconciliation (execution "
+                + executionId + ").";
+        }
+        if (status == WriteExecutionStatus.FAILED
+            || status == WriteExecutionStatus.RESOLVED_FAILED) {
+            return "Approved write tool " + toolName + " reported a definitive failure (execution "
+                + executionId + ").";
+        }
+        return "Approved write tool " + toolName + " was not executed (execution "
+            + executionId + ").";
+    }
+
     private record ActiveCall(ReActAgent agent, RuntimeContext context) {
+    }
+
+    private record SuspendedApproval(
+        String approvalId,
+        String toolCallId,
+        String toolName
+    ) {
     }
 
     private ToolSetup toolSetup(
         List<ReadOnlyTool> allowedTools,
         List<WriteTool> allowedWriteTools,
-        RuntimeRequest request
+        RuntimeRequest request,
+        AtomicReference<SuspendedApproval> suspension
     ) {
         if (allowedTools.size() + allowedWriteTools.size() > MAX_TOOLS) {
             throw new IllegalArgumentException("At most " + MAX_TOOLS + " tools may be exposed to one run");
@@ -298,7 +468,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
             if (!names.add(descriptor.name())) {
                 throw new IllegalArgumentException("Duplicate tool name: " + descriptor.name());
             }
-            toolkit.registerAgentTool(writeBridge(tool, descriptor, invocationContext));
+            toolkit.registerAgentTool(writeBridge(
+                tool, descriptor, invocationContext, request, suspension));
         }
         return new ToolSetup(toolkit, Set.copyOf(names));
     }
@@ -356,7 +527,9 @@ public final class AgentScopeRuntime implements AgentRuntime {
     private AgentTool writeBridge(
         WriteTool tool,
         ToolDescriptor descriptor,
-        ToolInvocationContext invocationContext
+        ToolInvocationContext invocationContext,
+        RuntimeRequest request,
+        AtomicReference<SuspendedApproval> suspension
     ) {
         return new AgentTool() {
             @Override
@@ -398,7 +571,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
                     arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
                     invocationContext
                 );
-                return interruptibleCall(() -> invokeWrite(tool, invocation));
+                return interruptibleCall(() -> invokeWrite(
+                    tool, invocation, request, suspension));
             }
         };
     }
@@ -446,7 +620,38 @@ public final class AgentScopeRuntime implements AgentRuntime {
         return resultBlock(invocation, result);
     }
 
-    private ToolResultBlock invokeWrite(WriteTool tool, ToolInvocation invocation) {
+    private ToolResultBlock invokeWrite(
+        WriteTool tool,
+        ToolInvocation invocation,
+        RuntimeRequest request,
+        AtomicReference<SuspendedApproval> suspension
+    ) {
+        if (durableApprovals) {
+            ToolApproval pending;
+            try {
+                pending = approvals.submitApproval(invocation);
+            } catch (RuntimeException failure) {
+                log.warn("Write tool {} approval is unavailable for run {} ({})",
+                    invocation.toolName(), invocation.context().runId(),
+                    failure.getClass().getSimpleName());
+                return resultBlock(invocation, ToolResult.failure(
+                    "Write tool was not executed because approval is unavailable"));
+            }
+            try {
+                suspensions.suspend(request, pending);
+                suspension.set(new SuspendedApproval(
+                    pending.approvalId(), pending.toolCallId(), pending.toolName()));
+            } catch (RuntimeException failure) {
+                log.warn("Write tool {} approval suspension failed for run {} ({})",
+                    invocation.toolName(), invocation.context().runId(),
+                    failure.getClass().getSimpleName());
+                return resultBlock(invocation, ToolResult.failure(
+                    "Write tool was not executed because approval suspension failed"));
+            }
+            return resultBlock(invocation, ToolResult.failure(
+                "Write tool is waiting for approval."));
+        }
+
         ToolApproval approval;
         try {
             approval = approvals.requestApproval(invocation);
@@ -461,39 +666,100 @@ public final class AgentScopeRuntime implements AgentRuntime {
             String message = approvalFailureMessage(approval == null ? null : approval.status());
             return resultBlock(invocation, ToolResult.failure(message));
         }
+        return resultBlock(invocation, executeApprovedWrite(tool, approval, invocation));
+    }
 
+    private ToolResult executeApprovedWrite(
+        WriteTool tool,
+        ToolApproval approval,
+        ToolInvocation invocation
+    ) {
         if (Thread.currentThread().isInterrupted()) {
             // Approved but not started: leave APPROVED for reconciliation rather
             // than recording FAILED (which implies execution was attempted).
-            return resultBlock(invocation, ToolResult.failure(
-                "Write tool was cancelled before it started."));
+            return ToolResult.failure("Write tool was cancelled before it started.");
+        }
+
+        ToolInvocation approvedInvocation = invocation.withIdempotencyKey(approval.approvalId());
+        WriteExecutionRecord execution;
+        try {
+            var begun = executions.begin(approval, invocation);
+            if (begun.isEmpty()) {
+                // Exactly one execution attempt may own this approval. Never
+                // call the write tool for an existing execution record.
+                return ToolResult.failure(
+                    "Write tool was not executed because an execution already exists for this approval");
+            }
+            execution = begun.get();
+        } catch (RuntimeException failure) {
+            log.warn("Write tool {} execution ledger is unavailable for run {} ({})",
+                invocation.toolName(), invocation.context().runId(),
+                failure.getClass().getSimpleName());
+            return ToolResult.failure(
+                "Write tool was not executed because its execution ledger is unavailable");
         }
 
         ToolResult result;
-        ToolInvocation approvedInvocation = invocation.withIdempotencyKey(approval.approvalId());
         try {
             result = tool.invoke(approvedInvocation);
             if (result == null) {
-                log.warn("Write tool {} returned null for run {}",
+                log.warn("Write tool {} returned no receipt for run {}",
                     invocation.toolName(), invocation.context().runId());
-                result = ToolResult.failure("Tool execution failed");
+                result = ToolResult.unknownOutcome(
+                    ToolFailureKind.INVALID_RESPONSE, "Write tool returned no receipt");
             }
         } catch (RuntimeException failure) {
             log.warn("Write tool {} failed for run {} ({})",
                 invocation.toolName(), invocation.context().runId(),
                 failure.getClass().getSimpleName());
-            result = ToolResult.failure("Tool execution failed");
+            try {
+                executions.finishUnknown(
+                    execution.executionId(), ToolFailureKind.EXECUTION_ERROR, null);
+            } catch (RuntimeException ledgerFailure) {
+                // The side effect may have happened. Never imply failure that
+                // would let the model retry; leave the ledger for reconciliation.
+                log.warn("Write tool {} unknown outcome could not be recorded for run {} ({})",
+                    invocation.toolName(), invocation.context().runId(),
+                    ledgerFailure.getClass().getSimpleName());
+            }
+            return unknownOutcomeResult();
         }
+
+        WriteExecutionRecord settled;
         try {
-            approvals.complete(approval.approvalId(), result.success());
-        } catch (RuntimeException failure) {
-            // The side effect may already have happened. Do not report it as a
-            // tool failure, or the model could retry a non-idempotent write.
-            log.warn("Write tool {} completion could not be recorded for run {} ({})",
+            settled = executions.finish(execution.executionId(), result);
+        } catch (RuntimeException ledgerFailure) {
+            // The side effect may already have happened. A successful call must
+            // stay successful; any other result is conservatively unknown so
+            // the model is told not to retry.
+            log.warn("Write tool {} outcome could not be recorded for run {} ({})",
                 invocation.toolName(), invocation.context().runId(),
-                failure.getClass().getSimpleName());
+                ledgerFailure.getClass().getSimpleName());
+            return result.success() ? result : unknownOutcomeResult();
         }
-        return resultBlock(invocation, result);
+
+        if (settled.status() != WriteExecutionStatus.UNKNOWN_OUTCOME) {
+            try {
+                approvals.complete(
+                    approval.approvalId(), settled.status() == WriteExecutionStatus.SUCCEEDED);
+            } catch (RuntimeException failure) {
+                // The ledger is authoritative for execution state. Do not turn
+                // a completed side effect into a model-visible failure.
+                log.warn("Write tool {} approval completion could not be recorded for run {} ({})",
+                    invocation.toolName(), invocation.context().runId(),
+                    failure.getClass().getSimpleName());
+            }
+        }
+        if (settled.status() == WriteExecutionStatus.UNKNOWN_OUTCOME) {
+            return unknownOutcomeResult();
+        }
+        return result;
+    }
+
+    private static ToolResult unknownOutcomeResult() {
+        return ToolResult.unknownOutcome(
+            ToolFailureKind.EXECUTION_ERROR,
+            "Write tool outcome is unknown; do not retry; manual reconciliation is required.");
     }
 
     private static String approvalFailureMessage(ToolApprovalStatus status) {

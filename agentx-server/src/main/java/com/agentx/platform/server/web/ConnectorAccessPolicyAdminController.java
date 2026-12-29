@@ -5,6 +5,7 @@ import com.agentx.platform.core.policy.ConnectorAccessDecision;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.policy.ConnectorAccessRule;
 import com.agentx.platform.core.policy.ConnectorToolAccess;
+import com.agentx.platform.core.policy.LayeredConnectorAccessPolicy;
 import com.agentx.platform.core.policy.RuleBasedConnectorAccessPolicy;
 import com.agentx.platform.core.policy.ToolAccessKind;
 import com.agentx.platform.protocol.ConnectorAccessPolicySimulationRequest;
@@ -50,7 +51,10 @@ public class ConnectorAccessPolicyAdminController {
         @RequestHeader(name = "X-AgentX-Admin-Key", required = false) String adminKey
     ) {
         adminKeys.requireValid(adminKey);
-        if (!(policy instanceof RuleBasedConnectorAccessPolicy rules)) {
+        ConnectorAccessPolicy snapshotPolicy = policy instanceof LayeredConnectorAccessPolicy layered
+            ? layered.baseline()
+            : policy;
+        if (!(snapshotPolicy instanceof RuleBasedConnectorAccessPolicy rules)) {
             throw PlatformException.internal("Connector access policy is not introspectable", null);
         }
         List<ConnectorAccessPolicyView.RuleView> views = new ArrayList<>(rules.rules().size());

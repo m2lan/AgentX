@@ -4,6 +4,10 @@ import com.agentx.platform.core.agent.AgentService;
 import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
 import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
+import com.agentx.platform.core.execution.WriteExecutionStatus;
+import com.agentx.platform.core.execution.WriteExecutionStore;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,7 +23,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,6 +78,11 @@ class ConsoleApiTest {
             "--agentx.security.admin-key=" + ADMIN_KEY,
             "--agentx.runtime=echo",
             "--agentx.worker.enabled=false",
+            "--agentx.agents.model-refs=default,fast",
+            "--agentx.agents.models.default.display-name=Default Model",
+            "--agentx.agents.models.default.description=General purpose model",
+            "--agentx.agents.models.fast.display-name=Fast Model",
+            "--agentx.agents.models.fast.description=Low latency model",
             "--agentx.console.enabled=true",
             "--agentx.console.admin.username=" + ADMIN_USERNAME,
             "--agentx.console.admin.password=" + ADMIN_PASSWORD,
@@ -244,6 +255,12 @@ class ConsoleApiTest {
         assertEquals(TENANT, workspaceJson.get("tenantId").asText());
         assertEquals(WORKSPACE, workspaceJson.get("workspaceId").asText());
         assertTrue(workspaceJson.get("modelOptions").size() >= 1);
+        assertEquals(workspaceJson.get("modelOptions").size(),
+            workspaceJson.get("modelDetails").size());
+        assertTrue(workspaceJson.get("modelDetails").get(0).get("ref").asText().length() > 0);
+        assertTrue(workspaceJson.get("modelDetails").get(0).get("displayName").asText().length() > 0);
+        assertFalse(workspaceJson.get("modelDetails").toString().contains("apiKey"));
+        assertFalse(workspaceJson.toString().contains(ADMIN_KEY));
         assertTrue(workspaceJson.get("health").get("databaseReachable").asBoolean());
         assertTrue(workspaceJson.get("connectors").get("httpReadOnlyTools").asInt() >= 1);
         assertTrue(workspaceJson.get("connectors").get("mcpReadOnlyTools").asInt() >= 1);
@@ -343,6 +360,126 @@ class ConsoleApiTest {
             adminCookie, null, null).statusCode());
         assertEquals(401, send("GET", "/console/api/agents",
             adminCookie, null, null).statusCode());
+    }
+
+    @Test
+    void consoleExecutionWrapperUsesOnlyApproverIdentityAndRequiresCsrf() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String executionId = "wxe_console_" + suffix;
+        String approvalId = "apr_console_" + suffix;
+        Instant now = Instant.now();
+        WriteExecutionStore executions = context.getBean(WriteExecutionStore.class);
+        WriteExecutionRecord pending = WriteExecutionRecord.pending(
+            executionId, approvalId, "run_console_" + suffix, "call_console_" + suffix,
+            "synthetic_write_note", TENANT, WORKSPACE, "agent-a", "alice", now);
+        assertTrue(executions.begin(pending, now));
+        executions.finish(
+            executionId, WriteExecutionStatus.UNKNOWN_OUTCOME, null,
+            ToolFailureKind.TIMEOUT, now.plusSeconds(1));
+
+        String path = "/console/api/approvals/executions";
+        assertEquals(401, send("GET", path, null, null, null).statusCode());
+
+        HttpResponse<String> adminLogin = send("POST", "/console/api/auth/login",
+            null, null,
+            "{\"username\":\"" + ADMIN_USERNAME + "\",\"password\":\""
+                + ADMIN_PASSWORD + "\"}");
+        assertEquals(200, adminLogin.statusCode(), adminLogin.body());
+        String adminCookie = adminLogin.headers().firstValue("Set-Cookie")
+            .orElseThrow().split(";", 2)[0];
+        String adminCsrf = json.readTree(adminLogin.body())
+            .get("csrfToken").asText();
+        assertEquals(401, send("GET", path, adminCookie, null, null).statusCode(),
+            "the administrator session is not an approver identity");
+
+        HttpResponse<String> approverLogin = send("POST",
+            "/console/api/auth/approver/login", null, null,
+            "{\"username\":\"" + APPROVER_USERNAME + "\",\"password\":\""
+                + APPROVER_PASSWORD + "\"}");
+        assertEquals(200, approverLogin.statusCode(), approverLogin.body());
+        String approverCookie = approverLogin.headers().firstValue("Set-Cookie")
+            .orElseThrow().split(";", 2)[0];
+        String approverCsrf = json.readTree(approverLogin.body())
+            .get("csrfToken").asText();
+
+        HttpResponse<String> list = send("GET", path, approverCookie, null, null);
+        assertEquals(200, list.statusCode(), list.body());
+        assertTrue(list.body().contains("\"executionId\":\"" + executionId + "\""));
+        assertTrue(list.body().contains("\"failureClass\":\"timeout\""));
+        assertFalse(list.body().contains("arguments"));
+        assertFalse(list.body().contains("admin"));
+
+        String resolve = path + "/" + executionId + "/resolve";
+        String body = "{\"outcome\":\"failed\",\"note\":\"upstream confirmed no draft\"}";
+        assertEquals(403, send("POST", resolve, approverCookie, null, body).statusCode());
+        assertEquals(403, send("POST", resolve, approverCookie, "wrong-csrf", body).statusCode());
+        assertEquals(401, send("POST", resolve, adminCookie, adminCsrf, body).statusCode());
+        HttpResponse<String> resolved = send(
+            "POST", resolve, approverCookie, approverCsrf, body);
+        assertEquals(200, resolved.statusCode(), resolved.body());
+        JsonNode result = json.readTree(resolved.body());
+        assertEquals("resolved_failed", result.get("status").asText());
+        assertEquals("approver-1", result.get("resolvedBy").asText());
+        assertEquals("upstream confirmed no draft",
+            result.get("resolutionNote").asText());
+        assertEquals(1, result.get("attemptCount").asInt());
+        WriteExecutionRecord persisted = executions.findById(executionId).orElseThrow();
+        assertEquals(WriteExecutionStatus.RESOLVED_FAILED, persisted.status());
+        assertEquals(1, persisted.attemptCount());
+    }
+
+    @Test
+    void consoleCanSelectAndPublishTheSecondModelRefAndShowSafeMetadata() throws Exception {
+        HttpResponse<String> login = send("POST", "/console/api/auth/login",
+            null, null,
+            "{\"username\":\"" + ADMIN_USERNAME + "\",\"password\":\""
+                + ADMIN_PASSWORD + "\"}");
+        assertEquals(200, login.statusCode(), login.body());
+        String adminCookie = login.headers().firstValue("Set-Cookie")
+            .orElseThrow().split(";", 2)[0];
+        String csrf = json.readTree(login.body()).get("csrfToken").asText();
+
+        HttpResponse<String> workspace = send(
+            "GET", "/console/api/workspace", adminCookie, null, null);
+        assertEquals(200, workspace.statusCode(), workspace.body());
+        JsonNode workspaceJson = json.readTree(workspace.body());
+        assertEquals(2, workspaceJson.get("modelOptions").size());
+        assertEquals("default", workspaceJson.get("modelOptions").get(0).asText());
+        assertEquals("fast", workspaceJson.get("modelOptions").get(1).asText());
+        JsonNode details = workspaceJson.get("modelDetails");
+        assertEquals(2, details.size());
+        assertEquals("Fast Model", details.get(1).get("displayName").asText());
+        assertEquals("Low latency model", details.get(1).get("description").asText());
+        assertFalse(workspace.body().contains("apiKey"));
+        assertFalse(workspace.body().contains("DASHSCOPE_API_KEY"));
+
+        String agentId = "agent-fast-" + UUID.randomUUID().toString().substring(0, 8);
+        HttpResponse<String> created = send("POST", "/console/api/agents",
+            adminCookie, csrf,
+            "{\"agentId\":\"" + agentId + "\",\"name\":\"Fast support\","
+                + "\"description\":\"fast model agent\",\"systemPrompt\":\"Be fast\","
+                + "\"modelRef\":\"fast\",\"tools\":[]}");
+        assertEquals(201, created.statusCode(), created.body());
+        assertEquals("fast",
+            json.readTree(created.body()).get("draft").get("modelRef").asText());
+
+        HttpResponse<String> published = send("POST",
+            "/console/api/agents/" + agentId + "/publish",
+            adminCookie, csrf, "{\"revision\":1}");
+        assertEquals(200, published.statusCode(), published.body());
+        JsonNode version = json.readTree(published.body());
+        assertEquals(1, version.get("version").asLong());
+        assertEquals("fast", version.get("modelRef").asText());
+
+        HttpResponse<String> history = send("GET",
+            "/console/api/agents/" + agentId + "/versions",
+            adminCookie, null, null);
+        assertEquals(200, history.statusCode(), history.body());
+        JsonNode versions = json.readTree(history.body()).get("items");
+        assertEquals(1, versions.size());
+        assertEquals("fast", versions.get(0).get("modelRef").asText());
+        assertFalse(history.body().contains("DASHSCOPE_API_KEY"));
+        assertFalse(history.body().contains(ADMIN_KEY));
     }
 
     private HttpResponse<String> send(

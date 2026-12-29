@@ -4,6 +4,7 @@ import com.agentx.platform.core.agent.AgentDefinitionStore;
 import com.agentx.platform.core.agent.AgentDraft;
 import com.agentx.platform.core.agent.AgentDraftInput;
 import com.agentx.platform.core.agent.AgentRecord;
+import com.agentx.platform.core.agent.AgentStatus;
 import com.agentx.platform.core.agent.AgentVersion;
 import com.agentx.platform.core.error.PlatformException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,7 +34,7 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
     private static final String DEFINITION_COLUMNS = """
         tenant_id, workspace_id, agent_id, name, description, system_prompt,
         model_ref, tools_json, revision, latest_version, published_version,
-        published_revision, created_at, created_by, updated_at, updated_by
+        published_revision, created_at, created_by, updated_at, updated_by, status
         """;
     private static final String VERSION_COLUMNS = """
         tenant_id, workspace_id, agent_id, version, source_revision, name,
@@ -65,8 +66,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                     INSERT INTO agentx_agent_definition
                         (tenant_id, workspace_id, agent_id, name, description, system_prompt,
                          model_ref, tools_json, revision, latest_version, published_version,
-                         published_revision, created_at, created_by, updated_at, updated_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         published_revision, created_at, created_by, updated_at, updated_by, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                 initial.tenantId(),
                 initial.workspaceId(),
@@ -83,7 +84,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 JdbcValues.timestamp(initial.createdAt()),
                 initial.createdBy(),
                 JdbcValues.timestamp(draft.updatedAt()),
-                draft.updatedBy()
+                draft.updatedBy(),
+                initial.status().name()
             );
         } catch (DataIntegrityViolationException duplicate) {
             throw conflict("Agent already exists");
@@ -290,6 +292,35 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
         });
     }
 
+    @Override
+    public AgentRecord updateStatus(
+        String tenantId,
+        String workspaceId,
+        String agentId,
+        AgentStatus status,
+        Instant now,
+        String actor
+    ) {
+        return transactions.execute(transaction -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_agent_definition
+                    SET status = ?, updated_at = ?, updated_by = ?
+                    WHERE tenant_id = ? AND workspace_id = ? AND agent_id = ? AND status <> ?
+                    """,
+                status.name(), JdbcValues.timestamp(now), actor,
+                tenantId, workspaceId, agentId, status.name());
+            AgentRecord existing = find(tenantId, workspaceId, agentId).orElse(null);
+            if (existing == null) {
+                throw PlatformException.notFound("Agent not found");
+            }
+            if (updated == 1 || existing.status() == status) {
+                return existing;
+            }
+            throw conflict("Agent status transition conflict");
+        });
+    }
+
     private AgentRecord mapDefinition(ResultSet resultSet, int rowNumber) throws SQLException {
         long publishedVersionValue = resultSet.getLong("published_version");
         Long publishedVersion = resultSet.wasNull() ? null : publishedVersionValue;
@@ -313,7 +344,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
             publishedVersion,
             resultSet.getLong("published_revision"),
             JdbcValues.instant(resultSet, "created_at"),
-            resultSet.getString("created_by")
+            resultSet.getString("created_by"),
+            AgentStatus.valueOf(resultSet.getString("status"))
         );
     }
 

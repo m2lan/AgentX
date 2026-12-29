@@ -42,12 +42,15 @@
 - MCP 仅支持配置驱动的 Streamable HTTP 与显式白名单；刷新失败保留旧快照；按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`）缺失/空/异常时返回固定 `No delegated credential available`，不回退静态 header。
 - OAuth client-credentials 为连接器共享身份（token 响应 64 KiB 有界流式读取），按用户授权码 + PKCE(S256) 为用户独立加密连接（schema V8）；两者 `allowed-tools` 互斥。共享 token 不是用户授权。
 - 连接器访问策略（`agentx.connectors.access-policy`）只在 allowlist/scope/role 之后收窄工具，`deny` 优先；在 `toolsFor` 与每次 `invoke` 前都检查（使用带 run 角色快照的 `ToolInvocationContext`），拒绝返回固定 `Tool access denied by policy`。策略不能替代审批。
+- V17 连接器策略按 tenant/workspace 版本化：草稿 revision 条件保存，发布/回滚只追加不可变版本；运行时为静态基线 + 当前发布版的分层门禁，两层都允许才允许，静态 DENY 永不突破，动态查询异常 fail-closed。策略模拟纯只读、不执行工具；策略变更仅 `platform_admin` 并写审计。
 
 ### 4. 写操作审批与等待槽位
 - 写工具只能经 `WriteToolProvider` 进入 run，执行前必须通过 `ToolApprovalGate` 返回 `APPROVED`；拒绝、过期、取消或不可用均不得调用写工具。
 - 审批查询/决定只对 run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体开放；`require-independent-approver=true` 时 owner 即使带 `approver` 也禁止自批（403）；支持多人投票门槛（V10）与可选决定理由（V12）。
 - 批量审批 `POST /v1/approvals/batch-decide`（1–50 项）逐项复用单条审批权限与条件状态迁移，非原子且不得放宽四眼/quorum。
-- 审批等待只通过 `ToolApprovalWaitListener` 释放/重获 `WorkerSlots` permit，保持 `RUNNING` 并续租；当前**没有**跨重启持久化挂起/恢复（属于下一轮任务），不得在结果未知时盲重放写工具。
+- 写执行台账（V14）必须先以唯一 `approval_id` 条件占据 `EXECUTING` 才能调用写工具；`UNKNOWN_OUTCOME` 只能人工核销，永远不得自动重试或回到 `EXECUTING`。台账不存参数、header、凭据、上游错误或回执正文。
+- 审批决定与写执行状态解耦；`SUCCEEDED`/`FAILED`/`UNKNOWN_OUTCOME` 由台账记录，核销只改结论与留痕，绝不再次调用写工具；查询/核销只限同作用域的 `approver`/`auditor`，`auditor` 只读，四眼模式下发起人不可核销。
+- 默认审批等待仍是阻塞轮询，只通过 `ToolApprovalWaitListener` 释放/重获 `WorkerSlots` permit，保持 `RUNNING` 并续租；`agentx.approval.durable-resume=true` 启用 V15 最小 checkpoint 原型：Run 保持 `RUNNING` + checkpoint，审批后由带 lease 条件的 worker 只续执行已批准写步骤，不重放整轮 ReAct。持久化上下文只允许结构化定位元数据与安全摘要，禁止 ThinkingBlock、参数、凭据、长 token 或框架对象。
 
 ### 5. 配额、成本、审计、SIEM 与告警
 - 运行限流、token 配额（V6）与成本配额（V7）只按服务端解析主体和 epoch 对齐固定窗口在数据库跨实例原子累计；支持按主体 `overrides[]`；`model.usage`/`model.cost` 仅记录数值与模型标识，不存 prompt/参数/结果。
@@ -58,15 +61,20 @@
 ### 6. 数据库与迁移
 - 本地默认 SQLite，H2 仅用于内存测试，生产目标 PostgreSQL；禁止恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
 - 数据库结构变更只能追加 `db/migration/V<n>__*.sql` 并在 `JdbcSchemaMigrator` 登记，绝不修改/重排已发布迁移；V11 校验脚本 SHA-256，不匹配拒绝启动。新迁移须同时验证全新库与最近旧 schema 升级。
+- V14 `agentx_write_execution` 与 V15 `agentx_approval_checkpoint` 是写治理的持久状态；迁移/领取/核销必须保持条件 UPDATE 与唯一审批围栏，新增测试需覆盖全新库与 V13→V14、V14→V15 升级。
 
 ### 7. 托管 Agent 配置、发布版本与控制台（v0.299 + M0）
 - 托管 Agent 归属为 `(tenant_id, workspace_id, agent_id)`；作用域只来自服务端控制台会话。草稿更新必须按 `revision` 条件 UPDATE（冲突 409）；发布在单事务内校验修订与只读工具绑定并原子分配版本（并发发布最多成功一次）。已发布版本不可变，回退只通过“复制旧版本到新草稿后再发布”完成。
 - `agentx_run.agent_version` 在 Run 入队时固定；Worker 按该版本读取不可变配置。已托管但未发布的 Agent 起始必须 409 失败关闭，禁止回退全局配置；旧 Run（null）与未托管 Agent 保持全局配置兼容。版本缺失时 Run 固定失败。
 - Agent 编辑器与发布只允许绑定只读目录中的工具；`ManagedAgentReadOnlyTools` 在 provider/allowlist/角色门/访问策略之后取交集。写工具仍走独立 `WriteToolProvider` 与审批门禁。
+- V17 Agent `status` 为 `ACTIVE`/`ARCHIVED`；归档仅阻止新建 Run（固定 `409 Agent is archived`），不得物理删除 Agent/版本，历史 Run/版本/审计保持只读；归档/恢复需要 Agent 写权限、二次确认和审计，旧已固定版本 Run 仍按原版本执行。
 - 控制台默认 `agentx.console.enabled=false`。`/console/api/**` 与 admin-key `/v1/admin/**` 完全隔离，不接受也不下发 `X-AgentX-Admin-Key`。会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console（HTTPS 或强制时 Secure）；写请求校验 CSRF 与同源 Origin；会话数设上限并启用登录失败窗口限流（429）。
 - 管理员与审批人使用独立 Cookie、独立会话映射与独立凭据（来自部署配置/环境变量）；管理员会话不得签发 `approver` token，审批人不得进入 Agent 管理路由。配置审批人时若启用非空 `RoleCatalog`，必须包含 `approver`。
+- 控制台会话必须经 `ConsoleSessionStore`（生产为 V16 `agentx_console_session` JDBC 持久化）验证，支持多实例共享与注销全局失效；不得退回进程内会话映射作为生产默认。认证经 `ConsoleAuthProvider` 扩展点，本轮本地凭据适配器只读取部署配置，密码/令牌/提示词正文不得落库、日志或审计。
+- 管理角色为 `platform_admin`/`workspace_admin`/`auditor`/`approver`（管理员配置中的 `approver` 仅是主体标记，不改变独立审批 Cookie/凭据边界）；旧单管理员缺省为 `platform_admin`。Agent 写操作需 `platform_admin` 或 `workspace_admin`，策略变更仅 `platform_admin`，审计员只读；前端隐藏按钮只是 UX，服务端必须按角色和 tenant/workspace 双重校验，越权 403、跨作用域 404。
+- V16 `agentx_console_admin_audit` 只记录管理员/审批人、时间、tenant/workspace、固定动作、目标 ID 与结果；登录/登出及创建/草稿/发布/恢复/策略变更/核销接入审计，不得写入密码、Cookie、CSRF、API Key、提示词或请求正文。操作日志只读并走 keyset 分页。
 - 调试 token 与审批人 token 均为短时 embed token（TTL 30–3600s 可配），只在前端组件内存中保存并在临近过期或 401 时自动续签；禁止写入 localStorage/sessionStorage；切换标签页或卸载组件时必须清理活跃 SSE 连接；所有模型/审批参数文本禁止当作 HTML 渲染。
-- `AgentScopeRuntime` 当前只支持单个 `modelRef`；当 `agentx.agents.model-refs` 配置超过 1 个时启动 fail-fast，避免界面选择后静默忽略。
+- `AgentScopeRuntime` 通过 `ModelRegistry` 按 pinned `modelRef` 真实路由；`agentx.agents.model-refs` 与 `agentx.agents.models.<ref>` 必须在启动时完整一致，缺 Key/未知 provider/缺引用均 fail-fast；未托管 Run 只用 `default`，缺失引用固定失败且禁止回退。provider 端点、base URL 与 API Key 绝不下发浏览器；`model.usage`/`model.cost` 记实际模型名。
 - `agentx.runtime=contract` 与 `agentx.console.acceptance.enabled=true` 仅供本地验收，不是语言模型或生产接口。
 
 ## 验证命令

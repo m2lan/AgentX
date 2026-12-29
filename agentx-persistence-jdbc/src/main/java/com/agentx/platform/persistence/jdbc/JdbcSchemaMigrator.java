@@ -52,9 +52,13 @@ public final class JdbcSchemaMigrator {
         new Migration(10, "db/migration/V10__approval_votes.sql"),
         new Migration(11, "db/migration/V11__schema_migration_history.sql"),
         new Migration(12, "db/migration/V12__approval_decisions_reason.sql"),
-        new Migration(13, "db/migration/V13__managed_agent_configuration.sql")
+        new Migration(13, "db/migration/V13__managed_agent_configuration.sql"),
+        new Migration(14, "db/migration/V14__write_execution_ledger.sql"),
+        new Migration(15, "db/migration/V15__approval_resume_checkpoint.sql"),
+        new Migration(16, "db/migration/V16__console_rbac_and_audit.sql"),
+        new Migration(17, "db/migration/V17__policy_versions_and_agent_lifecycle.sql")
     );
-public static final int CURRENT_VERSION = 13;
+public static final int CURRENT_VERSION = 17;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);

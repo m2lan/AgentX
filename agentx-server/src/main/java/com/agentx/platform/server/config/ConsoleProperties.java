@@ -16,6 +16,7 @@ public class ConsoleProperties {
     private boolean enabled;
     private String staticDir = "agentx-console/dist";
     private PilotAdmin admin = new PilotAdmin();
+    private List<PilotAdmin> admins = new ArrayList<>();
     private List<PilotApprover> approvers = new ArrayList<>();
     private int sessionTtlMinutes = 30;
     private int debugTokenTtlSeconds = 900;
@@ -45,6 +46,14 @@ public class ConsoleProperties {
 
     public void setAdmin(PilotAdmin admin) {
         this.admin = admin == null ? new PilotAdmin() : admin;
+    }
+
+    public List<PilotAdmin> getAdmins() {
+        return admins;
+    }
+
+    public void setAdmins(List<PilotAdmin> admins) {
+        this.admins = admins == null ? new ArrayList<>() : admins;
     }
 
     public List<PilotApprover> getApprovers() {
@@ -117,6 +126,7 @@ public class ConsoleProperties {
         private String password = "";
         private String tenantId = "tenant-local";
         private String workspaceId = "workspace-local";
+        private List<String> roles = new ArrayList<>();
 
         public String getUsername() {
             return username;
@@ -148,6 +158,14 @@ public class ConsoleProperties {
 
         public void setWorkspaceId(String workspaceId) {
             this.workspaceId = workspaceId;
+        }
+
+        public List<String> getRoles() {
+            return roles;
+        }
+
+        public void setRoles(List<String> roles) {
+            this.roles = roles == null ? new ArrayList<>() : roles;
         }
 
         @Override

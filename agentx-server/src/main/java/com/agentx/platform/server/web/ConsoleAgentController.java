@@ -8,6 +8,8 @@ import com.agentx.platform.core.agent.AgentRecord;
 import com.agentx.platform.core.agent.AgentService;
 import com.agentx.platform.core.agent.AgentVersion;
 import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
+import com.agentx.platform.core.console.AdminAuditActions;
+import com.agentx.platform.core.console.AdminAuditService;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.protocol.AgentDraftView;
 import com.agentx.platform.protocol.AgentPageView;
@@ -54,15 +56,18 @@ public class ConsoleAgentController {
     private final ConsoleSessionService sessions;
     private final AgentService agents;
     private final ReadOnlyToolCatalog toolCatalog;
+    private final AdminAuditService audit;
 
     public ConsoleAgentController(
         ConsoleSessionService sessions,
         AgentService agents,
-        ReadOnlyToolCatalog toolCatalog
+        ReadOnlyToolCatalog toolCatalog,
+        AdminAuditService audit
     ) {
         this.sessions = sessions;
         this.agents = agents;
         this.toolCatalog = toolCatalog;
+        this.audit = audit;
     }
 
     @GetMapping
@@ -86,7 +91,7 @@ public class ConsoleAgentController {
         @RequestBody CreateAgentRequest request,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         AgentDetail detail = agents.create(
             session.tenantId(),
             session.workspaceId(),
@@ -100,6 +105,7 @@ public class ConsoleAgentController {
                 request.tools()
             )
         );
+        recordAudit(session, AdminAuditActions.AGENT_CREATE, detail.record().agentId());
         return ResponseEntity.status(HttpStatus.CREATED).body(view(detail));
     }
 
@@ -119,7 +125,7 @@ public class ConsoleAgentController {
         @RequestBody UpdateAgentDraftRequest request,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         long revision = requireRevision(request.revision());
         AgentDetail detail = agents.updateDraft(
             session.tenantId(),
@@ -135,6 +141,7 @@ public class ConsoleAgentController {
                 request.tools()
             )
         );
+        recordAudit(session, AdminAuditActions.AGENT_UPDATE_DRAFT, agentId);
         return view(detail);
     }
 
@@ -145,7 +152,7 @@ public class ConsoleAgentController {
         @RequestBody PublishAgentRequest request,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         AgentVersion version = agents.publish(
             session.tenantId(),
             session.workspaceId(),
@@ -153,6 +160,7 @@ public class ConsoleAgentController {
             requireRevision(request.revision()),
             session.username()
         );
+        recordAudit(session, AdminAuditActions.AGENT_PUBLISH, agentId);
         return version(version);
     }
 
@@ -178,7 +186,7 @@ public class ConsoleAgentController {
         @RequestBody RestoreAgentVersionRequest request,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         AgentDetail detail = agents.restoreVersionToDraft(
             session.tenantId(),
             session.workspaceId(),
@@ -187,6 +195,7 @@ public class ConsoleAgentController {
             requireRevision(request.revision()),
             session.username()
         );
+        recordAudit(session, AdminAuditActions.AGENT_RESTORE_VERSION, agentId);
         return view(detail);
     }
 
@@ -196,7 +205,7 @@ public class ConsoleAgentController {
         @RequestHeader(name = ConsoleSessionService.CSRF_HEADER, required = false) String csrf,
         HttpServletRequest httpRequest
     ) {
-        AdminSession session = sessions.requireAdmin(httpRequest, csrf, true);
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         AgentDetail detail = agents.detail(session.tenantId(), session.workspaceId(), agentId);
         if (detail.published() == null) {
             throw new PlatformException(
@@ -205,6 +214,32 @@ public class ConsoleAgentController {
         IssuedDebugToken issued = sessions.issueDebugToken(session, agentId);
         return new ConsoleEmbedTokenView(
             issued.token(), issued.expiresAt(), issued.externalUserId());
+    }
+
+    @PostMapping("/{agentId}/archive")
+    public AgentView archive(
+        @PathVariable String agentId,
+        @RequestHeader(name = ConsoleSessionService.CSRF_HEADER, required = false) String csrf,
+        HttpServletRequest httpRequest
+    ) {
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
+        AgentDetail detail = agents.archive(
+            session.tenantId(), session.workspaceId(), agentId, session.username());
+        recordAudit(session, AdminAuditActions.AGENT_ARCHIVE, agentId);
+        return view(detail);
+    }
+
+    @PostMapping("/{agentId}/restore")
+    public AgentView restore(
+        @PathVariable String agentId,
+        @RequestHeader(name = ConsoleSessionService.CSRF_HEADER, required = false) String csrf,
+        HttpServletRequest httpRequest
+    ) {
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
+        AgentDetail detail = agents.restore(
+            session.tenantId(), session.workspaceId(), agentId, session.username());
+        recordAudit(session, AdminAuditActions.AGENT_RESTORE, agentId);
+        return view(detail);
     }
 
     @GetMapping("/{agentId}/tools")
@@ -237,6 +272,12 @@ public class ConsoleAgentController {
         return revision;
     }
 
+    private void recordAudit(AdminSession session, String action, String targetId) {
+        audit.record(
+            session.username(), session.tenantId(), session.workspaceId(),
+            session.roles(), action, "agent", targetId, "success");
+    }
+
     private static AgentView view(AgentDetail detail) {
         AgentRecord record = detail.record();
         return new AgentView(
@@ -247,7 +288,8 @@ public class ConsoleAgentController {
             record.publishedVersion(),
             record.hasUnpublishedChanges(),
             record.createdAt(),
-            record.createdBy()
+            record.createdBy(),
+            record.status().name().toLowerCase(Locale.ROOT)
         );
     }
 
@@ -289,7 +331,8 @@ public class ConsoleAgentController {
             record.hasUnpublishedChanges(),
             record.createdAt(),
             record.draft().updatedAt(),
-            record.draft().updatedBy()
+            record.draft().updatedBy(),
+            record.status().name().toLowerCase(Locale.ROOT)
         );
     }
 }

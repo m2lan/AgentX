@@ -306,6 +306,28 @@ OpenAPI 写操作导入（v0.24）：`agentx.connectors.http.openapi-write` 只�
 
 结构合法时返回 `200 {"results":[...]}`，结果与输入下标一一对应：`index`、`ok`、成功项的 `approval`（完整 `ToolApprovalView`）或失败项的 `error`（`code`/`message`，不返回审批参数）。`decision` 只允许 `approve`/`reject`，ID 为 1–160 字符且同批次 `approvalId` 不可重复；每项可选 `reason` 同单条规则（v0.60，全部项在决定前结构校验，超长会整体 400）；空/超限/缺字段/null/未知 decision/畸形 JSON 整体 `400 invalid_request`，不会执行任何一项。**各项目独立、非原子**：成功项不会因后续失败回滚，逐项缺失/越权/冲突在结果中返回 `not_found`/`forbidden`/`conflict` 等既有安全错误码；重复同一决定幂等、相反决定冲突。不新增事件类型/字段（成功迁移仍写既有 `approval.decided`），不支持条件/自动/顺序多级批准；v0.29 的等待槽位释放由普通审批等待监听器完成，不是批量接口的新能力。见 [ADR 0028](0028-batch-approval-decisions.md)。
 
+### 写执行台账与人工核销（AX-010A/010B）
+
+审批决定不再等同于写工具执行结果。每次审批通过后，平台在调用写工具前用唯一 `approval_id` 原子占据 V14 `agentx_write_execution` 的 `EXECUTING`；写工具返回后记录 `SUCCEEDED`、`FAILED` 或 `UNKNOWN_OUTCOME`。`UNKNOWN_OUTCOME` 只能人工核销为 `RESOLVED_SUCCEEDED` / `RESOLVED_FAILED`，不能回到 `EXECUTING`，自动路径不重试。台账不存工具参数、header、凭据或上游响应正文；只暴露安全回执摘要（`sha256:<hex>`）和固定 `failure_class`。
+
+```http
+GET  /v1/approvals/executions?status=unknown_outcome&toolName=...&runId=...&limit=50&cursor=...
+GET  /v1/approvals/executions/{executionId}
+POST /v1/approvals/executions/{executionId}/resolve
+Authorization: Bearer <embed token with approver or auditor role>
+Content-Type: application/json
+
+{"outcome":"succeeded","note":"verified upstream order #9001"}
+```
+
+- 列表仅对同 tenant/workspace/agent 且带 `approver` 或 `auditor` 角色的主体开放；`auditor` 只读。`status` 为 `pending_execution`、`executing`、`succeeded`、`failed`、`unknown_outcome`、`resolved_succeeded`、`resolved_failed` 之一；`limit` 默认 50、范围 1–200；按 `(createdAt DESC, executionId DESC)` 用不透明 keyset `cursor` 分页，禁止 offset。响应 `{items: WriteExecutionView[], nextCursor}`；未知/越界资源统一 404，无角色 403，未认证 401。
+- 核销仅限 `approver`，`outcome` 只接受 `succeeded`/`failed`，`note` 必填、去首尾空白后 1–500 字符。`UNKNOWN_OUTCOME` 以外返回 409；重复相同结论返回 200（幂等），相反结论 409；未知/越界 404。`require-independent-approver=true` 时发起人不可自行核销（403）。核销只更新 `resolvedBy/resolvedAt/resolutionNote` 与状态，**绝不再次调用写工具**，也不增加台账 `attemptCount`。
+- 控制台同源封装为 `/console/api/approvals/executions`（列表）与 `/console/api/approvals/executions/{executionId}/resolve`（核销），只接受独立审批人 Cookie/CSRF，不接受管理员 Cookie 或 admin key。
+
+#### 可选 durable-resume 原型
+
+默认 `agentx.approval.durable-resume=false`，审批等待仍是原有阻塞轮询。设为 `true` 时，写工具先创建 PENDING 审批和 V15 最小 checkpoint，Run 保持 `running`；审批离开 PENDING 后，[RunWorker](../agentx-server/src/main/java/com/agentx/platform/server/worker/RunWorker.java) 以 Run 租约条件领取 checkpoint，只续执行已批准写步骤，不重放整轮 ReAct。checkpoint 只存定位元数据与安全摘要，不存 ThinkingBlock、参数、凭据、长 token 或框架对象。公开 `/v1` Run 状态/事件协议不新增 `waiting_approval`。详见 [ADR 0300](0300-durable-approval-resume.md)。
+
 ### GET /v1/audit/tool-calls
 
 只读连接器工具调用审计（v0.18；v0.20 增加过滤与游标分页）。需要 embed bearer token 且 `roles` 含 `auditor`，否则 `403 forbidden`（`The auditor role is required`）。只返回 token 的 tenant/workspace/agent 作用域内所有 run 的 `tool.call.started` / `tool.call.completed` / `tool.call.failed` 事件，按 `occurred_at`、`sequence`、`run_id` 降序（最新在前）；不按 run owner 过滤，包含 auditor 自己的 run。所有过滤条件都只在 token 作用域内继续收窄，不能改变作用域。
@@ -660,12 +682,12 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 | 方法与路径 | 行为 |
 | --- | --- |
-| `POST /console/api/auth/login` | 校验部署配置中的试点管理员身份，建立会话并返回 `{username,tenantId,workspaceId,csrfToken,expiresAt,approvalEntryAvailable}` |
+| `POST /console/api/auth/login` | 校验部署配置中的管理员身份，建立持久会话并返回 `{username,tenantId,workspaceId,csrfToken,expiresAt,approvalEntryAvailable,roles}` |
 | `GET /console/api/auth/session` | 返回当前管理员会话；无/过期 401 |
 | `POST /console/api/auth/logout` | 注销；旧 Cookie 重放 401 |
 | `POST /console/api/auth/approver/login`、`/logout`、`GET /session` | 独立审批人会话；与管理员会话分离 |
 | `POST /console/api/approvals/token` | 仅审批人会话可签发短时带 `approver` 角色的 embed token（不是 admin key） |
-| `GET /console/api/workspace` | 当前作用域的数据库健康布尔值、HTTP/MCP 工具计数、模型引用选项和审批入口可用性 |
+| `GET /console/api/workspace` | 当前作用域的数据库健康布尔值、HTTP/MCP 工具计数、模型引用选项/安全 `modelDetails` 和审批入口可用性 |
 | `GET /console/api/connectors/catalog?query=` | 当前作用域的配置工具目录（名称/来源/读写/是否可绑定） |
 | `GET /console/api/agents?limit=&cursor=` | 按 `(updatedAt DESC, agentId DESC)` 分页的 Agent 摘要列表，limit 1..200 默认 50 |
 | `POST /console/api/agents` | 创建草稿；body `{agentId,name,description,systemPrompt,modelRef,tools}`；重复 409 |
@@ -676,6 +698,35 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 | `POST /console/api/agents/{agentId}/versions/{version}/restore-draft` | 将旧版本复制为新的草稿修订（body `{revision}` 为当前草稿修订）；不改变已发布版本 |
 | `GET /console/api/agents/{agentId}/tools?query=` | 当前 Agent 作用域的可绑定只读目录 |
 | `POST /console/api/agents/{agentId}/debug-token` | 返回受限短时调试 embed token；Agent 未发布 409 |
+| `GET /console/api/audit?limit=&cursor=` | 只读管理操作日志，按会话 tenant/workspace 与 `(occurredAt DESC, auditId DESC)` keyset 分页；需要 platform_admin/workspace_admin/auditor |
+
+### 服务端多模型配置（AX-017）
+
+`agentx.agents.model-refs` 列出可选引用，`agentx.agents.models.<ref>.*` 提供 `display-name`、`description`、`provider`（当前只支持 `dashscope`）、`model`、`base-url`、`api-key-env`、`max-iters`、`max-retries`。`default` 未显式配置时沿用旧的 `agentx.agentscope.*` 单模型属性；缺少 API Key、provider 不支持、引用缺失或注册表含未在 `model-refs` 声明的引用均在启动时 fail-fast。引用只存在服务端配置，控制台不下发端点、base URL 或密钥。
+
+托管 Run 按入队时固定的 `AgentVersion.modelRef` 真实路由；未托管/旧 Run 使用 `default`，找不到引用时该 Run 失败且不静默回退。`ModelUsage.modelName()` 与成本按实际命中的 provider 模型名记录。`GET /console/api/workspace` 仍返回 `modelOptions: string[]`，并追加只含 `{ref,displayName,description}` 的 `modelDetails`；控制台创建、编辑、发布与版本历史均可展示/保存多个引用。详见 [ADR 0301](0301-multi-model-routing.md)。
+
+### 控制台多账号、角色与操作审计（AX-018）
+
+`agentx.console.admins[]` 可配置多个管理员，字段 `username`、`password`、`tenant-id`、`workspace-id`、`roles[]`；未配置 `admins` 时沿用旧 `agentx.console.admin.*` 单管理员，缺省角色 `platform_admin`。角色为 `platform_admin`、`workspace_admin`、`auditor`、`approver`；管理员配置中的 `approver` 只是主体标记，管理员 Cookie 仍不能进入独立审批人路由/签发审批 token。Agent 写操作需 `platform_admin`/`workspace_admin`，策略变更仅 `platform_admin`，`auditor` 只读，跨作用域读写均不扩大可用资源（写越权 403、跨作用域资源 404）。
+
+控制台会话保存在 V16 `agentx_console_session`，A 实例签发的 Cookie 可在 B 实例验证/注销；注销删除共享行后旧 Cookie 全局失效。`ConsoleAuthProvider` 是认证扩展点，本轮为部署配置本地凭据适配器，密码不落库。V16 `agentx_console_admin_audit` 记录 `username/tenantId/workspaceId/roles/action/targetType/targetId/result/occurredAt`，不记录密码、Cookie、CSRF、API Key、提示词或请求正文；`GET /console/api/audit` 以 `{items,nextCursor}` 返回。详见 [ADR 0302](0302-console-rbac-sessions-audit.md)。
+
+### 策略版本与 Agent 生命周期（AX-019）
+
+控制台连接器策略路由（tenant/workspace 来自会话）：
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `GET /console/api/connector-access-policy` | 返回当前草稿/修订、生效版本与不可变版本列表 |
+| `PUT /console/api/connector-access-policy/draft` | body `{revision,defaultEffect,rules}`；`revision=0` 创建首稿，之后按 revision 条件更新；仅 platform_admin |
+| `POST /console/api/connector-access-policy/publish` | body `{revision}`；发布当前草稿为新的不可变版本；仅 platform_admin；并发/修订冲突 409 |
+| `POST /console/api/connector-access-policy/versions/{version}/rollback` | body `{expectedPublishedVersion}`；将旧版本内容发布为新的当前版本；仅 platform_admin；当前版本已变化 409 |
+| `POST /console/api/connector-access-policy/simulate` | 只读模拟候选草稿、指定版本或当前草稿，受会话 tenant/workspace 与静态配置共同约束；不执行工具 |
+
+`rules[]` 沿用 `ConnectorAccessPolicyView.RuleView` 的 `tool/access/effect/tenants/workspaces/agents/users/roles`。运行时把静态 yml 基线与当前已发布策略叠加：静态或动态任一 DENY 即拒绝；动态只能收窄、不能突破静态 DENY，策略读取异常 fail-closed。策略变更写 `policy.change` 管理审计；`auditor` 可读/模拟但不能写。
+
+Agent 生命周期：`AgentView`/`AgentSummaryView` 追加 `status`（`active`/`archived`）；`POST /console/api/agents/{agentId}/archive` 与 `/restore` 需要 Agent 写角色、CSRF/同源检查和二次确认，并写 `agent.archive`/`agent.restore` 审计。已归档 Agent 的新 Run 固定返回 `409 Agent is archived`；历史 Run、版本与审计仍可按原授权只读。详见 [ADR 0303](0303-policy-versioning-and-agent-lifecycle.md)。
 
 只有 `agentx.console.acceptance.enabled=true`（本地浏览器验收专用，默认 false）时才注册 `POST /console/api/acceptance/approvals`，仅用于创建“运行中 Run + PENDING 审批”的合成种子；它不执行写工具，不属于生产 API。`agentx.runtime=contract` 是同样的验收用确定性运行时，不是语言模型。
 

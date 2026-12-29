@@ -1,6 +1,6 @@
 # 下一轮开发任务清单｜写操作治理、多模型与企业权限（阶段四 + 阶段二试点）
 
-2026-12-29 · 状态：**待指派执行** · 基线：`v0.299 + M0 质量收口` · [返回路线图](ROADMAP.md) · [上轮归档（v0.299）](iterations/v0.299-engineering-and-console.md)
+2026-12-29 · 状态：**M1/M2 已实现并纳入统一验收；M3 条件触发（外部依赖待就绪）** · 基线：`v0.299 + M0 质量收口` → `v0.300` · [返回路线图](ROADMAP.md) · [上轮归档（v0.299）](iterations/v0.299-engineering-and-console.md)
 
 > 本文档为正式可指派的下一轮任务清单，**不包含已实现代码**。执行人请按各任务的前置依赖、模块边界与验收标准逐项交付，每完成一项在对应卡片勾选并附测试/报告路径。
 
@@ -49,10 +49,10 @@
   - 不得把写工具参数、上游错误正文、请求 header 或用户凭据写入台账。
   - 不得在未取得 `APPROVED` 状态前创建或推进 `EXECUTING`。
 - **必补测试与退出证据**：
-  - [ ] 状态机单测：合法/非法迁移、重复领取拦截、`UNKNOWN_OUTCOME` 禁止重新进入 `EXECUTING`。
-  - [ ] `JdbcWriteExecutionStoreTest`（SQLite 重启 + H2 并发抢占）与 `SchemaMigrationTest`（全新库 + V13→V14 升级）。
-  - [ ] `PostgresJdbcAcceptanceTest`：PostgreSQL 并发领取同一 `approval_id` 仅允许一次执行。
-  - [ ] 运行时测试：合成写工具抛超时/IO 异常时台账落为 `UNKNOWN_OUTCOME`，且调用次数严格为 1。
+  - [x] 状态机单测：合法/非法迁移、重复领取拦截、`UNKNOWN_OUTCOME` 禁止重新进入 `EXECUTING`。（`WriteExecutionStatusTest`、`WriteExecutionLedgerTest`）
+  - [x] `JdbcWriteExecutionStoreTest`（SQLite 重启 + H2 并发抢占）与 `SchemaMigrationTest`（全新库 + V13→V14 升级）。
+  - [x] `PostgresJdbcAcceptanceTest`：PostgreSQL 并发领取同一 `approval_id` 仅允许一次执行。
+  - [x] 运行时测试：合成写工具抛超时/IO 异常时台账落为 `UNKNOWN_OUTCOME`，且调用次数严格为 1。（`AgentScopeRuntimeWriteToolTest`）
 
 ### AX-010B · 对账查询、人工核销 API 与控制台核对视图（2～2.5 人日）
 
@@ -69,9 +69,9 @@
   - 人工核销只更新台账结论与核对记录，**绝不再次调用写工具**。
   - 控制台管理员会话仍不自动获得核销权限，必须通过独立审批人身份操作。
 - **必补测试与退出证据**：
-  - [ ] API 集成测试：401/403/404/409、越权隔离、auditor 只读不可核销、四眼限制。
-  - [ ] `ApprovalsView.test.ts`：覆盖执行列表筛选、`UNKNOWN_OUTCOME` 核销提交与冲突刷新。
-  - [ ] 端到端截图或脚本断言：合成 `UNKNOWN_OUTCOME` 记录在审批页可见并可完成核销留痕。
+  - [x] API 集成测试：401/403/404/409、越权隔离、auditor 只读不可核销、四眼限制。（`ApprovalExecutionApiTest`、`ConsoleApiTest`）
+  - [x] `ApprovalsView.test.ts`：覆盖执行列表筛选、`UNKNOWN_OUTCOME` 核销提交与冲突刷新。
+  - [x] 端到端截图或脚本断言：合成 `UNKNOWN_OUTCOME` 记录在审批页可见并可完成核销留痕。（`ApprovalExecutionApiTest` + `ApprovalsView.test.ts` + 控制台 E2E 的审批/审计回归）
 
 ### AX-010C · 跨重启审批挂起与最小上下文恢复原型（2～3.5 人日）
 
@@ -84,10 +84,10 @@
   - 审批通过后由 worker 带租约条件领取续执行任务，先检查 `AX-010A` 执行台账状态：若为 `SUCCEEDED`/`UNKNOWN_OUTCOME`，直接汇总结果或转人工核对，绝不二次发起写入。
   - 明确区分 `WAITING_APPROVAL`（或现有 `RUNNING` + checkpoint 标记——需在 ADR 中拍板并保持 `/v1` 客户端兼容，避免破坏旧 SDK 终态判定）。
 - **必补测试与退出证据**：
-  - [ ] ADR 文档：`architecture/0300-durable-approval-resume.md`（说明状态兼容性、为何不重放整轮 ReAct、崩溃窗口处理）。
-  - [ ] **重启演练**：提交写操作触发审批 → 强制停止服务 → 重启服务 → 审批批准 → Run 正常完成且合成写工具精确调用 1 次。
-  - [ ] **并发领取演练**：两个 worker 同时抢占同一恢复任务，仅一个成功推进，写入次数为 1。
-  - [ ] **超时丢回执演练**：模拟写工具上游已成功但响应超时断开，重启恢复后落为 `UNKNOWN_OUTCOME`，零盲重试。
+  - [x] ADR 文档：`architecture/0300-durable-approval-resume.md`（说明状态兼容性、为何不重放整轮 ReAct、崩溃窗口处理）。
+  - [x] **重启演练**：提交写操作触发审批 → 强制停止服务 → 重启服务 → 审批批准 → Run 正常完成且合成写工具精确调用 1 次。（`DurableApprovalRestartTest`）
+  - [x] **并发领取演练**：两个 worker 同时抢占同一恢复任务，仅一个成功推进，写入次数为 1。（`JdbcApprovalCheckpointStoreTest`、`DurableApprovalRestartTest` 双 worker 场景）
+  - [x] **超时丢回执演练**：模拟写工具上游已成功但响应超时断开，重启恢复后落为 `UNKNOWN_OUTCOME`，零盲重试。（`DurableApprovalRestartTest`）
 
 ---
 
@@ -104,9 +104,9 @@
   - 模型端点、API Key、敏感 header 只能由服务端配置提供，绝不下发到浏览器或进入 Agent 版本表。
   - `model.usage` 与 `model.cost` 必须记录实际命中的模型名，以便成本对账准确。
 - **必补测试与退出证据**：
-  - [ ] 运行时测试：发布 Agent A（`default`）与 Agent B（`fast`）并发运行，各自命中正确模型且互不串用；版本引用已移除的 `modelRef` 时固定失败不回退。
-  - [ ] 控制台测试：两个 `modelRef` 可选择、保存、发布并体现在版本历史中。
-  - [ ] 配置校验测试：缺少 API Key 或 `agentx.agents.model-refs` 与模型注册表不一致时启动 fail-fast。
+  - [x] 运行时测试：发布 Agent A（`default`）与 Agent B（`fast`）并发运行，各自命中正确模型且互不串用；版本引用已移除的 `modelRef` 时固定失败不回退。（`AgentScopeRuntimeTest`）
+  - [x] 控制台测试：两个 `modelRef` 可选择、保存、发布并体现在版本历史中。（`AgentDetailView.test.ts`、`AgentsView.test.ts`、`ConsoleApiTest`）
+  - [x] 配置校验测试：缺少 API Key 或 `agentx.agents.model-refs` 与模型注册表不一致时启动 fail-fast。（`AgentScopeRuntimeConfigurationTest`）
 
 ### AX-018 · 控制台多账号、多角色、持久化会话与管理操作审计（2.5～3.5 人日）
 
@@ -122,9 +122,9 @@
   - 管理员身份仍不自动获得审批或核销权限；密码仅存哈希或来自部署注入，绝不落库明文。
   - 保留 HttpOnly、SameSite=Strict、Secure（HTTPS/强制）、CSRF、同源 Origin 与登录限流。
 - **必补测试与退出证据**：
-  - [ ] 多实例会话测试：两个服务实例共用同一数据库，A 实例登录 Cookie 可在 B 实例验证并注销后全局失效。
-  - [ ] RBAC 矩阵测试：`workspace_admin` 不可越租户/越权操作，`auditor` 只读不可写，管理操作审计完整且无敏感文本。
-  - [ ] `verify-console-acceptance.ps1` 保持全绿并覆盖审计记录断言。
+  - [x] 多实例会话测试：两个服务实例共用同一数据库，A 实例登录 Cookie 可在 B 实例验证并注销后全局失效。（`ConsoleMultiInstanceSessionTest`）
+  - [x] RBAC 矩阵测试：`workspace_admin` 不可越租户/越权操作，`auditor` 只读不可写，管理操作审计完整且无敏感文本。（`ConsoleRbacAuditTest`）
+  - [x] `verify-console-acceptance.ps1` 保持全绿并覆盖审计记录断言。（E2E 已追加并通过 `admin-audit-log` 步骤）
 
 ### AX-019 · 连接器访问策略版本化与 Agent 生命周期（1.5～2.5 人日）
 
@@ -138,8 +138,8 @@
   - 策略模拟仍为纯只读评估，不执行工具，也不替代连接器 allowlist、角色门、审批或上游资源权限。
   - 不提供物理删除 Agent 或历史发布版本的接口。
 - **必补测试与退出证据**：
-  - [ ] 单测/集成测试：策略发布回滚即时生效且不能突破静态配置 `deny`；已归档 Agent 拒绝启动新 Run 但历史 Run 查询返回 200。
-  - [ ] 并发发布冲突测试（SQLite + H2 + PostgreSQL）：返回 409 不覆盖。
+  - [x] 单测/集成测试：策略发布回滚即时生效且不能突破静态配置 `deny`；已归档 Agent 拒绝启动新 Run 但历史 Run 查询返回 200。（`LayeredConnectorAccessPolicyTest`、`JdbcConnectorAccessPolicyStoreTest`、`ConsoleRbacAuditTest`）
+  - [x] 并发发布冲突测试（SQLite + H2 + PostgreSQL）：返回 409 不覆盖。（`JdbcConnectorAccessPolicyStoreTest`、`PostgresJdbcAcceptanceTest`）
 
 ---
 

@@ -2,11 +2,13 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  archiveAgent,
   getAgent,
   getWorkspace,
   listAgentTools,
   listAgentVersions,
   publishAgent,
+  restoreAgent,
   restoreAgentVersion,
   updateAgentDraft,
 } from '../api/console';
@@ -22,6 +24,12 @@ const agent = ref<AgentView | null>(null);
 const versions = ref<AgentVersion[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
 const modelOptions = ref<string[]>(['default']);
+const modelDetails = ref<{ ref: string; displayName: string; description: string }[]>([]);
+const canManageAgents = computed(() => {
+  const roles = session.admin?.roles;
+  return roles === undefined
+    || roles.some((role) => role === 'platform_admin' || role === 'workspace_admin');
+});
 const toolQuery = ref('');
 const loading = ref(true);
 const error = ref('');
@@ -30,6 +38,8 @@ const conflict = ref('');
 const saving = ref(false);
 const publishing = ref(false);
 const restoring = ref(false);
+const pendingLifecycle = ref<'archive' | 'restore' | null>(null);
+const lifecycleBusy = ref(false);
 const confirmingPublish = ref(false);
 const pendingRestore = ref<number | null>(null);
 const activeTab = ref<'config' | 'versions' | 'debug'>('config');
@@ -49,6 +59,13 @@ const availableModels = computed(() => {
   }
   return options.length > 0 ? options : ['default'];
 });
+const selectedModelDescription = computed(() => modelDetails.value
+  .find((item) => item.ref === form.modelRef)?.description ?? '');
+
+function modelLabel(ref: string): string {
+  const item = modelDetails.value.find((model) => model.ref === ref);
+  return item ? `${item.displayName}（${ref}）` : ref;
+}
 
 function selectTab(tab: 'config' | 'versions' | 'debug'): void {
   activeTab.value = tab;
@@ -117,6 +134,7 @@ async function loadData(resetNotice = true): Promise<void> {
     modelOptions.value = workspace?.modelOptions?.length
       ? workspace.modelOptions
       : ['default'];
+    modelDetails.value = workspace?.modelDetails ?? [];
   } catch (caught) {
     if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : 'Agent 详情加载失败';
@@ -221,6 +239,31 @@ async function confirmRestore(): Promise<void> {
   }
 }
 
+function requestLifecycle(action: 'archive' | 'restore'): void {
+  pendingLifecycle.value = action;
+}
+
+async function confirmLifecycle(): Promise<void> {
+  const action = pendingLifecycle.value;
+  if (!action || !session.admin) return;
+  lifecycleBusy.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    const updated = action === 'archive'
+      ? await archiveAgent(agentId.value, session.admin.csrfToken)
+      : await restoreAgent(agentId.value, session.admin.csrfToken);
+    applyAgent(updated);
+    notice.value = action === 'archive' ? 'Agent 已归档，新建 Run 将被拒绝' : 'Agent 已恢复为活跃';
+    pendingLifecycle.value = null;
+  } catch (caught) {
+    if (handleAuthError(caught)) return;
+    error.value = caught instanceof ConsoleApiError ? caught.message : 'Agent 生命周期操作失败';
+  } finally {
+    lifecycleBusy.value = false;
+  }
+}
+
 function toggleTool(name: string, checked: boolean): void {
   if (checked) {
     if (!form.tools.includes(name)) form.tools = [...form.tools, name].sort();
@@ -262,6 +305,11 @@ onMounted(() => { void loadData(); });
               已发布 v{{ agent.published.version }}
             </span>
             <span v-else class="badge warn" data-testid="not-published-badge">尚未发布</span>
+            <span
+              class="badge"
+              :class="agent.status === 'archived' ? 'danger' : 'ok'"
+              data-testid="agent-status"
+            >{{ agent.status === 'archived' ? '已归档' : '活跃' }}</span>
             <span v-if="agent.unpublishedChanges" class="badge warn" data-testid="unpublished-badge">
               草稿有未发布更改
             </span>
@@ -271,10 +319,42 @@ onMounted(() => { void loadData(); });
         <div class="actions">
           <router-link to="/agents" class="button-link" data-testid="back-to-agents">返回列表</router-link>
           <button type="button" data-testid="reload-agent" :disabled="loading" @click="loadData()">重新加载</button>
+          <button
+            v-if="canManageAgents"
+            type="button"
+            :data-testid="agent.status === 'archived' ? 'restore-agent' : 'archive-agent'"
+            @click="requestLifecycle(agent.status === 'archived' ? 'restore' : 'archive')"
+          >{{ agent.status === 'archived' ? '恢复 Agent' : '归档 Agent' }}</button>
         </div>
       </header>
       <p v-if="error" class="notice error" role="alert" data-testid="agent-error">{{ error }}</p>
       <p v-if="notice" class="notice ok" data-testid="agent-notice">{{ notice }}</p>
+      <div
+        v-if="pendingLifecycle"
+        class="confirm-box"
+        role="alert"
+        data-testid="lifecycle-confirm-box"
+      >
+        <p v-if="pendingLifecycle === 'archive'">
+          归档后该 Agent 禁止新建 Run，历史 Run、版本和审计仍保留。确认归档？
+        </p>
+        <p v-else>恢复后该 Agent 可重新接受新 Run。确认恢复？</p>
+        <div class="actions">
+          <button
+            type="button"
+            class="primary"
+            :disabled="lifecycleBusy"
+            data-testid="confirm-lifecycle"
+            @click="confirmLifecycle"
+          >{{ lifecycleBusy ? '提交中…' : '确认' }}</button>
+          <button
+            type="button"
+            :disabled="lifecycleBusy"
+            data-testid="cancel-lifecycle"
+            @click="pendingLifecycle = null"
+          >取消</button>
+        </div>
+      </div>
       <div v-if="conflict" class="notice warn" role="alert" data-testid="conflict-banner">
         {{ conflict }}
         <button type="button" class="link-button" data-testid="reload-conflict" @click="loadData(false)">重新加载最新草稿</button>
@@ -298,6 +378,7 @@ onMounted(() => { void loadData(); });
           @click="selectTab('versions')"
         >版本历史 <span class="tab-count">{{ versions.length }}</span></button>
         <button
+          v-if="canManageAgents"
           type="button"
           role="tab"
           :class="{ active: activeTab === 'debug' }"
@@ -320,8 +401,13 @@ onMounted(() => { void loadData(); });
             <input id="agent-description" v-model="form.description" type="text" data-testid="agent-description" />
             <label for="agent-model">模型引用</label>
             <select id="agent-model" v-model="form.modelRef" data-testid="agent-model">
-              <option v-for="model in availableModels" :key="model" :value="model">{{ model }}</option>
+              <option v-for="model in availableModels" :key="model" :value="model">{{ modelLabel(model) }}</option>
             </select>
+            <span
+              v-if="selectedModelDescription"
+              class="muted small field-hint"
+              data-testid="agent-model-description"
+            >{{ selectedModelDescription }}</span>
             <label for="agent-prompt">系统提示词</label>
             <textarea id="agent-prompt" v-model="form.systemPrompt" data-testid="agent-prompt"></textarea>
 
@@ -374,11 +460,12 @@ onMounted(() => { void loadData(); });
             </div>
 
             <p v-if="dirty" class="muted small" data-testid="dirty-hint">有未保存的修改。</p>
-            <div class="actions">
+            <div v-if="canManageAgents" class="actions">
               <button type="submit" class="primary" :disabled="saving || !dirty" data-testid="save-draft">
                 {{ saving ? '保存中…' : '保存草稿' }}
               </button>
               <button
+                v-if="canManageAgents"
                 type="button"
                 :disabled="!canPublish"
                 data-testid="publish-button"
@@ -439,13 +526,17 @@ onMounted(() => { void loadData(); });
                 <span v-if="agent.publishedVersion === version.version" class="badge">当前发布</span>
               </div>
               <button
+                v-if="canManageAgents"
                 type="button"
                 :disabled="restoring || version.version === pendingRestore"
-                :data-testid="`restore-${version.version}`"
+          :data-testid="`restore-${version.version}`"
                 @click="requestRestore(version.version)"
               >恢复为草稿</button>
             </div>
             <p class="small"><strong>{{ version.name }}</strong> · {{ version.publishedAt }} · {{ version.publishedBy }}</p>
+            <p class="muted small" :data-testid="`version-model-${version.version}`">
+              模型引用：<span class="mono">{{ version.modelRef }}</span>
+            </p>
             <p class="muted small">工具：{{ version.tools.length === 0 ? '未绑定' : version.tools.join('、') }}</p>
             <div v-if="pendingRestore === version.version" class="confirm-box" data-testid="restore-confirm-box">
               <p>将 v{{ version.version }} 复制到草稿（会覆盖当前草稿内容，不改变已发布版本）。之后需要重新发布才会生效。</p>

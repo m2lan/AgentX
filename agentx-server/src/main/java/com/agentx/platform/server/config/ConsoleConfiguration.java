@@ -6,10 +6,16 @@ import com.agentx.platform.core.agent.AgentDefinitionStore;
 import com.agentx.platform.core.agent.AgentService;
 import com.agentx.platform.core.agent.PersistentAgentCatalog;
 import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
+import com.agentx.platform.core.console.AdminAuditService;
+import com.agentx.platform.core.console.AdminAuditStore;
+import com.agentx.platform.core.console.ConsoleSessionStore;
 import com.agentx.platform.persistence.jdbc.JdbcAgentDefinitionStore;
+import com.agentx.platform.persistence.jdbc.JdbcAdminAuditStore;
+import com.agentx.platform.persistence.jdbc.JdbcConsoleSessionStore;
+import com.agentx.platform.server.console.ConsoleAuthProvider;
 import com.agentx.platform.server.console.ConfiguredReadOnlyToolCatalog;
+import com.agentx.platform.server.console.LocalConsoleAuthProvider;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,8 +27,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ConsoleProperties.class)
@@ -58,13 +62,36 @@ public class ConsoleConfiguration {
     }
 
     @Bean
+    ConsoleAuthProvider consoleAuthProvider(ConsoleProperties properties) {
+        return new LocalConsoleAuthProvider(properties);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    ConsoleSessionStore consoleSessionStore(JdbcTemplate jdbc) {
+        return new JdbcConsoleSessionStore(jdbc);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    AdminAuditStore adminAuditStore(JdbcTemplate jdbc) {
+        return new JdbcAdminAuditStore(jdbc);
+    }
+
+    @Bean
+    AdminAuditService adminAuditService(AdminAuditStore store, Clock clock) {
+        return new AdminAuditService(store, clock);
+    }
+
+    @Bean
     AgentService agentService(
         AgentDefinitionStore store,
         ReadOnlyToolCatalog toolCatalog,
-        @Value("${agentx.agents.model-refs:default}") String modelRefs,
+        AgentModelsProperties modelProperties,
         Clock clock
     ) {
-        return new AgentService(store, toolCatalog, parseModelRefs(modelRefs), clock);
+        return new AgentService(
+            store, toolCatalog, java.util.Set.copyOf(modelProperties.normalizedModelRefs()), clock);
     }
 
     @Bean
@@ -72,19 +99,4 @@ public class ConsoleConfiguration {
         return new PersistentAgentCatalog(store);
     }
 
-    static java.util.Set<String> parseModelRefs(String raw) {
-        List<String> values = new ArrayList<>();
-        if (raw != null) {
-            for (String part : raw.split(",")) {
-                String trimmed = part.trim();
-                if (!trimmed.isEmpty() && !values.contains(trimmed)) {
-                    values.add(trimmed);
-                }
-            }
-        }
-        if (values.isEmpty()) {
-            throw new IllegalArgumentException("agentx.agents.model-refs must contain at least one model reference");
-        }
-        return java.util.Set.copyOf(values);
-    }
 }

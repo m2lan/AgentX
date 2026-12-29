@@ -46,6 +46,19 @@ public interface RunStore {
         Instant newLeaseExpiresAt
     );
 
+    /**
+     * Releases the worker lease when a RUNNING run is suspended at a durable
+     * approval checkpoint. The run remains RUNNING and the checkpoint worker
+     * takes over its lease only after the approval leaves PENDING.
+     */
+    default boolean releaseLeaseForSuspension(
+        String runId,
+        String workerId,
+        Instant now
+    ) {
+        return false;
+    }
+
     void appendMessageDelta(String runId, String workerId, String text, Instant occurredAt);
 
     /**

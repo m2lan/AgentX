@@ -9,19 +9,23 @@ import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolResult;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
+import com.agentx.platform.runtime.agentscope.ModelRegistry;
 import com.agentx.platform.server.AgentxPlatformApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.env.StandardEnvironment;
 
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AgentScopeRuntimeConfigurationTest {
 
@@ -86,6 +90,82 @@ class AgentScopeRuntimeConfigurationTest {
             assertNotNull(gate);
             assertEquals(ToolApprovalService.class, gate.getClass());
         }
+    }
+
+    @Test
+    void validatesEveryDeclaredModelRefAndRejectsKeysAndRegistryMismatches() {
+        AgentModelsProperties properties = new AgentModelsProperties();
+        properties.setModelRefs(List.of("default", "fast"));
+        Map<String, AgentModelsProperties.ModelConfig> models = new LinkedHashMap<>();
+        models.put("default", modelConfig("qwen-plus", "synthetic-default-key", null));
+        AgentModelsProperties.ModelConfig fast =
+            modelConfig("qwen-turbo", null, "AGENTX_TEST_FAST_KEY");
+        fast.setMaxIters(2);
+        fast.setMaxRetries(3);
+        models.put("fast", fast);
+        properties.setModels(models);
+        System.setProperty("AGENTX_TEST_FAST_KEY", "synthetic-fast-key");
+        try {
+            ModelRegistry registry = AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1);
+            assertEquals(List.of("default", "fast"), List.copyOf(registry.refs()));
+            assertEquals("qwen-plus", registry.require("default").model().getModelName());
+            assertEquals("qwen-turbo", registry.require("fast").model().getModelName());
+            assertEquals(2, registry.require("fast").maxIters());
+            assertEquals(3, registry.require("fast").maxRetries());
+        } finally {
+            System.clearProperty("AGENTX_TEST_FAST_KEY");
+        }
+
+        models.get("fast").setApiKeyEnv("AGENTX_TEST_MISSING_KEY");
+        IllegalStateException missingKey = assertThrows(IllegalStateException.class,
+            () -> AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1));
+        assertTrue(missingKey.getMessage().contains("Missing API key"));
+
+        properties.getModels().remove("fast");
+        IllegalStateException missingRef = assertThrows(IllegalStateException.class,
+            () -> AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1));
+        assertTrue(missingRef.getMessage().contains("missing from the configured model registry"),
+            missingRef.getMessage());
+
+        properties.setModelRefs(List.of("default"));
+        properties.getModels().put(
+            "fast", modelConfig("qwen-turbo", "synthetic-fast-key", null));
+        IllegalStateException extraRef = assertThrows(IllegalStateException.class,
+            () -> AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1));
+        assertTrue(extraRef.getMessage().contains("not declared in agentx.agents.model-refs"));
+    }
+
+    @Test
+    void legacyDefaultConfigurationRemainsTheSingleDefaultModel() {
+        AgentModelsProperties properties = new AgentModelsProperties();
+        ModelRegistry registry = AgentScopeRuntimeConfiguration.buildModelRegistry(
+            properties, new StandardEnvironment(),
+            "synthetic-legacy-key", "qwen-plus", "", 5, 2);
+
+        assertEquals(List.of("default"), List.copyOf(registry.refs()));
+        assertEquals("qwen-plus", registry.require(null).model().getModelName());
+        assertEquals(5, registry.require("default").maxIters());
+        assertEquals(2, registry.require("default").maxRetries());
+    }
+
+    private static AgentModelsProperties.ModelConfig modelConfig(
+        String model,
+        String apiKey,
+        String apiKeyEnv
+    ) {
+        AgentModelsProperties.ModelConfig config = new AgentModelsProperties.ModelConfig();
+        config.setModel(model);
+        config.setApiKey(apiKey);
+        config.setApiKeyEnv(apiKeyEnv);
+        return config;
     }
 
     private static ReadOnlyTool tool(String name) {

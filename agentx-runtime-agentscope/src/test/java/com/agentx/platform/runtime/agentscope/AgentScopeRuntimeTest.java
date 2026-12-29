@@ -2,9 +2,14 @@ package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.AgentRunConfiguration;
 import com.agentx.platform.core.runtime.ConversationRole;
 import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.ModelUsage;
+import com.agentx.platform.core.approval.ToolApprovalGate;
+import com.agentx.platform.core.execution.WriteExecutionLedger;
+import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.WriteToolProvider;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -21,6 +26,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -137,6 +144,89 @@ class AgentScopeRuntimeTest {
             runtime.stream(REQUEST).collectList().block(Duration.ofSeconds(5)));
     }
 
+    @Test
+    void concurrentManagedRunsResolveTheirOwnModelRefAndReportTheActualModel() throws Exception {
+        ScriptedModel defaultModel = new ScriptedModel(
+            List.of(chunk("default answer", "stop", 1)), "model-default");
+        ScriptedModel fastModel = new ScriptedModel(
+            List.of(chunk("fast answer", "stop", 1)), "model-fast");
+        ModelRegistry registry = new ModelRegistry(Map.of(
+            "default", new ModelRegistry.Registration("default", defaultModel, 3, 1),
+            "fast", new ModelRegistry.Registration("fast", fastModel, 2, 2)));
+        AgentScopeRuntime runtime = new AgentScopeRuntime(
+            registry, "Use the pinned model.",
+            ReadOnlyToolProvider.none(), WriteToolProvider.none(),
+            ToolApprovalGate.denyAll(), WriteExecutionLedger.inMemory(), false, null);
+        RuntimeRequest a = managedRequest(
+            "run_model_a", new AgentRunConfiguration(1, "prompt A", "default", Set.of()));
+        RuntimeRequest b = managedRequest(
+            "run_model_b", new AgentRunConfiguration(1, "prompt B", "fast", Set.of()));
+
+        CompletableFuture<List<RuntimeOutput>> first = CompletableFuture.supplyAsync(
+            () -> runtime.stream(a).collectList().block(Duration.ofSeconds(10)));
+        CompletableFuture<List<RuntimeOutput>> second = CompletableFuture.supplyAsync(
+            () -> runtime.stream(b).collectList().block(Duration.ofSeconds(10)));
+
+        assertEquals("default answer", text(first.get()));
+        assertEquals("fast answer", text(second.get()));
+        assertEquals(1, defaultModel.calls.get());
+        assertEquals(1, fastModel.calls.get());
+        assertEquals("model-default", first.get().stream()
+            .filter(ModelUsage.class::isInstance).map(ModelUsage.class::cast)
+            .findFirst().orElseThrow().modelName());
+        assertEquals("model-fast", second.get().stream()
+            .filter(ModelUsage.class::isInstance).map(ModelUsage.class::cast)
+            .findFirst().orElseThrow().modelName());
+    }
+
+    @Test
+    void removedModelRefFailsTheRunWithoutFallingBackToDefault() {
+        ScriptedModel defaultModel = new ScriptedModel(
+            List.of(chunk("must not run", "stop", 1)), "model-default");
+        ModelRegistry registry = new ModelRegistry(Map.of(
+            "default", new ModelRegistry.Registration("default", defaultModel, 3, 1)));
+        AgentScopeRuntime runtime = new AgentScopeRuntime(
+            registry, "prompt", ReadOnlyToolProvider.none(), WriteToolProvider.none(),
+            ToolApprovalGate.denyAll(), WriteExecutionLedger.inMemory(), false, null);
+        RuntimeRequest removed = managedRequest(
+            "run_removed_model",
+            new AgentRunConfiguration(1, "prompt", "removed", Set.of()));
+
+        assertThrows(RuntimeException.class, () ->
+            runtime.stream(removed).collectList().block(Duration.ofSeconds(5)));
+        assertEquals(0, defaultModel.calls.get());
+    }
+
+    @Test
+    void unmanagedLegacyRunUsesTheDefaultRegistryEntry() {
+        ScriptedModel defaultModel = new ScriptedModel(
+            List.of(chunk("legacy default", "stop", 1)), "model-default");
+        ScriptedModel fastModel = new ScriptedModel(
+            List.of(chunk("must not run", "stop", 1)), "model-fast");
+        ModelRegistry registry = new ModelRegistry(Map.of(
+            "default", new ModelRegistry.Registration("default", defaultModel, 3, 1),
+            "fast", new ModelRegistry.Registration("fast", fastModel, 3, 1)));
+        AgentScopeRuntime runtime = new AgentScopeRuntime(
+            registry, "prompt", ReadOnlyToolProvider.none(), WriteToolProvider.none(),
+            ToolApprovalGate.denyAll(), WriteExecutionLedger.inMemory(), false, null);
+
+        List<RuntimeOutput> outputs = runtime.stream(REQUEST)
+            .collectList().block(Duration.ofSeconds(5));
+
+        assertEquals("legacy default", text(outputs));
+        assertEquals(1, defaultModel.calls.get());
+        assertEquals(0, fastModel.calls.get());
+    }
+
+    private static RuntimeRequest managedRequest(
+        String runId,
+        AgentRunConfiguration configuration
+    ) {
+        return new RuntimeRequest(
+            runId, "sess_" + runId, "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", Map.of(), List.of(), Set.of(), configuration);
+    }
+
     private static String text(List<RuntimeOutput> outputs) {
         StringBuilder text = new StringBuilder();
         for (RuntimeOutput output : outputs) {
@@ -166,11 +256,17 @@ class AgentScopeRuntimeTest {
     private static final class ScriptedModel implements Model {
 
         private final List<ChatResponse> responses;
+        private final String modelName;
         private final AtomicInteger calls = new AtomicInteger();
         private final List<List<Msg>> messages = new ArrayList<>();
 
         private ScriptedModel(List<ChatResponse> responses) {
+            this(responses, "scripted-model");
+        }
+
+        private ScriptedModel(List<ChatResponse> responses, String modelName) {
             this.responses = responses;
+            this.modelName = modelName;
         }
 
         @Override
@@ -186,7 +282,7 @@ class AgentScopeRuntimeTest {
 
         @Override
         public String getModelName() {
-            return "scripted-model";
+            return modelName;
         }
     }
 }

@@ -5,6 +5,7 @@ export interface AdminSession {
   csrfToken: string;
   expiresAt: string;
   approvalEntryAvailable: boolean;
+  roles?: string[];
 }
 
 export interface ApproverSession {
@@ -55,6 +56,7 @@ export interface AgentView {
   unpublishedChanges: boolean;
   createdAt: string;
   createdBy: string;
+  status?: string;
 }
 
 export interface AgentSummary {
@@ -68,6 +70,7 @@ export interface AgentSummary {
   createdAt: string;
   updatedAt: string;
   updatedBy: string;
+  status?: string;
 }
 
 export interface AgentPage {
@@ -90,11 +93,18 @@ export interface ToolCatalog {
   items: ToolCatalogItem[];
 }
 
+export interface ModelOptionView {
+  ref: string;
+  displayName: string;
+  description: string;
+}
+
 export interface WorkspaceView {
   username: string;
   tenantId: string;
   workspaceId: string;
   modelOptions: string[];
+  modelDetails?: ModelOptionView[];
   connectors: {
     httpEnabled: boolean;
     httpReadOnlyTools: number;
@@ -124,4 +134,105 @@ export interface CreateAgentPayload extends AgentDraftPayload {
 
 export interface UpdateAgentDraftPayload extends AgentDraftPayload {
   revision: number;
+}
+
+export interface WriteExecution {
+  executionId: string;
+  approvalId: string;
+  runId: string;
+  toolCallId: string;
+  toolName: string;
+  status: string;
+  idempotencyKey: string;
+  receiptDigest: string | null;
+  failureClass: string | null;
+  attemptCount: number;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+}
+
+export interface WriteExecutionPage {
+  items: WriteExecution[];
+  nextCursor: string | null;
+}
+
+export interface WriteExecutionFilters {
+  status?: string;
+  toolName?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ConsoleAuditEntry {
+  auditId: string;
+  username: string;
+  tenantId: string;
+  workspaceId: string;
+  roles: string[];
+  action: string;
+  targetType: string;
+  targetId: string;
+  result: string;
+  occurredAt: string;
+}
+
+export interface ConsoleAuditPage {
+  items: ConsoleAuditEntry[];
+  nextCursor: string | null;
+}
+
+export interface ConnectorPolicyRule {
+  tool: string | null;
+  access: 'any' | 'read' | 'write';
+  effect: 'allow' | 'deny';
+  tenants: string[];
+  workspaces: string[];
+  agents: string[];
+  users: string[];
+  roles: string[];
+}
+
+export interface ConnectorPolicy {
+  defaultEffect: 'allow' | 'deny';
+  rules: ConnectorPolicyRule[];
+}
+
+export interface ConnectorPolicyState {
+  tenantId: string;
+  workspaceId: string;
+  draft: ConnectorPolicy;
+  revision: number;
+  latestVersion: number;
+  publishedVersion: number | null;
+  unpublishedChanges: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface ConnectorPolicyVersion {
+  version: number;
+  sourceRevision: number;
+  policy: ConnectorPolicy;
+  publishedAt: string;
+  publishedBy: string;
+}
+
+export interface ConnectorPolicyView {
+  state: ConnectorPolicyState | null;
+  published: ConnectorPolicyVersion | null;
+  versions: ConnectorPolicyVersion[];
+}
+
+export interface ConnectorPolicySimulationRequest {
+  candidate?: ConnectorPolicy;
+  version?: number;
+  toolName: string;
+  access: 'read' | 'write';
+  agentId: string;
+  externalUserId: string;
+  roles: string[];
 }

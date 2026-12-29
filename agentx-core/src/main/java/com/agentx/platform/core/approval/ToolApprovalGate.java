@@ -12,6 +12,20 @@ public interface ToolApprovalGate {
 
     void complete(String approvalId, boolean success);
 
+    /**
+     * Creates the PENDING approval without waiting for a human decision. The
+     * durable resume prototype uses this to suspend the run and resume the
+     * approved write later from a checkpoint.
+     */
+    default ToolApproval submitApproval(ToolInvocation invocation) {
+        throw new UnsupportedOperationException(
+            "This approval gate does not support durable approval suspension");
+    }
+
+    default boolean supportsDurableApproval() {
+        return false;
+    }
+
     static ToolApprovalGate denyAll() {
         return new ToolApprovalGate() {
             @Override

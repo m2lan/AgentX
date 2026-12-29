@@ -1,12 +1,20 @@
 package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.approval.ToolApproval;
+import com.agentx.platform.core.approval.ApprovalCheckpoint;
+import com.agentx.platform.core.approval.ApprovalCheckpointStatus;
+import com.agentx.platform.core.approval.ApprovalCheckpointStore;
+import com.agentx.platform.core.approval.ApprovalSuspensionService;
 import com.agentx.platform.core.approval.ToolApprovalGate;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
+import com.agentx.platform.core.execution.WriteExecutionLedger;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
+import com.agentx.platform.core.execution.WriteExecutionStatus;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.ToolDescriptor;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolResult;
 import com.agentx.platform.core.tool.WriteTool;
@@ -25,11 +33,15 @@ import reactor.core.publisher.Flux;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,6 +64,7 @@ class AgentScopeRuntimeWriteToolTest {
     void approvedWriteToolRunsOnceAndRecordsCompletion() {
         AtomicInteger invocations = new AtomicInteger();
         AtomicReference<ToolInvocation> received = new AtomicReference<>();
+        WriteExecutionLedger ledger = WriteExecutionLedger.inMemory();
         WriteTool writeTool = writeTool(invocation -> {
             invocations.incrementAndGet();
             received.set(invocation);
@@ -59,7 +72,7 @@ class AgentScopeRuntimeWriteToolTest {
         });
         RecordingGate gate = new RecordingGate(ToolApprovalStatus.APPROVED);
         ScriptedModel model = modelWithToolThenAnswer();
-        AgentScopeRuntime runtime = runtime(model, writeTool, gate);
+        AgentScopeRuntime runtime = runtime(model, writeTool, gate, ledger);
 
         List<RuntimeOutput> outputs = runtime.stream(REQUEST)
             .collectList()
@@ -76,6 +89,12 @@ class AgentScopeRuntimeWriteToolTest {
         assertTrue(outputs.stream().anyMatch(RuntimeOutput.ToolCallCompleted.class::isInstance));
         assertEquals("Refund done", text(outputs));
         assertTrue(toolResultText(model.lastMessages).contains("refunded"));
+        WriteExecutionRecord execution =
+            ledger.findByApprovalId("apr_test").orElseThrow();
+        assertEquals(WriteExecutionStatus.SUCCEEDED, execution.status());
+        assertEquals(1, execution.attemptCount());
+        assertEquals("apr_test", execution.idempotencyKey());
+        assertTrue(execution.receiptDigest().startsWith("sha256:"));
     }
 
     @Test
@@ -131,10 +150,155 @@ class AgentScopeRuntimeWriteToolTest {
         assertFalse(toolText.contains("secret"));
     }
 
+    @Test
+    void timedOutWriteIsRecordedOnceAsUnknownOutcomeWithoutAutomaticRetry() {
+        AtomicInteger invocations = new AtomicInteger();
+        WriteTool writeTool = writeTool(invocation -> {
+            invocations.incrementAndGet();
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.TIMEOUT, "HTTP tool request timed out");
+        });
+        RecordingGate gate = new RecordingGate(ToolApprovalStatus.APPROVED);
+        WriteExecutionLedger ledger = WriteExecutionLedger.inMemory();
+        ScriptedModel model = modelWithToolThenAnswer();
+
+        List<RuntimeOutput> outputs = runtime(model, writeTool, gate, ledger)
+            .stream(REQUEST)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(1, invocations.get());
+        WriteExecutionRecord execution = ledger.findByApprovalId("apr_test").orElseThrow();
+        assertEquals(WriteExecutionStatus.UNKNOWN_OUTCOME, execution.status());
+        assertEquals(ToolFailureKind.TIMEOUT, execution.failureClass());
+        assertEquals(1, execution.attemptCount());
+        assertEquals(null, gate.completed.get(),
+            "an unknown outcome must not mark the approval FAILED");
+        String toolText = toolResultText(model.lastMessages);
+        assertTrue(toolText.contains("outcome is unknown"), toolText);
+        assertTrue(toolText.contains("do not retry"), toolText);
+        assertTrue(outputs.stream().anyMatch(RuntimeOutput.ToolCallFailed.class::isInstance));
+    }
+
+    @Test
+    void thrownIoFailureIsRecordedAsUnknownOutcomeWithExactlyOneInvocation() {
+        AtomicInteger invocations = new AtomicInteger();
+        WriteTool writeTool = writeTool(invocation -> {
+            invocations.incrementAndGet();
+            throw new IllegalStateException("connection reset while reading receipt");
+        });
+        RecordingGate gate = new RecordingGate(ToolApprovalStatus.APPROVED);
+        WriteExecutionLedger ledger = WriteExecutionLedger.inMemory();
+        ScriptedModel model = modelWithToolThenAnswer();
+
+        List<RuntimeOutput> outputs = runtime(model, writeTool, gate, ledger)
+            .stream(REQUEST)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(1, invocations.get());
+        WriteExecutionRecord execution = ledger.findByApprovalId("apr_test").orElseThrow();
+        assertEquals(WriteExecutionStatus.UNKNOWN_OUTCOME, execution.status());
+        assertEquals(ToolFailureKind.EXECUTION_ERROR, execution.failureClass());
+        assertEquals(1, execution.attemptCount());
+        assertEquals(null, gate.completed.get());
+        assertTrue(toolResultText(model.lastMessages).contains("do not retry"));
+        assertTrue(outputs.stream().anyMatch(RuntimeOutput.ToolCallFailed.class::isInstance));
+    }
+
+    @Test
+    void existingExecutionPreventsASecondInvocationOfTheSameApproval() {
+        AtomicInteger invocations = new AtomicInteger();
+        WriteTool writeTool = writeTool(invocation -> {
+            invocations.incrementAndGet();
+            return ToolResult.success("should-not-happen");
+        });
+        RecordingGate gate = new RecordingGate(ToolApprovalStatus.APPROVED);
+        WriteExecutionLedger ledger = WriteExecutionLedger.inMemory();
+        ToolInvocation invocation = new ToolInvocation(
+            "call_write", "create_refund", ARGUMENTS,
+            new com.agentx.platform.core.tool.ToolInvocationContext(
+                "run_write", "sess_write", "tenant-a", "workspace-1",
+                "alice", "agent-1"),
+            "apr_test");
+        ledger.begin(gate.requestApproval(invocation), invocation).orElseThrow();
+        ScriptedModel model = modelWithToolThenAnswer();
+
+        List<RuntimeOutput> outputs = runtime(model, writeTool, gate, ledger)
+            .stream(REQUEST)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(0, invocations.get());
+        assertEquals(1, ledger.findByApprovalId("apr_test").orElseThrow().attemptCount());
+        assertTrue(toolResultText(model.lastMessages).contains("execution already exists"));
+        assertTrue(outputs.stream().anyMatch(RuntimeOutput.ToolCallFailed.class::isInstance));
+    }
+
+    @Test
+    void durableApprovalSuspendsWithoutExecutingAndResumeCallsTheWriteExactlyOnce() {
+        AtomicInteger invocations = new AtomicInteger();
+        WriteTool writeTool = writeTool(invocation -> {
+            invocations.incrementAndGet();
+            return ToolResult.success("refunded");
+        });
+        DurableGate gate = new DurableGate();
+        WriteExecutionLedger ledger = WriteExecutionLedger.inMemory();
+        RecordingCheckpointStore checkpoints = new RecordingCheckpointStore();
+        Instant now = Instant.parse("2026-12-29T00:00:00Z");
+        ApprovalSuspensionService suspension = new ApprovalSuspensionService(
+            checkpoints, Clock.fixed(now, ZoneOffset.UTC));
+        ScriptedModel model = modelWithToolThenAnswer();
+        AgentScopeRuntime runtime = new AgentScopeRuntime(
+            model, "Use tools carefully.", 4, 1,
+            ReadOnlyToolProvider.none(), request -> List.of(writeTool),
+            gate, ledger, true, suspension);
+
+        List<RuntimeOutput> suspendedOutputs = runtime.stream(REQUEST)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(0, invocations.get(), "a suspended write must not execute");
+        assertTrue(suspendedOutputs.stream()
+            .anyMatch(RuntimeOutput.ApprovalSuspended.class::isInstance));
+        assertEquals(0, text(suspendedOutputs).length());
+        ToolApproval pending = gate.current();
+        assertEquals(ToolApprovalStatus.PENDING, pending.status());
+        ApprovalCheckpoint checkpoint =
+            checkpoints.findByApprovalId(pending.approvalId()).orElseThrow();
+        assertEquals(ApprovalCheckpointStatus.WAITING_APPROVAL, checkpoint.status());
+        assertEquals(pending.toolCallId(), checkpoint.toolCallId());
+        assertEquals(pending.toolName(), checkpoint.toolName());
+        assertEquals(0, checkpoint.attempts());
+        assertTrue(ledger.findByApprovalId(pending.approvalId()).isEmpty());
+
+        ToolApproval approved = gate.approve();
+        List<RuntimeOutput> resumed = runtime.resumeApprovedWrite(REQUEST, approved)
+            .collectList()
+            .block(Duration.ofSeconds(10));
+
+        assertEquals(1, invocations.get());
+        assertTrue(resumed.stream().anyMatch(RuntimeOutput.ToolCallCompleted.class::isInstance));
+        assertTrue(text(resumed).contains("completed"));
+        WriteExecutionRecord execution = ledger.findByApprovalId(approved.approvalId()).orElseThrow();
+        assertEquals(WriteExecutionStatus.SUCCEEDED, execution.status());
+        assertEquals(1, execution.attemptCount());
+        assertEquals("apr_test:true", gate.completed.get());
+    }
+
     private static AgentScopeRuntime runtime(
         ScriptedModel model,
         WriteTool writeTool,
         ToolApprovalGate gate
+    ) {
+        return runtime(model, writeTool, gate, WriteExecutionLedger.inMemory());
+    }
+
+    private static AgentScopeRuntime runtime(
+        ScriptedModel model,
+        WriteTool writeTool,
+        ToolApprovalGate gate,
+        WriteExecutionLedger ledger
     ) {
         return new AgentScopeRuntime(
             model,
@@ -143,7 +307,8 @@ class AgentScopeRuntimeWriteToolTest {
             1,
             ReadOnlyToolProvider.none(),
             request -> List.of(writeTool),
-            gate
+            gate,
+            ledger
         );
     }
 
@@ -254,6 +419,110 @@ class AgentScopeRuntimeWriteToolTest {
         @Override
         public void complete(String approvalId, boolean success) {
             completed.set(approvalId + ":" + success);
+        }
+    }
+
+    private static final class DurableGate implements ToolApprovalGate {
+
+        private final AtomicReference<ToolApproval> current = new AtomicReference<>();
+        private final AtomicReference<String> completed = new AtomicReference<>();
+
+        @Override
+        public ToolApproval requestApproval(ToolInvocation invocation) {
+            throw new AssertionError("durable mode must not block on approval");
+        }
+
+        @Override
+        public ToolApproval submitApproval(ToolInvocation invocation) {
+            ToolApproval pending = new ToolApproval(
+                "apr_test",
+                invocation.context().runId(),
+                invocation.callId(),
+                invocation.toolName(),
+                invocation.arguments(),
+                ToolApprovalStatus.PENDING,
+                Instant.now(),
+                null,
+                null,
+                null,
+                null);
+            current.set(pending);
+            return pending;
+        }
+
+        @Override
+        public boolean supportsDurableApproval() {
+            return true;
+        }
+
+        private ToolApproval approve() {
+            ToolApproval pending = current.get();
+            ToolApproval approved = new ToolApproval(
+                pending.approvalId(), pending.runId(), pending.toolCallId(),
+                pending.toolName(), pending.arguments(), ToolApprovalStatus.APPROVED,
+                pending.createdAt(), Instant.now(), "carol", null, null);
+            current.set(approved);
+            return approved;
+        }
+
+        private ToolApproval current() {
+            return current.get();
+        }
+
+        @Override
+        public void complete(String approvalId, boolean success) {
+            completed.set(approvalId + ":" + success);
+        }
+    }
+
+    private static final class RecordingCheckpointStore implements ApprovalCheckpointStore {
+
+        private final Map<String, ApprovalCheckpoint> byId = new LinkedHashMap<>();
+
+        @Override
+        public void createWaiting(ApprovalCheckpoint checkpoint) {
+            byId.put(checkpoint.checkpointId(), checkpoint);
+        }
+
+        @Override
+        public Optional<ApprovalCheckpoint> findById(String checkpointId) {
+            return Optional.ofNullable(byId.get(checkpointId));
+        }
+
+        @Override
+        public Optional<ApprovalCheckpoint> findByApprovalId(String approvalId) {
+            return byId.values().stream()
+                .filter(checkpoint -> checkpoint.approvalId().equals(approvalId))
+                .findFirst();
+        }
+
+        @Override
+        public java.util.List<ApprovalCheckpoint> findResumable(Instant now, int limit) {
+            return java.util.List.of();
+        }
+
+        @Override
+        public Optional<ApprovalCheckpoint> claimResumable(
+            String checkpointId,
+            String workerId,
+            Instant now,
+            Instant runLeaseExpiresAt
+        ) {
+            return Optional.empty();
+        }
+
+        @Override
+        public ApprovalCheckpoint complete(
+            String checkpointId,
+            String confirmedResultDigest,
+            Instant completedAt
+        ) {
+            return byId.get(checkpointId);
+        }
+
+        @Override
+        public ApprovalCheckpoint cancel(String checkpointId, Instant cancelledAt) {
+            return byId.get(checkpointId);
         }
     }
 

@@ -127,7 +127,8 @@ public class ConsoleAuthController {
             session.workspaceId(),
             session.csrfToken(),
             session.expiresAt(),
-            sessions.approvalEntryAvailable()
+            sessions.approvalEntryAvailable(),
+            session.roles().stream().sorted().toList()
         );
     }
 

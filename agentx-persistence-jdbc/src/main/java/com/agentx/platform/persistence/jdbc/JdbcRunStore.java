@@ -180,6 +180,26 @@ public final class JdbcRunStore implements RunStore {
     }
 
     @Override
+    public boolean releaseLeaseForSuspension(
+        String runId,
+        String workerId,
+        Instant now
+    ) {
+        if (workerId == null || workerId.isBlank()) {
+            throw PlatformException.invalid("A suspended run requires its worker id");
+        }
+        int updated = jdbc.update(
+            """
+                UPDATE agentx_run
+                SET lease_owner = NULL, lease_expires_at = NULL, version = version + 1
+                WHERE run_id = ? AND status = ? AND lease_owner = ?
+                """,
+            runId, RunStatus.RUNNING.name(), workerId
+        );
+        return updated == 1;
+    }
+
+    @Override
     public void appendMessageDelta(
         String runId,
         String workerId,
@@ -339,6 +359,10 @@ public final class JdbcRunStore implements RunStore {
                 SELECT run_id
                 FROM agentx_run
                 WHERE status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM agentx_approval_checkpoint c
+                      WHERE c.run_id = agentx_run.run_id
+                        AND c.status IN ('WAITING_APPROVAL', 'CLAIMED'))
                 ORDER BY lease_expires_at, run_id
                 LIMIT %d
                 """.formatted(boundedLimit),

@@ -23,6 +23,9 @@ const workspace = {
   tenantId: 'tenant-a',
   workspaceId: 'workspace-1',
   modelOptions: ['default'],
+  modelDetails: [
+    { ref: 'default', displayName: 'Default Model', description: 'General model' },
+  ],
   connectors: {
     httpEnabled: true,
     httpReadOnlyTools: 1,
@@ -80,5 +83,45 @@ describe('AgentsView', () => {
       tools: [],
     }), 'csrf-1');
     expect(push).toHaveBeenCalledWith('/agents/agent-a');
+  });
+
+  it('describes the selected model and creates a draft with the second modelRef', async () => {
+    api.getWorkspace.mockResolvedValue({
+      ...workspace,
+      modelOptions: ['default', 'fast'],
+      modelDetails: [
+        { ref: 'default', displayName: 'Default Model', description: 'General model' },
+        { ref: 'fast', displayName: 'Fast Model', description: 'Low latency model' },
+      ],
+    });
+    api.createAgent.mockResolvedValue({ agentId: 'agent-fast' });
+    const wrapper = shallowMount(AgentsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    await wrapper.find('[data-testid="toggle-create"]').trigger('click');
+    expect(wrapper.find('[data-testid="create-agent-model"]').text())
+      .toContain('Fast Model（fast）');
+    await wrapper.find('[data-testid="create-agent-model"]').setValue('fast');
+    expect(wrapper.find('[data-testid="create-agent-model-description"]').text())
+      .toContain('Low latency model');
+    await wrapper.find('[data-testid="create-agent-id"]').setValue('agent-fast');
+    await wrapper.find('[data-testid="create-agent-name"]').setValue('Fast support');
+    await wrapper.find('[data-testid="create-agent-prompt"]').setValue('Be fast');
+    await wrapper.find('[data-testid="create-agent-form"]').trigger('submit');
+    await flushPromises();
+    expect(api.createAgent).toHaveBeenCalledWith(expect.objectContaining({
+      modelRef: 'fast',
+    }), 'csrf-1');
+  });
+
+  it('hides the create button from a read-only auditor', async () => {
+    session.admin = {
+      username: 'auditor-a', tenantId: 'tenant-a', workspaceId: 'workspace-1',
+      csrfToken: 'csrf-1', expiresAt: '2026-12-29T00:00:00Z',
+      approvalEntryAvailable: true, roles: ['auditor'],
+    } as never;
+    const wrapper = shallowMount(AgentsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="agents-refresh"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="toggle-create"]').exists()).toBe(false);
   });
 });

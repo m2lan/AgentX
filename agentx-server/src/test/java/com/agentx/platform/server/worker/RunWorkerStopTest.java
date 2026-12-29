@@ -56,7 +56,7 @@ class RunWorkerStopTest {
             request -> Flux.empty(),
             clock);
         RunWorker worker = new RunWorker(
-            runs, new WorkerSlots(1, 1), clock, 20, 1000);
+            runs, null, new WorkerSlots(1, 1), clock, 20, 1000);
         ExecutorService stopper = Executors.newSingleThreadExecutor();
         try {
             worker.onReady();

@@ -8,6 +8,7 @@ public record ConsoleWorkspaceView(
     String tenantId,
     String workspaceId,
     List<String> modelOptions,
+    List<ConsoleModelOptionView> modelDetails,
     Connectors connectors,
     Health health,
     boolean approvalEntryAvailable

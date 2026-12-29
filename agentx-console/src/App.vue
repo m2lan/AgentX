@@ -12,6 +12,20 @@ const router = useRouter();
 
 const isAdmin = computed(() => session.admin !== null);
 const isApprover = computed(() => session.approver !== null);
+const adminRoles = computed(() => session.admin?.roles ?? []);
+const canReadAudit = computed(() => adminRoles.value.some((role) =>
+  role === 'platform_admin' || role === 'workspace_admin' || role === 'auditor'));
+const canViewPolicy = computed(() => adminRoles.value.some((role) =>
+  role === 'platform_admin' || role === 'auditor'));
+const roleLabel = computed(() => {
+  const labels: Record<string, string> = {
+    platform_admin: '平台管理员',
+    workspace_admin: '工作区管理员',
+    auditor: '审计员',
+    approver: '审批人',
+  };
+  return adminRoles.value.map((role) => labels[role] ?? role).join(' / ');
+});
 const showApprovalEntry = computed(() => {
   if (isApprover.value) return true;
   return session.admin?.approvalEntryAvailable === true;
@@ -29,6 +43,10 @@ const pageLabel = computed(() => {
       return 'Agent 配置';
     case 'approvals':
       return '审批';
+    case 'audit':
+      return '操作日志';
+    case 'access-policy':
+      return '访问策略';
     default:
       return '管理控制台';
   }
@@ -60,6 +78,16 @@ async function signOutApprover(): Promise<void> {
         <template v-if="isAdmin">
           <router-link to="/" data-testid="nav-workbench">工作台</router-link>
           <router-link to="/agents" data-testid="nav-agents">Agent 管理</router-link>
+          <router-link
+            v-if="canReadAudit"
+            to="/audit"
+            data-testid="nav-audit"
+          >操作日志</router-link>
+          <router-link
+            v-if="canViewPolicy"
+            to="/access-policy"
+            data-testid="nav-access-policy"
+          >访问策略</router-link>
         </template>
         <router-link
           v-if="showApprovalEntry"
@@ -77,6 +105,7 @@ async function signOutApprover(): Promise<void> {
             <span class="session-chip" data-testid="session-chip">
               <span class="session-label">管理员</span>
               {{ session.admin?.username }}
+              <span v-if="roleLabel" class="role-sep">· {{ roleLabel }}</span>
               <span class="session-sep">/</span>
               <span class="mono">{{ session.admin?.tenantId }}/{{ session.admin?.workspaceId }}</span>
             </span>

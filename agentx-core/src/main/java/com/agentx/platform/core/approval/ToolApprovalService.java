@@ -128,7 +128,7 @@ public final class ToolApprovalService implements ToolApprovalGate {
     }
 
     @Override
-    public ToolApproval requestApproval(ToolInvocation invocation) {
+    public ToolApproval submitApproval(ToolInvocation invocation) {
         ToolInvocationContext context = Objects.requireNonNull(
             invocation.context(), "tool invocation context");
         Instant now = clock.instant();
@@ -148,6 +148,21 @@ public final class ToolApprovalService implements ToolApprovalGate {
             null
         );
         approvals.createPending(pending, now);
+        return pending;
+    }
+
+    @Override
+    public boolean supportsDurableApproval() {
+        return true;
+    }
+
+    @Override
+    public ToolApproval requestApproval(ToolInvocation invocation) {
+        ToolInvocationContext context = Objects.requireNonNull(
+            invocation.context(), "tool invocation context");
+        ToolApproval pending = submitApproval(invocation);
+        String approvalId = pending.approvalId();
+        Instant now = pending.createdAt();
         Instant deadline = now.plus(ttl);
         boolean waitObserved = false;
         try {

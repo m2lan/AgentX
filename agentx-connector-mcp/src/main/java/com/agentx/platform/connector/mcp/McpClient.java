@@ -1,6 +1,7 @@
 package com.agentx.platform.connector.mcp;
 
 import com.agentx.platform.core.tool.DelegatedCredential;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -201,20 +202,24 @@ public final class McpClient {
             return toToolResult(response.result());
         } catch (McpException e) {
             if (Thread.currentThread().isInterrupted()) {
-                return ToolResult.failure("Tool request was interrupted");
+                return ToolResult.unknownOutcome(
+                    ToolFailureKind.INTERRUPTED, "Tool request was interrupted");
             }
             log.warn("MCP tool {} on server {} failed", toolName, config.name());
-            return ToolResult.failure("MCP tool call failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.CONNECTION_ERROR, "MCP tool call failed");
         } catch (RuntimeException e) {
             log.warn("MCP tool {} on server {} failed ({})",
                 toolName, config.name(), e.getClass().getSimpleName());
-            return ToolResult.failure("MCP tool call failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.EXECUTION_ERROR, "MCP tool call failed");
         }
     }
 
     private ToolResult toToolResult(Map<String, Object> result) {
         if (Boolean.TRUE.equals(result.get("isError"))) {
-            return ToolResult.failure("MCP tool call failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.INVALID_RESPONSE, "MCP tool call failed");
         }
         StringBuilder text = new StringBuilder();
         Object rawContent = result.get("content");
@@ -232,11 +237,14 @@ public final class McpClient {
                 }
                 text.append(piece);
                 if (text.length() > ToolResult.MAX_CONTENT_LENGTH) {
-                    return ToolResult.failure("MCP tool result exceeded size limit");
+                    return ToolResult.unknownOutcome(
+                        ToolFailureKind.INVALID_RESPONSE,
+                        "MCP tool result exceeded size limit");
                 }
             }
         } else if (rawContent != null) {
-            return ToolResult.failure("MCP tool call failed");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.INVALID_RESPONSE, "MCP tool call failed");
         }
         if (text.length() == 0) {
             Object structured = result.get("structuredContent");
@@ -244,15 +252,18 @@ public final class McpClient {
                 try {
                     text.append(json.writeValueAsString(structured));
                 } catch (RuntimeException e) {
-                    return ToolResult.failure("MCP tool call failed");
+                    return ToolResult.unknownOutcome(
+                        ToolFailureKind.INVALID_RESPONSE, "MCP tool call failed");
                 }
             }
         }
         if (text.length() == 0) {
-            return ToolResult.failure("MCP tool returned no text content");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.INVALID_RESPONSE, "MCP tool returned no text content");
         }
         if (text.length() > ToolResult.MAX_CONTENT_LENGTH) {
-            return ToolResult.failure("MCP tool result exceeded size limit");
+            return ToolResult.unknownOutcome(
+                ToolFailureKind.INVALID_RESPONSE, "MCP tool result exceeded size limit");
         }
         return ToolResult.success(text.toString());
     }

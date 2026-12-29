@@ -6,6 +6,7 @@ import com.agentx.platform.core.audit.ToolCallAudit;
 import com.agentx.platform.core.audit.ToolCallAuditSummary;
 import com.agentx.platform.core.audit.ToolCallAuditTimeline;
 import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
 import com.agentx.platform.protocol.SessionView;
@@ -15,6 +16,7 @@ import com.agentx.platform.protocol.ToolCallAuditToolSummaryView;
 import com.agentx.platform.protocol.ToolCallAuditSummaryView;
 import com.agentx.platform.protocol.ToolCallAuditBucketView;
 import com.agentx.platform.protocol.ToolCallAuditTimelineView;
+import com.agentx.platform.protocol.WriteExecutionView;
 
 import java.util.Locale;
 
@@ -70,6 +72,29 @@ final class ApiViews {
             approval.decisionReason(),
             approvalsReceived,
             requiredApprovals
+        );
+    }
+
+    static WriteExecutionView writeExecution(WriteExecutionRecord execution) {
+        return new WriteExecutionView(
+            execution.executionId(),
+            execution.approvalId(),
+            execution.runId(),
+            execution.toolCallId(),
+            execution.toolName(),
+            execution.status().name().toLowerCase(Locale.ROOT),
+            execution.idempotencyKey(),
+            execution.receiptDigest(),
+            execution.failureClass() == null
+                ? null
+                : execution.failureClass().name().toLowerCase(Locale.ROOT),
+            execution.attemptCount(),
+            execution.createdAt(),
+            execution.updatedAt(),
+            execution.finishedAt(),
+            execution.resolvedBy(),
+            execution.resolvedAt(),
+            execution.resolutionNote()
         );
     }
 

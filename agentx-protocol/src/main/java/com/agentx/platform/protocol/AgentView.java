@@ -10,6 +10,7 @@ public record AgentView(
     Long publishedVersion,
     boolean unpublishedChanges,
     Instant createdAt,
-    String createdBy
+    String createdBy,
+    String status
 ) {
 }

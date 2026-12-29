@@ -4,6 +4,7 @@ import com.agentx.platform.core.agent.AgentDefinitionStore;
 import com.agentx.platform.core.agent.AgentDraft;
 import com.agentx.platform.core.agent.AgentDraftInput;
 import com.agentx.platform.core.agent.AgentRecord;
+import com.agentx.platform.core.agent.AgentStatus;
 import com.agentx.platform.core.agent.AgentVersion;
 import com.agentx.platform.core.error.PlatformException;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class JdbcAgentDefinitionStoreTest {
 
     private static final Instant NOW = Instant.parse("2026-12-28T10:00:00Z");
+
+    @Test
+    void archiveAndRestoreKeepHistoryAndAreIdempotent() {
+        DriverManagerDataSource dataSource = h2("agent_store_lifecycle");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        migrate(dataSource, jdbc);
+        JdbcAgentDefinitionStore store = store(jdbc, dataSource);
+        store.create(initial());
+        AgentVersion published = store.publish(
+            "tenant-a", "workspace-1", "agent-a", 1, NOW.plusSeconds(2), "publisher");
+
+        AgentRecord archived = store.updateStatus(
+            "tenant-a", "workspace-1", "agent-a", AgentStatus.ARCHIVED,
+            NOW.plusSeconds(3), "lifecycle-admin");
+        assertEquals(AgentStatus.ARCHIVED, archived.status());
+        assertEquals(AgentStatus.ARCHIVED, store.find("tenant-a", "workspace-1", "agent-a")
+            .orElseThrow().status());
+        assertEquals(1, store.findVersion("tenant-a", "workspace-1", "agent-a", 1).orElseThrow()
+            .version());
+        assertEquals(1, published.version());
+
+        AgentRecord same = store.updateStatus(
+            "tenant-a", "workspace-1", "agent-a", AgentStatus.ARCHIVED,
+            NOW.plusSeconds(4), "lifecycle-admin");
+        assertEquals(AgentStatus.ARCHIVED, same.status());
+        AgentRecord restored = store.updateStatus(
+            "tenant-a", "workspace-1", "agent-a", AgentStatus.ACTIVE,
+            NOW.plusSeconds(5), "lifecycle-admin");
+        assertEquals(AgentStatus.ACTIVE, restored.status());
+        assertEquals(PlatformException.Code.NOT_FOUND, assertThrows(PlatformException.class,
+            () -> store.updateStatus("tenant-a", "workspace-1", "missing",
+                AgentStatus.ARCHIVED, NOW, "admin")).code());
+    }
 
     @Test
     void sqliteRestartKeepsDraftAndImmutableVersions(@TempDir Path directory) {
