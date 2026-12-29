@@ -8,6 +8,7 @@ import com.agentx.platform.core.run.RunCreation;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.core.runtime.ModelUsage;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -300,6 +301,43 @@ public final class JdbcRunStore implements RunStore {
             }
             appendEvent(runId, RunEventTypes.MODEL_COST, occurredAt, null, null,
                 cost.toEventData());
+        });
+    }
+
+    @Override
+    public void appendRetrievalCompleted(
+        String runId,
+        String workerId,
+        String toolCallId,
+        java.util.List<RetrievalCitation> citations,
+        Instant occurredAt
+    ) {
+        if (toolCallId == null || toolCallId.isBlank()) {
+            throw PlatformException.invalid("Retrieval event requires a tool call id");
+        }
+        if (citations == null || citations.size() > 20) {
+            throw PlatformException.invalid(
+                "Retrieval event must contain at most 20 citations");
+        }
+        transactions.executeWithoutResult(status -> {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_run SET version = version + 1
+                    WHERE run_id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?
+                    """,
+                runId, RunStatus.RUNNING.name(), workerId,
+                JdbcValues.timestamp(occurredAt)
+            );
+            if (updated != 1) {
+                throw transitionLost(
+                    runId, "Retrieval events require the live lease of the running worker");
+            }
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("toolCallId", toolCallId);
+            data.put("citations", citations.stream()
+                .map(RetrievalCitation::toEventData).toList());
+            appendEvent(runId, RunEventTypes.RETRIEVAL_COMPLETED,
+                occurredAt, null, null, data);
         });
     }
 

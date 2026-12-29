@@ -3,6 +3,7 @@ package com.agentx.platform.core.run;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.runtime.ModelUsage;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 
 import java.time.Instant;
 import java.util.List;
@@ -99,6 +100,22 @@ public interface RunStore {
         ModelCost cost,
         Instant occurredAt
     );
+
+    /**
+     * Appends one bounded retrieval-completed event under the live worker
+     * lease. Event data contains locating metadata and safe excerpts only;
+     * vectors, credentials and unmatched chunks must never be included.
+     */
+    default void appendRetrievalCompleted(
+        String runId,
+        String workerId,
+        String toolCallId,
+        List<RetrievalCitation> citations,
+        Instant occurredAt
+    ) {
+        throw new UnsupportedOperationException(
+            "Retrieval events are not supported by this run store");
+    }
 
     AgentRun succeed(String runId, String workerId, String reply, Instant completedAt);
 

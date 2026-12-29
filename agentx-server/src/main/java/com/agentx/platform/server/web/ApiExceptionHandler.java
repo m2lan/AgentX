@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import java.util.Locale;
 
@@ -42,6 +44,21 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest()
             .contentType(MediaType.APPLICATION_JSON)
             .body(new ErrorView("invalid_request", "Malformed request body"));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ErrorView> oversizedUpload(MaxUploadSizeExceededException exception) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(new ErrorView("upload_too_large",
+                "Uploaded document exceeds the size limit"));
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<ErrorView> malformedUpload(MultipartException exception) {
+        return ResponseEntity.badRequest()
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(new ErrorView("invalid_request", "Malformed multipart upload"));
     }
 
 }

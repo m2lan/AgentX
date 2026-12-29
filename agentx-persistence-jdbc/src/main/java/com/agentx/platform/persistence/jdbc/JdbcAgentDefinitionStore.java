@@ -12,13 +12,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -34,11 +37,13 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
     private static final String DEFINITION_COLUMNS = """
         tenant_id, workspace_id, agent_id, name, description, system_prompt,
         model_ref, tools_json, revision, latest_version, published_version,
-        published_revision, created_at, created_by, updated_at, updated_by, status
+        published_revision, created_at, created_by, updated_at, updated_by, status,
+        knowledge_config_json
         """;
     private static final String VERSION_COLUMNS = """
         tenant_id, workspace_id, agent_id, version, source_revision, name,
-        description, system_prompt, model_ref, tools_json, published_at, published_by
+        description, system_prompt, model_ref, tools_json, published_at, published_by,
+        knowledge_config_json
         """;
 
     private final JdbcTemplate jdbc;
@@ -66,8 +71,9 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                     INSERT INTO agentx_agent_definition
                         (tenant_id, workspace_id, agent_id, name, description, system_prompt,
                          model_ref, tools_json, revision, latest_version, published_version,
-                         published_revision, created_at, created_by, updated_at, updated_by, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         published_revision, created_at, created_by, updated_at, updated_by,
+                         status, knowledge_config_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                 initial.tenantId(),
                 initial.workspaceId(),
@@ -85,7 +91,10 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 initial.createdBy(),
                 JdbcValues.timestamp(draft.updatedAt()),
                 draft.updatedBy(),
-                initial.status().name()
+                initial.status().name(),
+                writeKnowledgeConfig(
+                    draft.knowledgeBaseIds(), draft.knowledgeTopK(),
+                    draft.knowledgeMinScore(), draft.knowledgeMaxContextChars())
             );
         } catch (DataIntegrityViolationException duplicate) {
             throw conflict("Agent already exists");
@@ -185,7 +194,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 """
                     UPDATE agentx_agent_definition
                     SET name = ?, description = ?, system_prompt = ?, model_ref = ?,
-                        tools_json = ?, revision = revision + 1, updated_at = ?, updated_by = ?
+                        tools_json = ?, knowledge_config_json = ?,
+                        revision = revision + 1, updated_at = ?, updated_by = ?
                     WHERE tenant_id = ? AND workspace_id = ? AND agent_id = ? AND revision = ?
                     """,
                 input.name(),
@@ -193,6 +203,9 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 input.systemPrompt(),
                 input.modelRef(),
                 writeTools(input.tools()),
+                writeKnowledgeConfig(
+                    input.knowledgeBaseIds(), input.knowledgeTopK(),
+                    input.knowledgeMinScore(), input.knowledgeMaxContextChars()),
                 JdbcValues.timestamp(now),
                 actor,
                 tenantId,
@@ -265,15 +278,19 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 draft.modelRef(),
                 draft.tools(),
                 now,
-                actor
+                actor,
+                draft.knowledgeBaseIds(),
+                draft.knowledgeTopK(),
+                draft.knowledgeMinScore(),
+                draft.knowledgeMaxContextChars()
             );
             jdbc.update(
                 """
                     INSERT INTO agentx_agent_version
                         (tenant_id, workspace_id, agent_id, version, source_revision,
                          name, description, system_prompt, model_ref, tools_json,
-                         published_at, published_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         published_at, published_by, knowledge_config_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                 tenantId,
                 workspaceId,
@@ -286,7 +303,10 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
                 version.modelRef(),
                 writeTools(version.tools()),
                 JdbcValues.timestamp(version.publishedAt()),
-                version.publishedBy()
+                version.publishedBy(),
+                writeKnowledgeConfig(
+                    version.knowledgeBaseIds(), version.knowledgeTopK(),
+                    version.knowledgeMinScore(), version.knowledgeMaxContextChars())
             );
             return version;
         });
@@ -325,6 +345,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
         long publishedVersionValue = resultSet.getLong("published_version");
         Long publishedVersion = resultSet.wasNull() ? null : publishedVersionValue;
         Instant updatedAt = JdbcValues.instant(resultSet, "updated_at");
+        KnowledgeConfig knowledge = readKnowledgeConfig(
+            resultSet.getString("knowledge_config_json"));
         AgentDraft draft = new AgentDraft(
             resultSet.getString("name"),
             resultSet.getString("description"),
@@ -333,7 +355,11 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
             readTools(resultSet.getString("tools_json")),
             resultSet.getLong("revision"),
             updatedAt,
-            resultSet.getString("updated_by")
+            resultSet.getString("updated_by"),
+            knowledge.knowledgeBaseIds(),
+            knowledge.knowledgeTopK(),
+            knowledge.knowledgeMinScore(),
+            knowledge.knowledgeMaxContextChars()
         );
         return new AgentRecord(
             resultSet.getString("tenant_id"),
@@ -350,6 +376,8 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
     }
 
     private AgentVersion mapVersion(ResultSet resultSet, int rowNumber) throws SQLException {
+        KnowledgeConfig knowledge = readKnowledgeConfig(
+            resultSet.getString("knowledge_config_json"));
         return new AgentVersion(
             resultSet.getLong("version"),
             resultSet.getLong("source_revision"),
@@ -359,7 +387,11 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
             resultSet.getString("model_ref"),
             readTools(resultSet.getString("tools_json")),
             JdbcValues.instant(resultSet, "published_at"),
-            resultSet.getString("published_by")
+            resultSet.getString("published_by"),
+            knowledge.knowledgeBaseIds(),
+            knowledge.knowledgeTopK(),
+            knowledge.knowledgeMinScore(),
+            knowledge.knowledgeMaxContextChars()
         );
     }
 
@@ -380,6 +412,62 @@ public final class JdbcAgentDefinitionStore implements AgentDefinitionStore {
         } catch (Exception e) {
             throw new IllegalStateException("Stored agent tools are not valid JSON", e);
         }
+    }
+
+    private String writeKnowledgeConfig(
+        List<String> knowledgeBaseIds,
+        int knowledgeTopK,
+        double knowledgeMinScore,
+        int knowledgeMaxContextChars
+    ) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("knowledgeBaseIds",
+            knowledgeBaseIds == null ? List.of() : knowledgeBaseIds);
+        value.put("knowledgeTopK", knowledgeTopK);
+        value.put("knowledgeMinScore", knowledgeMinScore);
+        value.put("knowledgeMaxContextChars", knowledgeMaxContextChars);
+        try {
+            return json.writeValueAsString(value);
+        } catch (Exception failure) {
+            throw new IllegalStateException(
+                "Agent knowledge configuration is not JSON-serializable", failure);
+        }
+    }
+
+    private KnowledgeConfig readKnowledgeConfig(String value) {
+        if (value == null || value.isBlank()) {
+            return new KnowledgeConfig(List.of(), 5, 0.0, 4_000);
+        }
+        try {
+            JsonNode node = json.readTree(value);
+            List<String> ids = new ArrayList<>();
+            JsonNode idsNode = node.path("knowledgeBaseIds");
+            if (idsNode.isArray()) {
+                for (JsonNode id : idsNode) {
+                    if (id.isTextual()) {
+                        ids.add(id.asText());
+                    }
+                }
+            }
+            int topK = node.path("knowledgeTopK").isNumber()
+                ? node.path("knowledgeTopK").asInt() : 5;
+            double minScore = node.path("knowledgeMinScore").isNumber()
+                ? node.path("knowledgeMinScore").asDouble() : 0.0;
+            int maxContext = node.path("knowledgeMaxContextChars").isNumber()
+                ? node.path("knowledgeMaxContextChars").asInt() : 4_000;
+            return new KnowledgeConfig(ids, topK, minScore, maxContext);
+        } catch (Exception malformed) {
+            throw new IllegalStateException(
+                "Stored agent knowledge configuration is not valid JSON", malformed);
+        }
+    }
+
+    private record KnowledgeConfig(
+        List<String> knowledgeBaseIds,
+        int knowledgeTopK,
+        double knowledgeMinScore,
+        int knowledgeMaxContextChars
+    ) {
     }
 
     private static PlatformException conflict(String message) {

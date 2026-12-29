@@ -10,6 +10,7 @@ public sealed interface RuntimeOutput permits
     RuntimeOutput.ToolCallCompleted,
     RuntimeOutput.ToolCallFailed,
     RuntimeOutput.ApprovalSuspended,
+    RuntimeOutput.RetrievalCompleted,
     ModelUsage {
 
     record TextDelta(String text) implements RuntimeOutput {
@@ -31,5 +32,20 @@ public sealed interface RuntimeOutput permits
      */
     record ApprovalSuspended(String approvalId, String toolCallId, String toolName)
         implements RuntimeOutput {
+    }
+
+    /**
+     * Internal signal emitted immediately after a controlled read-only
+     * retrieval tool completes. Citations contain only locating metadata and
+     * bounded plain-text excerpts.
+     */
+    record RetrievalCompleted(
+        String toolCallId,
+        java.util.List<RetrievalCitation> citations
+    ) implements RuntimeOutput {
+        public RetrievalCompleted {
+            citations = citations == null ? java.util.List.of()
+                : java.util.List.copyOf(citations);
+        }
     }
 }

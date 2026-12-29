@@ -3,6 +3,7 @@ package com.agentx.platform.core.run;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.runtime.ModelUsage;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.protocol.RunEvent;
 import com.agentx.platform.protocol.RunEventTypes;
 
@@ -163,6 +164,30 @@ public final class InMemoryRunStore implements RunStore {
         ensureStatus(run, RunStatus.RUNNING, "Model cost is only accepted while running");
         requireLease(runId, workerId, occurredAt);
         appendEvent(runId, RunEventTypes.MODEL_COST, occurredAt, null, null, cost.toEventData());
+    }
+
+    @Override
+    public synchronized void appendRetrievalCompleted(
+        String runId,
+        String workerId,
+        String toolCallId,
+        List<RetrievalCitation> citations,
+        Instant occurredAt
+    ) {
+        AgentRun run = require(runId);
+        ensureStatus(run, RunStatus.RUNNING,
+            "Retrieval events are only accepted while running");
+        requireLease(runId, workerId, occurredAt);
+        if (toolCallId == null || toolCallId.isBlank()) {
+            throw PlatformException.invalid(
+                "Retrieval event requires a tool call id");
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("toolCallId", toolCallId);
+        data.put("citations", citations == null ? List.of()
+            : citations.stream().map(RetrievalCitation::toEventData).toList());
+        appendEvent(runId, RunEventTypes.RETRIEVAL_COMPLETED,
+            occurredAt, null, null, data);
     }
 
     @Override

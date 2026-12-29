@@ -131,6 +131,24 @@ public interface ToolApprovalStore {
 
     ToolApproval expire(String approvalId, Instant expiredAt);
 
+    /**
+     * Atomically expires PENDING approvals created at or before {@code cutoff}.
+     * Every row transition is fenced by a conditional UPDATE
+     * ({@code status = 'PENDING' AND created_at <= cutoff}); only the winner of
+     * that transition appends the public {@code approval.decided} event.
+     * Implementations scan at most {@code limit} rows and never use
+     * {@code SELECT ... FOR UPDATE}.
+     *
+     * @return the approvals actually moved to EXPIRED by this call, oldest first
+     */
+    default List<ToolApproval> expirePendingBefore(
+        Instant cutoff,
+        Instant expiredAt,
+        int limit
+    ) {
+        return List.of();
+    }
+
     ToolApproval cancel(String approvalId, Instant cancelledAt);
 
     ToolApproval complete(String approvalId, boolean success, Instant completedAt);

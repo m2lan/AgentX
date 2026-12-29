@@ -247,9 +247,45 @@ class DurableApprovalRestartTest {
         }
     }
 
+    @Test
+    void expiredPendingApprovalAfterRestartFailsRunWithoutCallingTheWriteTool() throws Exception {
+        String db = "durable_expiry_" + UUID.randomUUID().toString().replace("-", "");
+        String url = "jdbc:h2:mem:" + db + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
+            + "DB_CLOSE_DELAY=-1";
+        RunState state;
+        try (ConfigurableApplicationContext first = start(
+            url,
+            "--agentx.approval.ttl-ms=200",
+            "--agentx.approval.expiry-check-interval-ms=60000")) {
+            state = startSuspendedRun(first, "run_expiry_" + db);
+            assertEquals(ToolApprovalStatus.PENDING, approval(first, state).status());
+            assertEquals(ApprovalCheckpointStatus.WAITING_APPROVAL,
+                checkpoint(first, state).status());
+            assertEquals(0, UPSTREAM_WRITES.get());
+        }
+
+        try (ConfigurableApplicationContext second = start(
+            url,
+            "--agentx.approval.ttl-ms=200",
+            "--agentx.approval.expiry-check-interval-ms=50")) {
+            AgentRun failed = awaitTerminal(second, state.runId(), 15_000);
+            assertEquals(RunStatus.FAILED, failed.status());
+            assertTrue(failed.error() != null && failed.error().contains("expired"),
+                failed.error());
+            assertEquals(0, UPSTREAM_WRITES.get(),
+                "an expired approval must never invoke the write tool");
+            assertEquals(ToolApprovalStatus.EXPIRED, approval(second, state).status());
+            assertEquals(ApprovalCheckpointStatus.COMPLETED,
+                checkpoint(second, state).status());
+        }
+    }
+
     private ConfigurableApplicationContext start(String url) {
-        return new SpringApplicationBuilder(
-            AgentxPlatformApplication.class, DurableRuntimeConfig.class).run(
+        return start(url, new String[0]);
+    }
+
+    private ConfigurableApplicationContext start(String url, String... extraArguments) {
+        List<String> arguments = new ArrayList<>(List.of(
             "--server.port=0",
             "--agentx.security.signing-secret=" + SIGNING_SECRET,
             "--agentx.security.admin-key=" + ADMIN_KEY,
@@ -263,7 +299,11 @@ class DurableApprovalRestartTest {
             "--spring.datasource.url=" + url,
             "--spring.datasource.username=sa",
             "--spring.datasource.password="
-        );
+        ));
+        arguments.addAll(List.of(extraArguments));
+        return new SpringApplicationBuilder(
+            AgentxPlatformApplication.class, DurableRuntimeConfig.class).run(
+            arguments.toArray(String[]::new));
     }
 
     private RunState startSuspendedRun(

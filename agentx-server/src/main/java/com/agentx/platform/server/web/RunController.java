@@ -61,7 +61,8 @@ public class RunController {
         Principal principal = authentication.requirePrincipal(authorization);
         RunStartResult result = runs.start(principal, sessionId, request.message(), idempotencyKey);
         HttpStatus status = result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK;
-        return ResponseEntity.status(status).body(ApiViews.run(result.run()));
+        return ResponseEntity.status(status).body(
+            ApiViews.run(result.run(), runs.citations(result.run().runId())));
     }
 
     @GetMapping("/runs/{runId}")
@@ -70,7 +71,8 @@ public class RunController {
         @PathVariable String runId
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
-        return ApiViews.run(runs.requireOwned(principal, runId));
+        AgentRun run = runs.requireOwned(principal, runId);
+        return ApiViews.run(run, runs.citations(run.runId()));
     }
 
     @GetMapping("/runs")
@@ -91,7 +93,9 @@ public class RunController {
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
         }
-        return response.body(page.items().stream().map(ApiViews::run).toList());
+        return response.body(page.items().stream()
+            .map(run -> ApiViews.run(run, runs.citations(run.runId())))
+            .toList());
     }
 
     @GetMapping("/sessions/{sessionId}/runs")
@@ -113,7 +117,9 @@ public class RunController {
         if (page.nextCursor() != null) {
             response.header(NEXT_CURSOR_HEADER, page.nextCursor());
         }
-        return response.body(page.items().stream().map(ApiViews::run).toList());
+        return response.body(page.items().stream()
+            .map(run -> ApiViews.run(run, runs.citations(run.runId())))
+            .toList());
     }
 
     private static Instant parseInstant(String value, String field) {
@@ -165,7 +171,7 @@ public class RunController {
     ) {
         Principal principal = authentication.requirePrincipal(authorization);
         AgentRun run = runs.cancel(principal, runId);
-        return ApiViews.run(run);
+        return ApiViews.run(run, runs.citations(run.runId()));
     }
 
     private static long initialCursor(Long after, String lastEventId) {

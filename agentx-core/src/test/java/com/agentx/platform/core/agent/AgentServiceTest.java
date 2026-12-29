@@ -1,6 +1,8 @@
 package com.agentx.platform.core.agent;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.knowledge.KnowledgeBindingValidator;
+import com.agentx.platform.core.runtime.AgentRunConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -189,6 +191,65 @@ class AgentServiceTest {
             () -> service.list("tenant-a", "workspace-1", 10, "not-a-cursor")).code());
     }
 
+    @Test
+    void knowledgeBindingsAreNormalizedPinnedAndValidatedOnPublish() {
+        List<String> assignableChecks = new ArrayList<>();
+        List<String> publishChecks = new ArrayList<>();
+        KnowledgeBindingValidator validator = new KnowledgeBindingValidator() {
+            @Override
+            public List<String> requireBindable(
+                String tenantId, String workspaceId, List<String> kbIds
+            ) {
+                publishChecks.add(tenantId + "/" + workspaceId + ":" + kbIds);
+                return kbIds;
+            }
+
+            @Override
+            public List<String> requireAssignable(
+                String tenantId, String workspaceId, List<String> kbIds
+            ) {
+                assignableChecks.add(tenantId + "/" + workspaceId + ":" + kbIds);
+                return kbIds;
+            }
+        };
+        AgentService bindingService = new AgentService(
+            store,
+            (tenant, workspace, agent) -> List.of(
+                new ReadOnlyToolCatalog.Entry("orders_read", "http", true)),
+            Set.of("default"),
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            validator);
+
+        AgentDetail created = bindingService.create(
+            "tenant-a", "workspace-1", "kb-agent", "admin",
+            new AgentDraftInput(
+                "KB", "d", "Use knowledge", "default",
+                List.of("orders_read"), List.of("kb_b", "kb_a", "kb_b"),
+                6, 0.2, 6_000));
+        assertEquals(List.of("kb_a", "kb_b"),
+            created.record().draft().knowledgeBaseIds());
+        assertEquals(1, assignableChecks.size());
+
+        AgentVersion version = bindingService.publish(
+            "tenant-a", "workspace-1", "kb-agent", 1, "publisher");
+        assertEquals(List.of("kb_a", "kb_b"), version.knowledgeBaseIds());
+        AgentRunConfiguration runConfiguration = version.runConfiguration();
+        assertEquals(Set.of("kb_a", "kb_b"), runConfiguration.knowledgeBaseIds());
+        assertEquals(6, runConfiguration.knowledgeTopK());
+        assertEquals(0.2, runConfiguration.knowledgeMinScore(), 0.0001);
+        assertEquals(6_000, runConfiguration.knowledgeMaxContextChars());
+        assertEquals(1, publishChecks.size());
+
+        bindingService.updateDraft(
+            "tenant-a", "workspace-1", "kb-agent", 1, "editor",
+            new AgentDraftInput(
+                "KB", "d", "Use knowledge", "default",
+                List.of("orders_read"), List.of("kb_a", "kb_b"),
+                5, 0.1, 4_000));
+        assertEquals(1, assignableChecks.size(),
+            "unchanged bindings are not re-assigned");
+    }
+
     private static AgentDraftInput input(String name, List<String> tools) {
         return new AgentDraftInput(name, "description", "You are " + name, "default", tools);
     }
@@ -283,7 +344,9 @@ class AgentServiceTest {
             }
             AgentDraft draft = new AgentDraft(
                 input.name(), input.description(), input.systemPrompt(), input.modelRef(),
-                input.tools(), existing.draft().revision() + 1, now, actor);
+                input.tools(), existing.draft().revision() + 1, now, actor,
+                input.knowledgeBaseIds(), input.knowledgeTopK(),
+                input.knowledgeMinScore(), input.knowledgeMaxContextChars());
             AgentRecord updated = new AgentRecord(
                 existing.tenantId(), existing.workspaceId(), existing.agentId(), draft,
                 existing.latestVersion(), existing.publishedVersion(),
@@ -319,7 +382,11 @@ class AgentServiceTest {
             AgentVersion version = new AgentVersion(
                 nextVersion, expectedRevision, existing.draft().name(),
                 existing.draft().description(), existing.draft().systemPrompt(),
-                existing.draft().modelRef(), existing.draft().tools(), now, actor);
+                existing.draft().modelRef(), existing.draft().tools(), now, actor,
+                existing.draft().knowledgeBaseIds(),
+                existing.draft().knowledgeTopK(),
+                existing.draft().knowledgeMinScore(),
+                existing.draft().knowledgeMaxContextChars());
             versions.computeIfAbsent(key, ignored -> new ArrayList<>()).add(version);
             return version;
         }

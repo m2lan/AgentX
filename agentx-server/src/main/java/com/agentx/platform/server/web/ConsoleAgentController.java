@@ -102,7 +102,13 @@ public class ConsoleAgentController {
                 request.description(),
                 request.systemPrompt(),
                 request.modelRef(),
-                request.tools()
+                request.tools(),
+                request.knowledgeBaseIds() == null
+                    ? List.of() : request.knowledgeBaseIds(),
+                request.knowledgeTopK() == null ? 5 : request.knowledgeTopK(),
+                request.knowledgeMinScore() == null ? 0.0 : request.knowledgeMinScore(),
+                request.knowledgeMaxContextChars() == null
+                    ? 4_000 : request.knowledgeMaxContextChars()
             )
         );
         recordAudit(session, AdminAuditActions.AGENT_CREATE, detail.record().agentId());
@@ -127,6 +133,8 @@ public class ConsoleAgentController {
     ) {
         AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
         long revision = requireRevision(request.revision());
+        AgentDetail current = agents.detail(
+            session.tenantId(), session.workspaceId(), agentId);
         AgentDetail detail = agents.updateDraft(
             session.tenantId(),
             session.workspaceId(),
@@ -138,7 +146,19 @@ public class ConsoleAgentController {
                 request.description(),
                 request.systemPrompt(),
                 request.modelRef(),
-                request.tools()
+                request.tools(),
+                request.knowledgeBaseIds() == null
+                    ? current.record().draft().knowledgeBaseIds()
+                    : request.knowledgeBaseIds(),
+                request.knowledgeTopK() == null
+                    ? current.record().draft().knowledgeTopK()
+                    : request.knowledgeTopK(),
+                request.knowledgeMinScore() == null
+                    ? current.record().draft().knowledgeMinScore()
+                    : request.knowledgeMinScore(),
+                request.knowledgeMaxContextChars() == null
+                    ? current.record().draft().knowledgeMaxContextChars()
+                    : request.knowledgeMaxContextChars()
             )
         );
         recordAudit(session, AdminAuditActions.AGENT_UPDATE_DRAFT, agentId);
@@ -302,7 +322,11 @@ public class ConsoleAgentController {
             draft.tools(),
             draft.revision(),
             draft.updatedAt(),
-            draft.updatedBy()
+            draft.updatedBy(),
+            draft.knowledgeBaseIds(),
+            draft.knowledgeTopK(),
+            draft.knowledgeMinScore(),
+            draft.knowledgeMaxContextChars()
         );
     }
 
@@ -316,7 +340,11 @@ public class ConsoleAgentController {
             version.modelRef(),
             version.tools(),
             version.publishedAt(),
-            version.publishedBy()
+            version.publishedBy(),
+            version.knowledgeBaseIds(),
+            version.knowledgeTopK(),
+            version.knowledgeMinScore(),
+            version.knowledgeMaxContextChars()
         );
     }
 

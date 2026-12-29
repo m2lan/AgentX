@@ -56,9 +56,12 @@ public final class JdbcSchemaMigrator {
         new Migration(14, "db/migration/V14__write_execution_ledger.sql"),
         new Migration(15, "db/migration/V15__approval_resume_checkpoint.sql"),
         new Migration(16, "db/migration/V16__console_rbac_and_audit.sql"),
-        new Migration(17, "db/migration/V17__policy_versions_and_agent_lifecycle.sql")
+        new Migration(17, "db/migration/V17__policy_versions_and_agent_lifecycle.sql"),
+        new Migration(18, "db/migration/V18__knowledge_bases.sql"),
+        new Migration(19, "db/migration/V19__knowledge_search_index.sql"),
+        new Migration(20, "db/migration/V20__agent_knowledge_bindings.sql")
     );
-public static final int CURRENT_VERSION = 17;
+public static final int CURRENT_VERSION = 20;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);

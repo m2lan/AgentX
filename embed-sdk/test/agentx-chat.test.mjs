@@ -79,6 +79,15 @@ function fakeTransport({ failSession = false } = {}) {
         status: 'succeeded',
         reply: 'AgentX echo: hello',
         error: null,
+        citations: [{
+          documentId: 'doc-1',
+          documentName: 'Orders.md',
+          chunkId: 'chunk-1',
+          parentChunkId: null,
+          headingPath: 'Orders > Status',
+          locator: 'line:10-12',
+          excerpt: '<img src=x onerror=alert(1)>',
+        }],
       });
     }
     if (url.pathname === '/v1/runs/run_chat/events') {
@@ -151,6 +160,12 @@ test('Web Component creates a session, streams text into a bubble and emits even
     'AgentX echo: hello',
   );
   assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Done');
+  const citations = element.shadowRoot.querySelector('[data-agentx-citations]');
+  assert.ok(citations);
+  assert.ok(citations.textContent.includes('Orders.md'));
+  assert.ok(citations.textContent.includes('line:10-12'));
+  assert.ok(citations.textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.equal(citations.querySelector('img'), null);
   assert.equal(messages.scrollTop, 500);
   assert.deepEqual(seenEvents, ['run.started', 'message.delta', 'message.delta', 'run.completed']);
   assert.equal(requests[0].authorization, 'Bearer embed-token');

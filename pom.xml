@@ -21,6 +21,7 @@
     <modules>
         <module>agentx-protocol</module>
         <module>agentx-core</module>
+        <module>agentx-knowledge</module>
         <module>agentx-persistence-jdbc</module>
         <module>agentx-connector-http</module>
         <module>agentx-connector-mcp</module>

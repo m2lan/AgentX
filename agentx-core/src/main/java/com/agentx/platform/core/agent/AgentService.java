@@ -1,6 +1,7 @@
 package com.agentx.platform.core.agent;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.knowledge.KnowledgeBindingValidator;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -21,6 +22,7 @@ public final class AgentService {
 
     private static final Pattern AGENT_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
     private static final Pattern TOOL_NAME = Pattern.compile("^[a-zA-Z][a-zA-Z0-9_-]{0,63}$");
+    private static final Pattern KB_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$");
     private static final int MAX_NAME = 200;
     private static final int MAX_DESCRIPTION = 2_000;
     private static final int MAX_PROMPT = 20_000;
@@ -32,12 +34,23 @@ public final class AgentService {
     private final ReadOnlyToolCatalog toolCatalog;
     private final Set<String> modelRefs;
     private final Clock clock;
+    private final KnowledgeBindingValidator knowledgeBindings;
 
     public AgentService(
         AgentDefinitionStore store,
         ReadOnlyToolCatalog toolCatalog,
         Set<String> modelRefs,
         Clock clock
+    ) {
+        this(store, toolCatalog, modelRefs, clock, KnowledgeBindingValidator.none());
+    }
+
+    public AgentService(
+        AgentDefinitionStore store,
+        ReadOnlyToolCatalog toolCatalog,
+        Set<String> modelRefs,
+        Clock clock,
+        KnowledgeBindingValidator knowledgeBindings
     ) {
         this.store = Objects.requireNonNull(store, "store");
         this.toolCatalog = toolCatalog == null ? ReadOnlyToolCatalog.none() : toolCatalog;
@@ -46,6 +59,8 @@ public final class AgentService {
         }
         this.modelRefs = Set.copyOf(modelRefs);
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.knowledgeBindings = Objects.requireNonNull(
+            knowledgeBindings, "knowledgeBindings");
     }
 
     public Set<String> modelRefs() {
@@ -96,6 +111,10 @@ public final class AgentService {
                 "agentId must start with a letter or digit and contain at most 64 letters, digits, '.', '_' or '-'");
         }
         AgentDraftInput normalized = normalize(input);
+        if (!normalized.knowledgeBaseIds().isEmpty()) {
+            knowledgeBindings.requireAssignable(
+                tenantId, workspaceId, normalized.knowledgeBaseIds());
+        }
         Instant now = clock.instant();
         AgentDraft draft = new AgentDraft(
             normalized.name(),
@@ -105,7 +124,11 @@ public final class AgentService {
             normalized.tools(),
             1L,
             now,
-            actor
+            actor,
+            normalized.knowledgeBaseIds(),
+            normalized.knowledgeTopK(),
+            normalized.knowledgeMinScore(),
+            normalized.knowledgeMaxContextChars()
         );
         AgentRecord created = store.create(new AgentRecord(
             tenantId, workspaceId, agentId, draft, 0L, null, 0L, now, actor));
@@ -122,12 +145,19 @@ public final class AgentService {
     ) {
         requireRevision(expectedRevision);
         requireAgentIdForLookup(agentId);
+        AgentDraftInput normalized = normalize(input);
+        AgentRecord current = store.find(tenantId, workspaceId, agentId)
+            .orElseThrow(() -> PlatformException.notFound("Agent not found"));
+        if (!current.draft().knowledgeBaseIds().equals(normalized.knowledgeBaseIds())) {
+            knowledgeBindings.requireAssignable(
+                tenantId, workspaceId, normalized.knowledgeBaseIds());
+        }
         AgentRecord updated = store.updateDraft(
             tenantId,
             workspaceId,
             agentId,
             expectedRevision,
-            normalize(input),
+            normalized,
             clock.instant(),
             actor
         );
@@ -159,6 +189,8 @@ public final class AgentService {
                     "Read-only tool is not available in this scope: " + tool);
             }
         }
+        knowledgeBindings.requireBindable(
+            tenantId, workspaceId, record.draft().knowledgeBaseIds());
         return store.publish(
             tenantId,
             workspaceId,
@@ -196,12 +228,21 @@ public final class AgentService {
         requireAgentIdForLookup(agentId);
         AgentVersion source = store.findVersion(tenantId, workspaceId, agentId, version)
             .orElseThrow(() -> PlatformException.notFound("Agent version not found"));
+        AgentDetail current = detail(tenantId, workspaceId, agentId);
+        if (!current.record().draft().knowledgeBaseIds().equals(source.knowledgeBaseIds())) {
+            knowledgeBindings.requireAssignable(
+                tenantId, workspaceId, source.knowledgeBaseIds());
+        }
         AgentDraftInput input = normalize(new AgentDraftInput(
             source.name(),
             source.description(),
             source.systemPrompt(),
             source.modelRef(),
-            source.tools()
+            source.tools(),
+            source.knowledgeBaseIds(),
+            source.knowledgeTopK(),
+            source.knowledgeMinScore(),
+            source.knowledgeMaxContextChars()
         ));
         AgentRecord updated = store.updateDraft(
             tenantId,
@@ -296,8 +337,37 @@ public final class AgentService {
         if (sorted.size() > MAX_TOOLS) {
             throw PlatformException.invalid("tools must contain at most 64 unique names");
         }
+        TreeSet<String> knowledgeBaseIds = new TreeSet<>();
+        if (input.knowledgeBaseIds() == null) {
+            throw PlatformException.invalid("knowledgeBaseIds must be a list");
+        }
+        for (String raw : input.knowledgeBaseIds()) {
+            String kbId = raw == null ? "" : raw.trim();
+            if (!KB_ID.matcher(kbId).matches()) {
+                throw PlatformException.invalid("knowledgeBaseIds contains an invalid id");
+            }
+            knowledgeBaseIds.add(kbId);
+        }
+        if (knowledgeBaseIds.size() > 16) {
+            throw PlatformException.invalid(
+                "knowledgeBaseIds must contain at most 16 unique ids");
+        }
+        if (input.knowledgeTopK() < 1 || input.knowledgeTopK() > 20) {
+            throw PlatformException.invalid("knowledgeTopK must be between 1 and 20");
+        }
+        if (!Double.isFinite(input.knowledgeMinScore())
+            || input.knowledgeMinScore() < 0.0 || input.knowledgeMinScore() > 1.0) {
+            throw PlatformException.invalid("knowledgeMinScore must be between 0 and 1");
+        }
+        if (input.knowledgeMaxContextChars() < 256
+            || input.knowledgeMaxContextChars() > 20_000) {
+            throw PlatformException.invalid(
+                "knowledgeMaxContextChars must be between 256 and 20000");
+        }
         return new AgentDraftInput(
-            name, description, prompt, modelRef, new ArrayList<>(sorted));
+            name, description, prompt, modelRef, new ArrayList<>(sorted),
+            new ArrayList<>(knowledgeBaseIds), input.knowledgeTopK(),
+            input.knowledgeMinScore(), input.knowledgeMaxContextChars());
     }
 
     private static void requireRevision(long revision) {

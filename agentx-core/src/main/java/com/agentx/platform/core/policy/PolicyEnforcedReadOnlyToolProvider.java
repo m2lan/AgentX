@@ -1,8 +1,10 @@
 package com.agentx.platform.core.policy;
 
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.RetrievalCitationSource;
 import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolResult;
@@ -53,7 +55,8 @@ public final class PolicyEnforcedReadOnlyToolProvider implements ReadOnlyToolPro
             request, toolName, ToolAccessKind.READ)) == ConnectorAccessDecision.ALLOW;
     }
 
-    private static final class EnforcedReadOnlyTool implements ReadOnlyTool {
+    private static final class EnforcedReadOnlyTool
+        implements ReadOnlyTool, RetrievalCitationSource {
 
         private final ReadOnlyTool delegate;
         private final ToolDescriptor descriptor;
@@ -86,6 +89,12 @@ public final class PolicyEnforcedReadOnlyToolProvider implements ReadOnlyToolPro
                 return ToolResult.failure(ConnectorAccessPolicy.DENIED_MESSAGE);
             }
             return delegate.invoke(invocation);
+        }
+
+        @Override
+        public java.util.List<RetrievalCitation> drainCitations(String toolCallId) {
+            return delegate instanceof RetrievalCitationSource source
+                ? source.drainCitations(toolCallId) : null;
         }
     }
 }

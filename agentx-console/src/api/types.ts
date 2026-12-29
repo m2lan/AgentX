@@ -30,6 +30,10 @@ export interface AgentDraft {
   systemPrompt: string;
   modelRef: string;
   tools: string[];
+  knowledgeBaseIds?: string[];
+  knowledgeTopK?: number;
+  knowledgeMinScore?: number;
+  knowledgeMaxContextChars?: number;
   revision: number;
   updatedAt: string;
   updatedBy: string;
@@ -43,6 +47,10 @@ export interface AgentVersion {
   systemPrompt: string;
   modelRef: string;
   tools: string[];
+  knowledgeBaseIds?: string[];
+  knowledgeTopK?: number;
+  knowledgeMinScore?: number;
+  knowledgeMaxContextChars?: number;
   publishedAt: string;
   publishedBy: string;
 }
@@ -126,6 +134,10 @@ export interface AgentDraftPayload {
   systemPrompt: string;
   modelRef: string;
   tools: string[];
+  knowledgeBaseIds?: string[];
+  knowledgeTopK?: number;
+  knowledgeMinScore?: number;
+  knowledgeMaxContextChars?: number;
 }
 
 export interface CreateAgentPayload extends AgentDraftPayload {
@@ -235,4 +247,95 @@ export interface ConnectorPolicySimulationRequest {
   agentId: string;
   externalUserId: string;
   roles: string[];
+}
+
+export interface KnowledgeBase {
+  kbId: string;
+  name: string;
+  description: string;
+  status: string;
+  maxParentChars: number;
+  maxChildChars: number;
+  overlapChars: number;
+  allowedRoles: string[];
+  embeddingModel: string;
+  revision: number;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface KnowledgeBasePage {
+  items: KnowledgeBase[];
+  nextCursor: string | null;
+}
+
+export interface KnowledgeBasePayload {
+  name: string;
+  description: string;
+  maxParentChars: number;
+  maxChildChars: number;
+  overlapChars: number;
+  allowedRoles: string[];
+}
+
+export interface KnowledgeDocument {
+  documentId: string;
+  kbId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  contentSha256: string;
+  status: string;
+  errorCode: string | null;
+  attemptCount: number;
+  createdAt: string;
+  updatedAt: string;
+  indexedAt: string | null;
+}
+
+export interface KnowledgeDocumentPage {
+  items: KnowledgeDocument[];
+  nextCursor: string | null;
+}
+
+export interface KnowledgeChunk {
+  chunkId: string;
+  documentId: string;
+  parentChunkId: string | null;
+  chunkIndex: number;
+  headingPath: string;
+  locator: string;
+  content: string;
+  tokenEstimate: number;
+  enabled: boolean;
+  contentSha256: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeChunkPage {
+  items: KnowledgeChunk[];
+  nextCursor: string | null;
+}
+
+export interface KnowledgeSearchHit {
+  documentId: string;
+  documentName: string;
+  chunkId: string;
+  parentChunkId: string | null;
+  headingPath: string;
+  locator: string;
+  bm25Score: number;
+  vectorScore: number;
+  rrfScore: number;
+  rerankScore: number | null;
+  excerpt: string;
+  context: string;
+}
+
+export interface KnowledgeSearchTestResult {
+  hits: KnowledgeSearchHit[];
+  contextChars: number;
 }

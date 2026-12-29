@@ -13,8 +13,10 @@ import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.RetrievalCitationSource;
 import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.tool.ToolInvocation;
@@ -184,11 +186,14 @@ public final class AgentScopeRuntime implements AgentRuntime {
             List<ReadOnlyTool> allowedTools = tools.toolsFor(request);
             List<WriteTool> allowedWriteTools = writeTools.toolsFor(request);
             AtomicReference<SuspendedApproval> suspension = new AtomicReference<>();
+            Map<String, List<RetrievalCitation>> retrievalByCallId =
+                new ConcurrentHashMap<>();
             ToolSetup setup = toolSetup(
                 allowedTools == null ? List.of() : allowedTools,
                 allowedWriteTools == null ? List.of() : allowedWriteTools,
                 request,
-                suspension
+                suspension,
+                retrievalByCallId
             );
             String effectiveSystemPrompt = request.agentConfig() == null
                 ? systemPrompt
@@ -225,24 +230,27 @@ public final class AgentScopeRuntime implements AgentRuntime {
             inputMessages.add(new UserMessage(request.input()));
             Flux<RuntimeOutput> events = agent
                 .streamEvents(inputMessages, context)
-                .handle((event, sink) -> {
+                .concatMap(event -> {
                     if (event instanceof TextBlockDeltaEvent delta) {
                         String text = delta.getDelta();
                         if (text != null && !text.isEmpty()) {
                             sawDelta.set(true);
-                            sink.next(new RuntimeOutput.TextDelta(text));
+                            return Flux.just(new RuntimeOutput.TextDelta(text));
                         }
+                        return Flux.empty();
                     } else if (event instanceof AgentResultEvent result) {
                         Msg message = result.getResult();
                         if (message != null) {
                             finalText.set(message.getTextContent());
                         }
+                        return Flux.empty();
                     } else if (event instanceof ExceedMaxItersEvent) {
-                        sink.error(new IllegalStateException("AgentScope exceeded max iterations"));
+                        return Flux.error(
+                            new IllegalStateException("AgentScope exceeded max iterations"));
                     } else if (event instanceof ModelCallEndEvent usageEvent) {
                         ChatUsage usage = usageEvent.getUsage();
                         if (usage != null) {
-                            sink.next(new ModelUsage(
+                            return Flux.just(new ModelUsage(
                                 usageEvent.getReplyId() == null ? "" : usageEvent.getReplyId(),
                                 registration.model().getModelName() == null
                                     ? ""
@@ -257,9 +265,10 @@ public final class AgentScopeRuntime implements AgentRuntime {
                                 Double.isFinite(usage.getTime()) ? Math.max(0, usage.getTime()) : 0
                             ));
                         }
+                        return Flux.empty();
                     } else if (event instanceof ToolCallStartEvent tool
                         && setup.toolNames().contains(tool.getToolCallName())) {
-                        sink.next(new RuntimeOutput.ToolCallStarted(
+                        return Flux.just(new RuntimeOutput.ToolCallStarted(
                             tool.getToolCallId(), tool.getToolCallName()));
                     } else if (event instanceof ToolResultEndEvent result
                         && setup.toolNames().contains(result.getToolCallName())) {
@@ -267,23 +276,33 @@ public final class AgentScopeRuntime implements AgentRuntime {
                         if (suspended != null
                             && suspended.toolCallId().equals(result.getToolCallId())) {
                             if (suspendedEmitted.compareAndSet(false, true)) {
-                                sink.next(new RuntimeOutput.ApprovalSuspended(
+                                return Flux.just(new RuntimeOutput.ApprovalSuspended(
                                     suspended.approvalId(),
                                     suspended.toolCallId(),
                                     suspended.toolName()));
                             }
-                            sink.complete();
-                            return;
+                            return Flux.empty();
+                        }
+                        List<RetrievalCitation> citations =
+                            retrievalByCallId.remove(result.getToolCallId());
+                        List<RuntimeOutput> outputs = new ArrayList<>();
+                        if (citations != null) {
+                            outputs.add(new RuntimeOutput.RetrievalCompleted(
+                                result.getToolCallId(), citations));
                         }
                         if (result.getState() == ToolResultState.SUCCESS) {
-                            sink.next(new RuntimeOutput.ToolCallCompleted(
+                            outputs.add(new RuntimeOutput.ToolCallCompleted(
                                 result.getToolCallId(), result.getToolCallName()));
                         } else {
-                            sink.next(new RuntimeOutput.ToolCallFailed(
+                            outputs.add(new RuntimeOutput.ToolCallFailed(
                                 result.getToolCallId(), result.getToolCallName()));
                         }
+                        return Flux.fromIterable(outputs);
                     }
-                });
+                    return Flux.empty();
+                })
+                .takeUntil(
+                    output -> output instanceof RuntimeOutput.ApprovalSuspended);
 
             // A non-streaming or partially streaming provider may expose only the
             // final AgentResultEvent. Emit it only when no text delta was seen.
@@ -435,7 +454,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
         List<ReadOnlyTool> allowedTools,
         List<WriteTool> allowedWriteTools,
         RuntimeRequest request,
-        AtomicReference<SuspendedApproval> suspension
+        AtomicReference<SuspendedApproval> suspension,
+        Map<String, List<RetrievalCitation>> retrievalByCallId
     ) {
         if (allowedTools.size() + allowedWriteTools.size() > MAX_TOOLS) {
             throw new IllegalArgumentException("At most " + MAX_TOOLS + " tools may be exposed to one run");
@@ -460,7 +480,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
             if (!names.add(descriptor.name())) {
                 throw new IllegalArgumentException("Duplicate tool name: " + descriptor.name());
             }
-            toolkit.registerAgentTool(bridge(tool, descriptor, invocationContext));
+            toolkit.registerAgentTool(bridge(
+                tool, descriptor, invocationContext, retrievalByCallId));
         }
         for (WriteTool tool : allowedWriteTools) {
             Objects.requireNonNull(tool, "write tool");
@@ -477,7 +498,8 @@ public final class AgentScopeRuntime implements AgentRuntime {
     private AgentTool bridge(
         ReadOnlyTool tool,
         ToolDescriptor descriptor,
-        ToolInvocationContext invocationContext
+        ToolInvocationContext invocationContext,
+        Map<String, List<RetrievalCitation>> retrievalByCallId
     ) {
         return new AgentTool() {
             @Override
@@ -519,7 +541,17 @@ public final class AgentScopeRuntime implements AgentRuntime {
                     arguments == null ? Map.of() : new LinkedHashMap<>(arguments),
                     invocationContext
                 );
-                return interruptibleCall(() -> invoke(tool, invocation));
+            return interruptibleCall(() -> {
+                ToolResultBlock block = invoke(tool, invocation);
+                if (tool instanceof RetrievalCitationSource source) {
+                    List<RetrievalCitation> citations =
+                        source.drainCitations(invocation.callId());
+                    if (citations != null) {
+                        retrievalByCallId.put(invocation.callId(), citations);
+                    }
+                }
+                return block;
+            });
             }
         };
     }

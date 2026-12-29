@@ -10,12 +10,23 @@ export interface SessionView {
   [key: string]: unknown;
 }
 
+export interface KnowledgeCitation {
+  documentId: string;
+  documentName: string;
+  chunkId: string;
+  parentChunkId: string | null;
+  headingPath: string;
+  locator: string;
+  excerpt: string;
+}
+
 export interface RunView {
   runId: string;
   sessionId: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   reply: string | null;
   error: string | null;
+  citations?: KnowledgeCitation[];
   [key: string]: unknown;
 }
 

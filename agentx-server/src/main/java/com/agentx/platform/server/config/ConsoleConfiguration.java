@@ -9,6 +9,7 @@ import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
 import com.agentx.platform.core.console.AdminAuditService;
 import com.agentx.platform.core.console.AdminAuditStore;
 import com.agentx.platform.core.console.ConsoleSessionStore;
+import com.agentx.platform.core.knowledge.KnowledgeBindingValidator;
 import com.agentx.platform.persistence.jdbc.JdbcAgentDefinitionStore;
 import com.agentx.platform.persistence.jdbc.JdbcAdminAuditStore;
 import com.agentx.platform.persistence.jdbc.JdbcConsoleSessionStore;
@@ -88,10 +89,12 @@ public class ConsoleConfiguration {
         AgentDefinitionStore store,
         ReadOnlyToolCatalog toolCatalog,
         AgentModelsProperties modelProperties,
+        KnowledgeBindingValidator knowledgeBindings,
         Clock clock
     ) {
         return new AgentService(
-            store, toolCatalog, java.util.Set.copyOf(modelProperties.normalizedModelRefs()), clock);
+            store, toolCatalog, java.util.Set.copyOf(modelProperties.normalizedModelRefs()),
+            clock, knowledgeBindings);
     }
 
     @Bean

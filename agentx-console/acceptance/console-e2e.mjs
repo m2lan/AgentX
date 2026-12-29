@@ -6,7 +6,7 @@
  * catalogs). Credentials and short-lived tokens are supplied through the
  * environment and never printed or written to browser storage.
  */
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -149,6 +149,19 @@ class BrowserPage {
       return true;
     })()`);
     assert(updated, `missing input element ${selector}`);
+  }
+
+  async uploadFile(selector, filePath) {
+    const documentNode = await this.cdp.send('DOM.getDocument', { depth: 0 });
+    const found = await this.cdp.send('DOM.querySelector', {
+      nodeId: documentNode.root.nodeId,
+      selector,
+    });
+    assert(found?.nodeId, `missing file input ${selector}`);
+    await this.cdp.send('DOM.setFileInputFiles', {
+      nodeId: found.nodeId,
+      files: [filePath],
+    });
   }
 
   async clickCheckbox(selector) {
@@ -464,6 +477,116 @@ try {
   const replayText = await page.text('[data-testid="debug-events"]');
   assert(replayText.includes('run.completed'), 'persisted completed event missing after replay');
   passed.push('reload-replay-events');
+
+  // 9b. Knowledge base upload, chunk governance, read-only search, Agent binding and citations.
+  const knowledgeFile = path.join(profile, 'e2e-orders.md');
+  await writeFile(
+    knowledgeFile,
+    '# Orders\n\n订单状态查询说明：可通过订单号查询待支付和已完成状态。\n',
+    'utf8',
+  );
+  await page.navigateHash('#/knowledge-bases', '[data-testid="knowledge-bases-view"]');
+  await page.waitForSelector('[data-testid="knowledge-empty"]');
+  await page.click('[data-testid="knowledge-create-toggle"]');
+  await page.setValue('[data-testid="knowledge-create-name"]', 'E2E Orders');
+  await page.setValue(
+    '[data-testid="knowledge-create-description"]',
+    'Knowledge acceptance handbook',
+  );
+  await page.click('[data-testid="knowledge-create-submit"]');
+  await page.waitForSelector('[data-testid^="knowledge-open-"]');
+  await page.click('[data-testid^="knowledge-open-"]');
+  await page.waitForSelector('[data-testid="knowledge-detail-view"]');
+  const knowledgeBaseId = await page.evaluate(`location.hash.split('/').pop()`);
+  await page.uploadFile('[data-testid="knowledge-upload-input"]', knowledgeFile);
+  await page.waitFor(
+    `document.querySelector('[data-testid^="knowledge-doc-status-"]')?.textContent.trim() === 'READY'`,
+    'knowledge document READY',
+    45_000,
+  );
+
+  await page.click('[data-testid="knowledge-search-tab"]');
+  await page.setValue('[data-testid="knowledge-search-query"]', '订单状态查询');
+  await page.click('[data-testid="knowledge-search-submit"]');
+  await page.waitForSelector('[data-testid="knowledge-search-hit-0"]');
+
+  await page.click('[data-testid="knowledge-documents-tab"]');
+  const openChunks = await page.evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')]
+      .find((item) => item.textContent.trim() === '分块');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert(openChunks, 'knowledge chunk action missing');
+  await page.waitForSelector('[data-testid^="knowledge-chunk-toggle-"]');
+  const chunkToggle = await page.evaluate(
+    `document.querySelector('[data-testid^="knowledge-chunk-toggle-"]')?.getAttribute('data-testid')`,
+  );
+  assert(chunkToggle, 'knowledge chunk toggle missing');
+  await page.click(`[data-testid="${chunkToggle}"]`);
+  await page.waitFor(
+    `document.querySelector('[data-testid="knowledge-notice"]')?.textContent.includes('禁用')`,
+    'knowledge chunk disabled',
+  );
+
+  await page.click('[data-testid="knowledge-search-tab"]');
+  await page.click('[data-testid="knowledge-search-submit"]');
+  await page.waitForSelector('[data-testid="knowledge-search-empty"]');
+
+  await page.click('[data-testid="knowledge-chunks-tab"]');
+  await page.click(`[data-testid="${chunkToggle}"]`);
+  await page.waitFor(
+    `document.querySelector('[data-testid="knowledge-notice"]')?.textContent.includes('启用')`,
+    'knowledge chunk re-enabled',
+  );
+  await page.click('[data-testid="knowledge-search-tab"]');
+  await page.click('[data-testid="knowledge-search-submit"]');
+  await page.waitForSelector('[data-testid="knowledge-search-hit-0"]');
+
+  await page.navigateHash(
+    `#/agents/${encodeURIComponent(agentId)}`,
+    '[data-testid="agent-detail"]',
+  );
+  await page.waitForSelector(`[data-testid="agent-knowledge-${knowledgeBaseId}"]`);
+  await page.clickCheckbox(`[data-testid="agent-knowledge-${knowledgeBaseId}"]`);
+  await page.waitForSelector('[data-testid="save-draft"]:not([disabled])');
+  await page.click('[data-testid="save-draft"]');
+  await page.waitFor(
+    `document.querySelector('[data-testid="agent-notice"]')?.textContent.includes('修订 4')`,
+    'knowledge binding draft saved',
+  );
+  await page.waitForSelector('[data-testid="publish-button"]:not([disabled])');
+  await page.click('[data-testid="publish-button"]');
+  await page.waitForSelector('[data-testid="publish-confirm-box"]');
+  await page.click('[data-testid="confirm-publish"]');
+  await page.waitFor(
+    `document.querySelector('[data-testid="published-badge"]')?.textContent.includes('v3')`,
+    'published v3 with knowledge binding',
+  );
+
+  await page.click('[data-testid="tab-debug"]');
+  await page.waitForSelector('[data-testid="debug-start"]:not([disabled])');
+  await page.setValue('[data-testid="debug-message"]', '订单状态查询');
+  await page.click('[data-testid="debug-start"]');
+  await page.waitFor(
+    `document.querySelector('[data-testid="debug-version"]')?.textContent.includes('v3')
+      && document.querySelector('[data-testid="debug-status"]')?.textContent.trim() === 'succeeded'`,
+    'knowledge-backed debug run succeeded',
+    30_000,
+  );
+  const knowledgeReply = await page.text('[data-testid="debug-reply"]');
+  assert(knowledgeReply.includes('contract version=3'), 'knowledge run used the wrong version');
+  assert(knowledgeReply.includes('knowledge_hits=1'), 'knowledge run did not retrieve the uploaded document');
+  assert(knowledgeReply.includes('knowledge_search'), 'knowledge tool missing from runtime tool summary');
+  await page.waitForSelector('[data-testid="debug-citation-0"]');
+  const citationText = await page.text('[data-testid="debug-citations"]');
+  assert(citationText.includes('e2e-orders.md'), 'citation document name missing');
+  assert(citationText.includes('Orders'), 'citation heading path missing');
+  assert(citationText.includes('line:'), 'citation locator missing');
+  const knowledgeEvents = await page.text('[data-testid="debug-events"]');
+  assert(knowledgeEvents.includes('retrieval.completed'), 'retrieval.completed event missing');
+  passed.push('knowledge-upload-govern-search-agent-citations');
 
   // 10. Platform admin is not an approver. Seed a genuine pending approval.
   const adminSession = await adminApiLogin();

@@ -225,6 +225,33 @@ export class AgentXChatElement extends BaseElement {
     return bubble;
   }
 
+  _renderCitations(citations) {
+    const doc = this.shadowRoot.ownerDocument;
+    const list = doc.createElement('div');
+    list.className = 'bubble assistant citations';
+    list.setAttribute('data-agentx-citations', '');
+    if (!Array.isArray(citations) || citations.length === 0) {
+      return;
+    }
+    const title = doc.createElement('div');
+    title.textContent = 'Sources';
+    list.append(title);
+    for (const citation of citations) {
+      const item = doc.createElement('div');
+      item.className = 'citation';
+      item.textContent = [
+        citation?.documentName,
+        citation?.headingPath,
+        citation?.locator,
+        citation?.excerpt,
+      ].filter((value) => typeof value === 'string' && value.length > 0)
+        .join(' · ');
+      if (item.textContent) list.append(item);
+    }
+    this._messages.append(list);
+    this._messages.scrollTop = this._messages.scrollHeight;
+  }
+
   _dispatch(name, detail) {
     this.dispatchEvent(new CustomEvent(name, {
       detail,
@@ -352,6 +379,7 @@ export class AgentXChatElement extends BaseElement {
           signal: controller.signal,
         });
         if (typeof finalRun.reply === 'string') assistant.textContent = finalRun.reply;
+        this._renderCitations(finalRun.citations);
         this._messages.scrollTop = this._messages.scrollHeight;
         this._statusText('Done');
         finalResult = finalRun;

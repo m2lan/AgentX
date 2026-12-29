@@ -11,6 +11,15 @@ import com.agentx.platform.core.policy.ConnectorAccessPolicyDefinition;
 import com.agentx.platform.core.policy.ConnectorAccessPolicyVersion;
 import com.agentx.platform.core.execution.WriteExecutionRecord;
 import com.agentx.platform.core.execution.WriteExecutionStatus;
+import com.agentx.platform.core.knowledge.DocumentStatus;
+import com.agentx.platform.core.knowledge.KnowledgeBase;
+import com.agentx.platform.core.knowledge.KnowledgeBaseStatus;
+import com.agentx.platform.core.knowledge.KnowledgeChunk;
+import com.agentx.platform.core.knowledge.KnowledgeChunkConfig;
+import com.agentx.platform.core.knowledge.KnowledgeDocument;
+import com.agentx.platform.core.knowledge.KnowledgeText;
+import com.agentx.platform.core.knowledge.search.KnowledgeChunkIndexEntry;
+import com.agentx.platform.core.knowledge.search.KnowledgeSearchScope;
 import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunStatus;
@@ -93,7 +102,10 @@ class PostgresJdbcAcceptanceTest {
             "agentx_run_idempotency", "agentx_tool_approval", "agentx_write_execution",
             "agentx_approval_checkpoint", "agentx_console_session",
             "agentx_console_admin_audit", "agentx_connector_access_policy",
-            "agentx_connector_access_policy_version")) {
+            "agentx_connector_access_policy_version",
+            "agentx_knowledge_base", "agentx_knowledge_document",
+            "agentx_knowledge_chunk", "agentx_knowledge_base_role",
+            "agentx_knowledge_chunk_index")) {
             assertTrue(tableExists(table), "missing table on PostgreSQL: " + table);
         }
 
@@ -206,6 +218,79 @@ class PostgresJdbcAcceptanceTest {
         assertEquals("Prompt v1",
             store.findVersion("tenant-pg", "workspace-1", "agent-pg", 1)
                 .orElseThrow().systemPrompt());
+    }
+
+    @Test
+    void knowledgePrefilterAndApprovalExpiryBehaveOnPostgres() {
+        Instant now = Instant.now();
+        JdbcKnowledgeStore knowledge = new JdbcKnowledgeStore(
+            jdbc, transactions, JsonMapper.builder().build());
+        JdbcKnowledgeSearchIndex index = new JdbcKnowledgeSearchIndex(
+            jdbc, transactions, JsonMapper.builder().build());
+        knowledge.insertBase(new KnowledgeBase(
+            "tenant-pg", "workspace-1", "kb_pg", "Orders", "Orders",
+            KnowledgeBaseStatus.ACTIVE, KnowledgeChunkConfig.defaults(),
+            List.of("employee"), "contract-embedding", 1,
+            now, "admin", now, "admin"));
+        byte[] raw = "alpha keyword".getBytes();
+        knowledge.insertDocument(new KnowledgeDocument(
+            "doc_pg", "tenant-pg", "workspace-1", "kb_pg", "orders.md",
+            "text/markdown", raw.length, KnowledgeText.sha256Hex(raw), raw,
+            DocumentStatus.READY, null, null, null, 1, now, now, now));
+        KnowledgeChunk parent = new KnowledgeChunk(
+            "chk_pg_parent", "tenant-pg", "workspace-1", "kb_pg", "doc_pg",
+            null, 0, "Orders", "line:1-2", "parent context", 2, true,
+            KnowledgeText.sha256Hex("parent context"), now, now);
+        KnowledgeChunk child = new KnowledgeChunk(
+            "chk_pg_child", "tenant-pg", "workspace-1", "kb_pg", "doc_pg",
+            "chk_pg_parent", 1, "Orders", "line:1-2", "alpha keyword", 2, true,
+            KnowledgeText.sha256Hex("alpha keyword"), now, now);
+        knowledge.replaceChunks("doc_pg", List.of(parent, child));
+        index.replaceDocumentIndex("doc_pg", List.of(new KnowledgeChunkIndexEntry(
+            "chk_pg_child", "tenant-pg", "workspace-1", "kb_pg", "doc_pg", true,
+            "contract-embedding", 8, new float[]{1, 0, 0, 0, 0, 0, 0, 0},
+            2, Map.of("alpha", 1, "keyword", 1), child.contentSha256(), now)));
+        KnowledgeSearchScope allowed = new KnowledgeSearchScope(
+            "tenant-pg", "workspace-1", Set.of("employee"), Set.of("kb_pg"));
+        assertEquals(1, index.findCandidates(
+            allowed, "contract-embedding", 8, 100).size());
+        assertEquals(0, index.findCandidates(
+            new KnowledgeSearchScope(
+                "tenant-pg", "workspace-1", Set.of("auditor"), Set.of("kb_pg")),
+            "contract-embedding", 8, 100).size());
+        jdbc.update("UPDATE agentx_knowledge_base SET status = 'ARCHIVED' WHERE kb_id = 'kb_pg'");
+        assertEquals(0, index.findCandidates(
+            allowed, "contract-embedding", 8, 100).size());
+
+        String sessionId = "sess_pg_expiry";
+        sessions.create(new AgentSession(
+            sessionId, "tenant-pg", "workspace-1", "alice", "agent-pg",
+            "expiry", Map.of(), now, now));
+        String runId = "run_pg_expiry";
+        runs.create(new AgentRun(
+            runId, sessionId, "tenant-pg", "workspace-1", "alice", "agent-pg",
+            "write", RunStatus.QUEUED, null, null, now, null), null);
+        runs.markRunning(runId, "pg-worker", now, now.plusSeconds(60));
+        approvals.createPending(new ToolApproval(
+            "apr_pg_expire", runId, "call_pg_expire", "synthetic_write",
+            Map.of("note", "synthetic"), ToolApprovalStatus.PENDING,
+            now, null, null, null, null), now);
+        approvals.createPending(new ToolApproval(
+            "apr_pg_approved", runId, "call_pg_approved", "synthetic_write",
+            Map.of("note", "synthetic"), ToolApprovalStatus.PENDING,
+            now, null, null, null, null), now);
+        approvals.decide("apr_pg_approved", ToolApprovalStatus.APPROVED,
+            "carol", now.plusSeconds(1));
+        assertEquals(1, approvals.expirePendingBefore(
+            now.plusSeconds(5), now.plusSeconds(6), 100).size());
+        assertEquals(ToolApprovalStatus.EXPIRED,
+            approvals.findById("apr_pg_expire").orElseThrow().status());
+        assertEquals(ToolApprovalStatus.APPROVED,
+            approvals.findById("apr_pg_approved").orElseThrow().status());
+        assertEquals(1, (long) jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_run_event WHERE run_id = ? "
+                + "AND type = 'approval.decided' AND data_json LIKE '%\"expired\"%'",
+            Long.class, runId));
     }
 
     @Test

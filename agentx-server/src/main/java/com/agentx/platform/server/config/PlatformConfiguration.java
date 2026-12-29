@@ -18,6 +18,9 @@ import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.ApprovalAccessPolicy;
 import com.agentx.platform.core.execution.WriteExecutionLedger;
 import com.agentx.platform.core.execution.WriteExecutionService;
+import com.agentx.platform.core.knowledge.KnowledgeService;
+import com.agentx.platform.core.knowledge.KnowledgeStore;
+import com.agentx.platform.core.knowledge.search.KnowledgeSearchIndex;
 import com.agentx.platform.core.execution.WriteExecutionStore;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
@@ -45,6 +48,8 @@ import com.agentx.platform.persistence.jdbc.JdbcSchemaMigrator;
 import com.agentx.platform.persistence.jdbc.JdbcSessionRepository;
 import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
 import com.agentx.platform.persistence.jdbc.JdbcWriteExecutionStore;
+import com.agentx.platform.persistence.jdbc.JdbcKnowledgeStore;
+import com.agentx.platform.persistence.jdbc.JdbcKnowledgeSearchIndex;
 import com.agentx.platform.persistence.jdbc.JdbcApprovalCheckpointStore;
 import com.agentx.platform.server.worker.WorkerSlots;
 import org.springframework.beans.factory.annotation.Value;
@@ -274,6 +279,38 @@ public class PlatformConfiguration {
         Clock clock
     ) {
         return new WriteExecutionService(store, accessPolicy, clock);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    KnowledgeStore knowledgeStore(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        ObjectMapper json
+    ) {
+        return new JdbcKnowledgeStore(jdbc, new TransactionTemplate(transactions), json);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    KnowledgeSearchIndex knowledgeSearchIndex(
+        JdbcTemplate jdbc,
+        PlatformTransactionManager transactions,
+        ObjectMapper json
+    ) {
+        return new JdbcKnowledgeSearchIndex(
+            jdbc, new TransactionTemplate(transactions), json);
+    }
+
+    @Bean
+    KnowledgeService knowledgeService(
+        KnowledgeStore store,
+        KnowledgeSearchIndex searchIndex,
+        RoleCatalog roleCatalog,
+        Clock clock
+    ) {
+        return new KnowledgeService(
+            store, roleCatalog, clock, KnowledgeService.MAX_DOCUMENT_BYTES, searchIndex);
     }
 
     @Bean

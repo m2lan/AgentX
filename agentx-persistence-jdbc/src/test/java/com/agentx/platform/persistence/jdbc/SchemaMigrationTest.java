@@ -99,6 +99,17 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_console_admin_audit"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_document"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_chunk"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_document", "raw_content_blob"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk", "parent_chunk_id"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base_role"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_chunk_index"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "embedding_json"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "term_counts_json"));
+        assertTrue(columnExists(env.jdbc(), "agentx_agent_definition", "knowledge_config_json"));
+        assertTrue(columnExists(env.jdbc(), "agentx_agent_version", "knowledge_config_json"));
         assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "idempotency_key"));
         assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "failure_class"));
         assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "resolved_by"));
@@ -243,6 +254,7 @@ class SchemaMigrationTest {
     void upgradesV13DatabaseByAddingWriteExecutionLedger() {
         Env env = env("v13-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
         env.jdbc().execute("DROP TABLE agentx_write_execution");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 14");
@@ -261,6 +273,7 @@ class SchemaMigrationTest {
     void upgradesV14DatabaseByAddingApprovalResumeCheckpoint() {
         Env env = env("v14-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
         env.jdbc().execute("DROP TABLE agentx_approval_checkpoint");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 15");
@@ -279,6 +292,7 @@ class SchemaMigrationTest {
     void upgradesV15DatabaseByAddingConsoleSessionsAndAdminAudit() {
         Env env = env("v15-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
         env.jdbc().execute("DROP TABLE agentx_console_session");
         env.jdbc().execute("DROP TABLE agentx_console_admin_audit");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
@@ -299,6 +313,7 @@ class SchemaMigrationTest {
     void upgradesV16DatabaseByAddingPolicyVersionsAndAgentLifecycle() {
         Env env = env("v16-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
         env.jdbc().execute("DROP TABLE agentx_connector_access_policy_version");
         env.jdbc().execute("DROP TABLE agentx_connector_access_policy");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
@@ -310,6 +325,74 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
         assertTrue(columnExists(env.jdbc(), "agentx_agent_definition", "status"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV17DatabaseByAddingKnowledgeBaseDocumentAndChunkTables() {
+        Env env = env("v17-knowledge-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
+        env.jdbc().execute("DROP TABLE agentx_knowledge_chunk");
+        env.jdbc().execute("DROP TABLE agentx_knowledge_document");
+        env.jdbc().execute("DROP TABLE agentx_knowledge_base");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 18");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 17 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_document"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_chunk"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_base", "allowed_roles_json"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_base", "embedding_model"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_document", "content_sha256"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_document", "lease_expires_at"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk", "locator"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk", "token_estimate"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV18DatabaseByAddingRolePrefilterAndSearchIndexTables() {
+        Env env = env("v18-search-index-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        dropAgentKnowledgeBindings(env.jdbc());
+        env.jdbc().execute("DROP TABLE agentx_knowledge_chunk_index");
+        env.jdbc().execute("DROP TABLE agentx_knowledge_base_role");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 19");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 18 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base_role"));
+        assertTrue(tableExists(env.jdbc(), "agentx_knowledge_chunk_index"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "enabled"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "embedding_model"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "content_sha256"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV19DatabaseByAddingAgentKnowledgeBindings() {
+        Env env = env("v19-knowledge-bindings-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute(
+            "ALTER TABLE agentx_agent_definition DROP COLUMN knowledge_config_json");
+        env.jdbc().execute(
+            "ALTER TABLE agentx_agent_version DROP COLUMN knowledge_config_json");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 20");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 19 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(columnExists(
+            env.jdbc(), "agentx_agent_definition", "knowledge_config_json"));
+        assertTrue(columnExists(
+            env.jdbc(), "agentx_agent_version", "knowledge_config_json"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }
@@ -458,6 +541,17 @@ class SchemaMigrationTest {
         jdbc.execute("DROP TABLE IF EXISTS agentx_agent_version");
         jdbc.execute("DROP TABLE IF EXISTS agentx_agent_definition");
         jdbc.execute("ALTER TABLE agentx_run DROP COLUMN agent_version");
+    }
+
+    private static void dropAgentKnowledgeBindings(JdbcTemplate jdbc) {
+        if (columnExists(jdbc, "agentx_agent_definition", "knowledge_config_json")) {
+            jdbc.execute(
+                "ALTER TABLE agentx_agent_definition DROP COLUMN knowledge_config_json");
+        }
+        if (columnExists(jdbc, "agentx_agent_version", "knowledge_config_json")) {
+            jdbc.execute(
+                "ALTER TABLE agentx_agent_version DROP COLUMN knowledge_config_json");
+        }
     }
 
     private static void apply(javax.sql.DataSource dataSource, String path) {

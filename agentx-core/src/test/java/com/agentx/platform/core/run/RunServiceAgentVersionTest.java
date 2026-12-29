@@ -6,6 +6,9 @@ import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.core.runtime.AgentRunConfiguration;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.RetrievalCitation;
+import com.agentx.platform.protocol.RunEvent;
+import com.agentx.platform.protocol.RunEventTypes;
 import com.agentx.platform.core.session.InMemorySessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.core.tool.ManagedAgentReadOnlyTools;
@@ -34,6 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -102,6 +106,24 @@ class RunServiceAgentVersionTest {
             null,
             null,
             agentCatalog
+        );
+    }
+
+    private RunService serviceWithRuntime(
+        com.agentx.platform.core.runtime.AgentRuntime runtime
+    ) {
+        return new RunService(
+            sessions,
+            runStore,
+            runtime,
+            CLOCK,
+            Duration.ofSeconds(5),
+            ConversationHistoryPolicy.defaults(),
+            0,
+            Duration.ofMillis(250),
+            null,
+            null,
+            AgentCatalog.unmanaged()
         );
     }
 
@@ -289,6 +311,73 @@ class RunServiceAgentVersionTest {
             assertEquals("Prompt for B", requestB.agentConfig().systemPrompt());
             assertEquals(Set.of("mcp_echo"), requestB.agentConfig().readOnlyToolNames());
         }
+    }
+
+    @Test
+    void retrievalEventAndCitationsArePersistedAsBoundedMetadata() {
+        RetrievalCitation citation = new RetrievalCitation(
+            "kb-a", "doc-1", "Orders.md", "chunk-1", "parent-1",
+            "Orders > Status", "line:10-12", 0.8, "订单状态说明");
+        RunService service = serviceWithRuntime(request -> Flux.just(
+            new RuntimeOutput.RetrievalCompleted("call_retrieval", List.of(citation)),
+            new RuntimeOutput.TextDelta("cited answer")));
+        Principal legacy = new Principal(
+            "tenant-a", "workspace-1", "alice", "legacy-agent", "embed",
+            NOW.plusSeconds(3600), Set.of("employee"));
+        String sessionId = sessions.create(legacy, "retrieval", null).sessionId();
+        AgentRun queued = service.start(legacy, sessionId, "answer with sources", null).run();
+        AgentRun running = service.claimForExecution(
+            queued.runId(), "worker-test", NOW.plusSeconds(60));
+        AgentRun completed = service.executeClaimed(running, "worker-test");
+
+        assertEquals(RunStatus.SUCCEEDED, completed.status());
+        List<RunEvent> retrievalEvents = service.events(legacy, completed.runId()).stream()
+            .filter(event -> RunEventTypes.RETRIEVAL_COMPLETED.equals(event.type()))
+            .toList();
+        assertEquals(1, retrievalEvents.size());
+        assertEquals(List.of(citation), service.citations(completed.runId()));
+        String eventText = retrievalEvents.get(0).data().toString();
+        assertTrue(eventText.contains("Orders.md"));
+        assertTrue(eventText.contains("line:10-12"));
+        assertFalse(eventText.contains("vector"));
+        assertFalse(eventText.contains("embedding"));
+    }
+
+    @Test
+    void queuedRunsKeepTheirPinnedKnowledgeBindingsAcrossPublishes() {
+        configurations.put(1L, AgentRunConfiguration.of(
+            1L, "Prompt one", "default", List.of("orders_read"),
+            List.of("kb-a"), 5, 0.0, 4_000));
+        configurations.put(2L, AgentRunConfiguration.of(
+            2L, "Prompt two", "default", List.of("orders_read"),
+            List.of("kb-b"), 7, 0.2, 6_000));
+        publishedVersions.put("a", 1L);
+        String sessionId = sessions.create(ALICE, "pinned-knowledge", null).sessionId();
+        RunService service = service();
+        AgentRun v1Run = service.start(ALICE, sessionId, "first", "kb-idem-1").run();
+        assertEquals(1L, v1Run.agentVersion());
+
+        publishedVersions.put("a", 2L);
+        AgentRun v2Run = service.start(ALICE, sessionId, "second", "kb-idem-2").run();
+        assertEquals(2L, v2Run.agentVersion());
+
+        service.executeClaimed(
+            service.claimForExecution(v1Run.runId(), "worker-1", NOW.plusSeconds(60)),
+            "worker-1");
+        service.executeClaimed(
+            service.claimForExecution(v2Run.runId(), "worker-2", NOW.plusSeconds(60)),
+            "worker-2");
+
+        RuntimeRequest first = requests.stream()
+            .filter(request -> request.input().equals("first")).findFirst().orElseThrow();
+        RuntimeRequest second = requests.stream()
+            .filter(request -> request.input().equals("second")).findFirst().orElseThrow();
+        assertEquals(Set.of("kb-a"), first.agentConfig().knowledgeBaseIds());
+        assertEquals(5, first.agentConfig().knowledgeTopK());
+        assertEquals(Set.of("kb-b"), second.agentConfig().knowledgeBaseIds());
+        assertEquals(7, second.agentConfig().knowledgeTopK());
+        assertEquals(0.2, second.agentConfig().knowledgeMinScore(), 0.0001);
+        assertEquals(6_000, second.agentConfig().knowledgeMaxContextChars());
     }
 
     private static ReadOnlyTool tool(String name) {

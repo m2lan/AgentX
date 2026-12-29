@@ -229,6 +229,50 @@ class JdbcAgentDefinitionStoreTest {
         assertTrue(store.latestVersion("tenant-a", "workspace-1", "agent-2").isEmpty());
     }
 
+    @Test
+    void knowledgeBindingsRoundTripAndPublishedVersionsStayImmutable() {
+        DriverManagerDataSource dataSource = h2("agent_store_knowledge");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        migrate(dataSource, jdbc);
+        JdbcAgentDefinitionStore store = store(jdbc, dataSource);
+        store.create(initial());
+        AgentRecord draft = store.updateDraft(
+            "tenant-a", "workspace-1", "agent-a", 1,
+            new AgentDraftInput(
+                "Support", "desc", "Prompt v2", "default",
+                List.of("orders_read"), List.of("kb_b", "kb_a", "kb_b"),
+                7, 0.25, 9_000),
+            NOW.plusSeconds(5), "editor");
+        assertEquals(List.of("kb_a", "kb_b"), draft.draft().knowledgeBaseIds());
+        assertEquals(7, draft.draft().knowledgeTopK());
+        assertEquals(0.25, draft.draft().knowledgeMinScore(), 0.0001);
+        assertEquals(9_000, draft.draft().knowledgeMaxContextChars());
+
+        AgentVersion v1 = store.publish(
+            "tenant-a", "workspace-1", "agent-a", 2, NOW.plusSeconds(10), "publisher");
+        assertEquals(List.of("kb_a", "kb_b"), v1.knowledgeBaseIds());
+        assertEquals(7, v1.knowledgeTopK());
+        assertEquals(0.25, v1.knowledgeMinScore(), 0.0001);
+        assertEquals(9_000, v1.knowledgeMaxContextChars());
+
+        store.updateDraft(
+            "tenant-a", "workspace-1", "agent-a", 2,
+            new AgentDraftInput(
+                "Support", "desc", "Prompt v3", "default",
+                List.of("orders_read"), List.of("kb_c"), 3, 0.5, 4_096),
+            NOW.plusSeconds(20), "editor");
+        store.publish(
+            "tenant-a", "workspace-1", "agent-a", 3, NOW.plusSeconds(30), "publisher");
+
+        AgentVersion first = store.findVersion(
+            "tenant-a", "workspace-1", "agent-a", 1).orElseThrow();
+        assertEquals(List.of("kb_a", "kb_b"), first.knowledgeBaseIds());
+        assertEquals(7, first.knowledgeTopK());
+        AgentRecord loaded = store.find("tenant-a", "workspace-1", "agent-a").orElseThrow();
+        assertEquals(List.of("kb_c"), loaded.draft().knowledgeBaseIds());
+        assertEquals(3, loaded.draft().knowledgeTopK());
+    }
+
     private static AgentRecord initial() {
         return new AgentRecord(
             "tenant-a", "workspace-1", "agent-a",

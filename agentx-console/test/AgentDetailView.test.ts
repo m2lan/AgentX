@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   archiveAgent: vi.fn(),
   restoreAgent: vi.fn(),
   issueDebugToken: vi.fn(),
+  listKnowledgeBases: vi.fn(),
 }));
 vi.mock('../src/api/console', () => api);
 
@@ -93,6 +94,7 @@ describe('AgentDetailView', () => {
         { name: 'refund_write', source: 'http', readOnly: false, bindable: false },
       ],
     });
+    api.listKnowledgeBases.mockResolvedValue({ items: [], nextCursor: null });
     api.archiveAgent.mockResolvedValue(agent({ status: 'archived' }));
     api.restoreAgent.mockResolvedValue(agent({ status: 'active' }));
   });

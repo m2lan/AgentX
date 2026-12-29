@@ -208,6 +208,51 @@ public final class JdbcApprovalCheckpointStore implements ApprovalCheckpointStor
         return require(checkpointId);
     }
 
+    @Override
+    public int reconcileTerminalRuns(Instant now, int limit) {
+        if (now == null) {
+            throw new IllegalArgumentException("now is required");
+        }
+        if (limit < 1) {
+            return 0;
+        }
+        int converged = 0;
+        for (int scanned = 0; scanned < limit; scanned++) {
+            int updated = jdbc.update(
+                """
+                    UPDATE agentx_approval_checkpoint
+                    SET status = CASE
+                            WHEN status = 'WAITING_APPROVAL' THEN 'CANCELLED'
+                            ELSE 'COMPLETED'
+                        END,
+                        completed_at = ?, updated_at = ?
+                    WHERE checkpoint_id = (
+                        SELECT c.checkpoint_id
+                        FROM agentx_approval_checkpoint c
+                        JOIN agentx_run r ON r.run_id = c.run_id
+                        WHERE c.status IN ('WAITING_APPROVAL', 'CLAIMED')
+                          AND r.status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')
+                        ORDER BY c.created_at, c.checkpoint_id
+                        LIMIT 1
+                    )
+                      AND status IN ('WAITING_APPROVAL', 'CLAIMED')
+                      AND EXISTS (
+                          SELECT 1 FROM agentx_run r
+                          WHERE r.run_id = agentx_approval_checkpoint.run_id
+                            AND r.status IN ('SUCCEEDED', 'FAILED', 'CANCELLED')
+                      )
+                    """,
+                JdbcValues.timestamp(now),
+                JdbcValues.timestamp(now)
+            );
+            if (updated == 0) {
+                break;
+            }
+            converged += updated;
+        }
+        return converged;
+    }
+
     private ApprovalCheckpoint require(String checkpointId) {
         return findById(checkpointId)
             .orElseThrow(() -> PlatformException.notFound("Approval checkpoint not found"));

@@ -5,6 +5,8 @@ import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import com.agentx.platform.server.runtime.ContractTestRuntime;
 import com.agentx.platform.server.runtime.RuntimeToolChain;
+import com.agentx.platform.knowledge.search.KnowledgeSearchToolProvider;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,9 +27,12 @@ public class ContractRuntimeConfiguration {
     RuntimeToolChain runtimeToolChain(
         List<ReadOnlyToolProvider> readOnlyProviders,
         List<WriteToolProvider> writeProviders,
-        ConnectorAccessPolicy accessPolicy
+        ConnectorAccessPolicy accessPolicy,
+        ObjectProvider<KnowledgeSearchToolProvider> knowledgeToolProvider
     ) {
-        return new RuntimeToolChain(readOnlyProviders, writeProviders, accessPolicy);
+        return new RuntimeToolChain(
+            readOnlyProviders, writeProviders, accessPolicy,
+            knowledgeToolProvider.getIfAvailable());
     }
 
     @Bean

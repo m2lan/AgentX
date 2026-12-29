@@ -7,13 +7,19 @@ import {
   getWorkspace,
   listAgentTools,
   listAgentVersions,
+  listKnowledgeBases,
   publishAgent,
   restoreAgent,
   restoreAgentVersion,
   updateAgentDraft,
 } from '../api/console';
 import { ConsoleApiError } from '../api/http';
-import type { AgentVersion, AgentView, ToolCatalogItem } from '../api/types';
+import type {
+  AgentVersion,
+  AgentView,
+  KnowledgeBase,
+  ToolCatalogItem,
+} from '../api/types';
 import DebugPanel from '../components/DebugPanel.vue';
 import { session } from '../stores/session';
 
@@ -23,6 +29,7 @@ const agentId = computed(() => String(route.params.agentId));
 const agent = ref<AgentView | null>(null);
 const versions = ref<AgentVersion[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
+const knowledgeBases = ref<KnowledgeBase[]>([]);
 const modelOptions = ref<string[]>(['default']);
 const modelDetails = ref<{ ref: string; displayName: string; description: string }[]>([]);
 const canManageAgents = computed(() => {
@@ -50,6 +57,10 @@ const form = reactive({
   systemPrompt: '',
   modelRef: 'default',
   tools: [] as string[],
+  knowledgeBaseIds: [] as string[],
+  knowledgeTopK: 5,
+  knowledgeMinScore: 0,
+  knowledgeMaxContextChars: 4000,
 });
 
 const availableModels = computed(() => {
@@ -90,7 +101,12 @@ const dirty = computed(() => {
     || form.description !== draft.description
     || form.systemPrompt !== draft.systemPrompt
     || form.modelRef !== draft.modelRef
-    || JSON.stringify([...form.tools].sort()) !== JSON.stringify([...draft.tools].sort());
+    || JSON.stringify([...form.tools].sort()) !== JSON.stringify([...draft.tools].sort())
+    || JSON.stringify([...form.knowledgeBaseIds].sort())
+      !== JSON.stringify([...(draft.knowledgeBaseIds ?? [])].sort())
+    || form.knowledgeTopK !== (draft.knowledgeTopK ?? 5)
+    || form.knowledgeMinScore !== (draft.knowledgeMinScore ?? 0)
+    || form.knowledgeMaxContextChars !== (draft.knowledgeMaxContextChars ?? 4000);
 });
 const canPublish = computed(() => {
   if (!agent.value || dirty.value || saving.value || publishing.value) return false;
@@ -114,6 +130,10 @@ function applyAgent(next: AgentView): void {
   form.systemPrompt = next.draft.systemPrompt;
   form.modelRef = next.draft.modelRef;
   form.tools = [...next.draft.tools];
+  form.knowledgeBaseIds = [...(next.draft.knowledgeBaseIds ?? [])];
+  form.knowledgeTopK = next.draft.knowledgeTopK ?? 5;
+  form.knowledgeMinScore = next.draft.knowledgeMinScore ?? 0;
+  form.knowledgeMaxContextChars = next.draft.knowledgeMaxContextChars ?? 4000;
 }
 
 async function loadData(resetNotice = true): Promise<void> {
@@ -122,11 +142,12 @@ async function loadData(resetNotice = true): Promise<void> {
   conflict.value = '';
   if (resetNotice) notice.value = '';
   try {
-    const [detail, versionList, tools, workspace] = await Promise.all([
+    const [detail, versionList, tools, workspace, bases] = await Promise.all([
       getAgent(agentId.value),
       listAgentVersions(agentId.value),
       listAgentTools(agentId.value),
       getWorkspace(),
+      listKnowledgeBases(200),
     ]);
     applyAgent(detail);
     versions.value = versionList.items;
@@ -135,6 +156,7 @@ async function loadData(resetNotice = true): Promise<void> {
       ? workspace.modelOptions
       : ['default'];
     modelDetails.value = workspace?.modelDetails ?? [];
+    knowledgeBases.value = bases.items;
   } catch (caught) {
     if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : 'Agent 详情加载失败';
@@ -157,6 +179,10 @@ async function saveDraft(): Promise<void> {
       systemPrompt: form.systemPrompt,
       modelRef: form.modelRef,
       tools: [...form.tools],
+      knowledgeBaseIds: [...form.knowledgeBaseIds],
+      knowledgeTopK: form.knowledgeTopK,
+      knowledgeMinScore: form.knowledgeMinScore,
+      knowledgeMaxContextChars: form.knowledgeMaxContextChars,
     }, csrfToken.value);
     applyAgent(updated);
     notice.value = `草稿已保存（修订 ${updated.draft.revision}）`;
@@ -274,6 +300,16 @@ function toggleTool(name: string, checked: boolean): void {
 
 function removeTool(name: string): void {
   form.tools = form.tools.filter((item) => item !== name);
+}
+
+function toggleKnowledgeBase(kbId: string, checked: boolean): void {
+  if (checked) {
+    if (!form.knowledgeBaseIds.includes(kbId) && form.knowledgeBaseIds.length < 16) {
+      form.knowledgeBaseIds = [...form.knowledgeBaseIds, kbId].sort();
+    }
+  } else {
+    form.knowledgeBaseIds = form.knowledgeBaseIds.filter((item) => item !== kbId);
+  }
 }
 
 function sourceLabel(source: string): string {
@@ -457,6 +493,34 @@ onMounted(() => { void loadData(); });
                   {{ sourceLabel(item.source) }} · {{ item.readOnly ? '只读（可绑定）' : '写（不可绑定，走独立审批）' }}
                 </span>
               </label>
+            </div>
+
+            <label>知识库绑定（只读检索）</label>
+            <p class="muted small">仅可选择当前工作区的 ACTIVE 知识库；归档知识库不可新绑定，发布时会再次校验。</p>
+            <div class="tool-list" data-testid="agent-knowledge-list">
+              <p v-if="knowledgeBases.length === 0" class="muted small" data-testid="agent-knowledge-empty">暂无可用知识库</p>
+              <label
+                v-for="item in knowledgeBases"
+                :key="item.kbId"
+                class="tool-item"
+              >
+                <span class="inline">
+                  <input
+                    type="checkbox"
+                    :checked="form.knowledgeBaseIds.includes(item.kbId)"
+                    :disabled="item.status !== 'ACTIVE' && !form.knowledgeBaseIds.includes(item.kbId)"
+                    :data-testid="`agent-knowledge-${item.kbId}`"
+                    @change="toggleKnowledgeBase(item.kbId, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span>{{ item.name }}</span>
+                </span>
+                <span class="tool-meta">{{ item.status }} · {{ item.kbId }}</span>
+              </label>
+            </div>
+            <div class="chips">
+              <label>TopK <input v-model.number="form.knowledgeTopK" type="number" min="1" max="20" data-testid="agent-knowledge-topk" /></label>
+              <label>最低分 <input v-model.number="form.knowledgeMinScore" type="number" min="0" max="1" step="0.05" data-testid="agent-knowledge-minscore" /></label>
+              <label>上下文预算 <input v-model.number="form.knowledgeMaxContextChars" type="number" min="256" max="20000" data-testid="agent-knowledge-maxcontext" /></label>
             </div>
 
             <p v-if="dirty" class="muted small" data-testid="dirty-hint">有未保存的修改。</p>

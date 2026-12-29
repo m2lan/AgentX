@@ -15,6 +15,7 @@ public final class RunEventTypes {
     public static final String MODEL_COST = "model.cost";
     public static final String APPROVAL_REQUESTED = "approval.requested";
     public static final String APPROVAL_DECIDED = "approval.decided";
+    public static final String RETRIEVAL_COMPLETED = "retrieval.completed";
 
     private RunEventTypes() {
     }

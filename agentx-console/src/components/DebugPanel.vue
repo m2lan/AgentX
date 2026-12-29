@@ -146,6 +146,9 @@ function eventDetail(event: RunEvent): string {
       parts.push(`${key}=${String(data[key])}`);
     }
   }
+  if (Array.isArray(data.citations)) {
+    parts.push(`citations=${data.citations.length}`);
+  }
   if (typeof event.text === 'string' && event.text) parts.push(event.text);
   if (typeof event.error === 'string' && event.error) parts.push(event.error);
   return parts.join(' · ');
@@ -385,6 +388,23 @@ defineExpose({ startDebug, replaySelected, cancelRun, loadRuns });
         </div>
         <label>最终回复</label>
         <pre data-testid="debug-reply">{{ selectedRun.reply ?? '（暂无）' }}</pre>
+        <label>来源引用</label>
+        <div data-testid="debug-citations">
+          <p v-if="!selectedRun.citations || selectedRun.citations.length === 0" class="muted small">
+            暂无引用
+          </p>
+          <div
+            v-for="(citation, index) in selectedRun.citations ?? []"
+            :key="`${citation.chunkId}-${index}`"
+            class="event-row"
+            :data-testid="`debug-citation-${index}`"
+          >
+            <strong>{{ citation.documentName }}</strong>
+            <span>{{ citation.headingPath }}</span>
+            <span class="mono">{{ citation.locator }}</span>
+            <span>{{ citation.excerpt }}</span>
+          </div>
+        </div>
         <p v-if="selectedRun.error" class="notice error" data-testid="debug-run-error">{{ selectedRun.error }}</p>
         <label>运行事件（有序）</label>
         <div data-testid="debug-events">

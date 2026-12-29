@@ -1500,3 +1500,13 @@ v0.295 重新 package 生成 0.294.0 JAR，v0.296 已通过 Node 第二宿主；
 - 每节的 runId、终态、事件类型摘要、审批/幂等结果、通过的脚本命令与退出码。
 - 失败时的安全错误文案与定位信息，不包含密钥、token、请求参数、工具结果或业务敏感数据。
 - 验收通过前不要更新 README 的“已在线验收”表述，也不要把本文件的阻塞项改写成通过。
+
+## v0.301 · 知识库 RAG 验收补充（离线 contract 与真实模型严格区分）
+
+1. 离线 contract 验收：显式开启 `agentx.knowledge.enabled=true`，嵌入使用 `contract` provider；运行时可使用 `agentx.runtime=contract` 或 `agentscope`。上传本地合成 Markdown/CSV 文档，等待 Worker 状态收敛至 `READY`。
+2. 检索测试台为只读接口，不创建 Run；必须展示文档名、headingPath、locator、BM25/向量/RRF/Rerank 分数以及受 `maxContextChars` 裁剪的父块上下文。
+3. Agent 绑定只能来自服务端版本快照；旧 Run 必须保持 pinned 版本绑定。未绑定版本不得出现 `knowledge_search`。
+4. 调试页与 `<agentx-chat>` 的来源引用仅作纯文本渲染，不形成 HTML 元素；`retrieval.completed` 只允许定位元数据与不超过 300 字符的摘录。
+5. 在线真实模型验收：`agentx.knowledge.embedding.provider` 使用 `openai-compatible` 或 `dashscope`，通过环境变量提供密钥并显式配置 `base-url`；缺密钥、空地址、未知 provider 或嵌入维度不一致必须启动即失败。Rerank 同理显式启用。
+6. 真实模型验收必须重新上传文档并重建真实索引，禁止混用 contract 索引（索引表记录 `embedding_model` 与维度）。不得把 API Key、base URL、上游错误正文写入浏览器、Agent 版本表、知识库表、日志或审计。
+7. 本轮已通过真实浏览器知识库 E2E（`console-e2e.mjs` 的 `knowledge-upload-govern-search-agent-citations`）与 `verify-all.ps1 -Profile Full`（PostgreSQL 16、浏览器矩阵、console E2E）。本节仅证明离线 contract 验收；在线真实模型验收仍需按上述步骤单独执行并记录。

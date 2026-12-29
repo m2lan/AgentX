@@ -38,6 +38,18 @@ export const router = createRouter({
       meta: { requiresAdmin: true },
     },
     {
+      path: '/knowledge-bases',
+      name: 'knowledge-bases',
+      component: () => import('./views/KnowledgeBasesView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
+      path: '/knowledge-bases/:kbId',
+      name: 'knowledge-base-detail',
+      component: () => import('./views/KnowledgeBaseDetailView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
       path: '/approvals/login',
       name: 'approver-login',
       component: () => import('./views/ApproverLoginView.vue'),

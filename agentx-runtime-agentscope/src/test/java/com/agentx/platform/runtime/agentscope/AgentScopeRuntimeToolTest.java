@@ -2,8 +2,10 @@ package com.agentx.platform.runtime.agentscope;
 
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
+import com.agentx.platform.core.tool.RetrievalCitationSource;
 import com.agentx.platform.core.tool.ToolDescriptor;
 import com.agentx.platform.core.tool.ToolInvocation;
 import com.agentx.platform.core.tool.ToolResult;
@@ -27,6 +29,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -168,6 +171,37 @@ class AgentScopeRuntimeToolTest {
         assertEquals(Set.of("analyst", "approver"), received.get().context().roles());
     }
 
+    @Test
+    void retrievalToolEmitsBoundedCitationsBetweenStartAndCompletion() {
+        List<RetrievalCitation> citations = List.of(new RetrievalCitation(
+            "kb-a", "doc-1", "Orders.md", "chunk-1", "parent-1",
+            "Orders > Status", "line:10-12", 0.87, "订单状态说明"));
+        ReadOnlyTool tool = retrievalTool("knowledge_search", citations);
+        ScriptedModel model = new ScriptedModel();
+        model.enqueue(List.of(toolCall("call_retrieval", "knowledge_search",
+            Map.of("query", "订单状态"))));
+        model.enqueue(List.of(textChunk("Cited answer", "stop")));
+
+        List<RuntimeOutput> outputs = runtime(model, request -> List.of(tool))
+            .stream(ALICE).collectList().block(Duration.ofSeconds(10));
+
+        assertEquals(List.of(
+            RuntimeOutput.ToolCallStarted.class,
+            RuntimeOutput.RetrievalCompleted.class,
+            RuntimeOutput.ToolCallCompleted.class,
+            RuntimeOutput.TextDelta.class
+        ), outputs.stream().map(Object::getClass).toList());
+        RuntimeOutput.RetrievalCompleted retrieval =
+            (RuntimeOutput.RetrievalCompleted) outputs.stream()
+                .filter(RuntimeOutput.RetrievalCompleted.class::isInstance)
+                .findFirst().orElseThrow();
+        assertEquals("call_retrieval", retrieval.toolCallId());
+        assertEquals(citations, retrieval.citations());
+        assertTrue(retrieval.citations().get(0).excerpt().length() <= 300);
+        assertEquals(0.87, retrieval.citations().get(0).score(), 0.0001);
+        assertFalse(outputs.toString().contains("vector"));
+    }
+
     private static AgentScopeRuntime runtime(ScriptedModel model, ReadOnlyToolProvider provider) {
         return new AgentScopeRuntime(model, "Use tools when useful.", 4, 1, provider);
     }
@@ -194,6 +228,48 @@ class AgentScopeRuntimeToolTest {
                 return body.apply(invocation);
             }
         };
+    }
+
+    private static ReadOnlyTool retrievalTool(
+        String name,
+        List<RetrievalCitation> citations
+    ) {
+        return new RetrievalTool(name, citations);
+    }
+
+    private static final class RetrievalTool
+        implements ReadOnlyTool, RetrievalCitationSource {
+
+        private final String name;
+        private final List<RetrievalCitation> citations;
+        private final Map<String, List<RetrievalCitation>> pending =
+            new ConcurrentHashMap<>();
+
+        private RetrievalTool(String name, List<RetrievalCitation> citations) {
+            this.name = name;
+            this.citations = citations;
+        }
+
+        @Override
+        public ToolDescriptor descriptor() {
+            return new ToolDescriptor(
+                name, "Retrieve cited evidence",
+                Map.of("type", "object",
+                    "properties", Map.of("query", Map.of("type", "string")),
+                    "required", List.of("query"),
+                    "additionalProperties", false));
+        }
+
+        @Override
+        public ToolResult invoke(ToolInvocation invocation) {
+            pending.put(invocation.callId(), citations);
+            return ToolResult.success("cited evidence");
+        }
+
+        @Override
+        public List<RetrievalCitation> drainCitations(String toolCallId) {
+            return pending.remove(toolCallId);
+        }
     }
 
     private static ChatResponse toolCall(String id, String name, Map<String, Object> input) {

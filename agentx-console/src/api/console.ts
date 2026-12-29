@@ -1,4 +1,4 @@
-import { request } from './http';
+import { request, requestForm } from './http';
 import type {
   AdminSession,
   AgentPage,
@@ -18,6 +18,14 @@ import type {
   WriteExecutionFilters,
   WriteExecutionPage,
   WorkspaceView,
+  KnowledgeBase,
+  KnowledgeBasePage,
+  KnowledgeBasePayload,
+  KnowledgeDocument,
+  KnowledgeDocumentPage,
+  KnowledgeChunkPage,
+  KnowledgeChunk,
+  KnowledgeSearchTestResult,
 } from './types';
 
 const API = '/console/api';
@@ -270,5 +278,162 @@ export function simulateConnectorPolicy(
     'POST',
     `${API}/connector-access-policy/simulate`,
     payload,
+  );
+}
+
+export function listKnowledgeBases(
+  limit = 50,
+  cursor?: string,
+): Promise<KnowledgeBasePage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (cursor) query.set('cursor', cursor);
+  return request<KnowledgeBasePage>(
+    'GET', `${API}/knowledge-bases?${query.toString()}`);
+}
+
+export function getKnowledgeBase(kbId: string): Promise<KnowledgeBase> {
+  return request<KnowledgeBase>('GET', `${API}/knowledge-bases/${encode(kbId)}`);
+}
+
+export function createKnowledgeBase(
+  payload: KnowledgeBasePayload,
+  csrf: string,
+): Promise<KnowledgeBase> {
+  return request<KnowledgeBase>(
+    'POST', `${API}/knowledge-bases`, payload, { csrfToken: csrf });
+}
+
+export function updateKnowledgeBase(
+  kbId: string,
+  payload: KnowledgeBasePayload,
+  csrf: string,
+): Promise<KnowledgeBase> {
+  return request<KnowledgeBase>(
+    'PUT', `${API}/knowledge-bases/${encode(kbId)}`, payload, { csrfToken: csrf });
+}
+
+export function archiveKnowledgeBase(
+  kbId: string,
+  csrf: string,
+): Promise<KnowledgeBase> {
+  return request<KnowledgeBase>(
+    'POST', `${API}/knowledge-bases/${encode(kbId)}/archive`, {}, { csrfToken: csrf });
+}
+
+export function restoreKnowledgeBase(
+  kbId: string,
+  csrf: string,
+): Promise<KnowledgeBase> {
+  return request<KnowledgeBase>(
+    'POST', `${API}/knowledge-bases/${encode(kbId)}/restore`, {}, { csrfToken: csrf });
+}
+
+export function listKnowledgeDocuments(
+  kbId: string,
+  limit = 50,
+  cursor?: string,
+): Promise<KnowledgeDocumentPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (cursor) query.set('cursor', cursor);
+  return request<KnowledgeDocumentPage>(
+    'GET', `${API}/knowledge-bases/${encode(kbId)}/documents?${query.toString()}`);
+}
+
+export function uploadKnowledgeDocument(
+  kbId: string,
+  file: File,
+  csrf: string,
+): Promise<KnowledgeDocument> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return requestForm<KnowledgeDocument>(
+    `${API}/knowledge-bases/${encode(kbId)}/documents`, form, { csrfToken: csrf });
+}
+
+export function retryKnowledgeDocument(
+  kbId: string,
+  documentId: string,
+  csrf: string,
+): Promise<KnowledgeDocument> {
+  return request<KnowledgeDocument>(
+    'POST',
+    `${API}/knowledge-bases/${encode(kbId)}/documents/${encode(documentId)}/retry`,
+    {},
+    { csrfToken: csrf },
+  );
+}
+
+export function reindexKnowledgeDocument(
+  kbId: string,
+  documentId: string,
+  csrf: string,
+): Promise<KnowledgeDocument> {
+  return request<KnowledgeDocument>(
+    'POST',
+    `${API}/knowledge-bases/${encode(kbId)}/documents/${encode(documentId)}/reindex`,
+    {},
+    { csrfToken: csrf },
+  );
+}
+
+export function listKnowledgeChunks(
+  kbId: string,
+  documentId: string,
+  options: { enabled?: boolean; limit?: number; cursor?: string } = {},
+): Promise<KnowledgeChunkPage> {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
+  if (options.enabled !== undefined) query.set('enabled', String(options.enabled));
+  if (options.cursor) query.set('cursor', options.cursor);
+  return request<KnowledgeChunkPage>(
+    'GET',
+    `${API}/knowledge-bases/${encode(kbId)}/documents/${encode(documentId)}/chunks?${query.toString()}`,
+  );
+}
+
+export function updateKnowledgeChunk(
+  kbId: string,
+  documentId: string,
+  chunkId: string,
+  payload: { enabled?: boolean; content?: string },
+  csrf: string,
+): Promise<KnowledgeChunk> {
+  return request<KnowledgeChunk>(
+    'PUT',
+    `${API}/knowledge-bases/${encode(kbId)}/documents/${encode(documentId)}/chunks/${encode(chunkId)}`,
+    payload,
+    { csrfToken: csrf },
+  );
+}
+
+export function reindexKnowledgeChunk(
+  kbId: string,
+  documentId: string,
+  chunkId: string,
+  csrf: string,
+): Promise<KnowledgeChunk> {
+  return request<KnowledgeChunk>(
+    'POST',
+    `${API}/knowledge-bases/${encode(kbId)}/documents/${encode(documentId)}/chunks/${encode(chunkId)}/reindex`,
+    {},
+    { csrfToken: csrf },
+  );
+}
+
+export function searchKnowledgeBase(
+  kbId: string,
+  payload: {
+    query: string;
+    topK?: number;
+    minScore?: number;
+    maxContextChars?: number;
+    roles?: string[];
+  },
+  csrf: string,
+): Promise<KnowledgeSearchTestResult> {
+  return request<KnowledgeSearchTestResult>(
+    'POST',
+    `${API}/knowledge-bases/${encode(kbId)}/search-test`,
+    payload,
+    { csrfToken: csrf },
   );
 }

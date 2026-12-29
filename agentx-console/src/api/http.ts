@@ -68,3 +68,45 @@ export async function request<T>(
   }
   return (await response.json()) as T;
 }
+
+export async function requestForm<T>(
+  path: string,
+  form: FormData,
+  options: RequestOptions = {},
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.csrfToken) {
+    headers['X-AgentX-CSRF-Token'] = options.csrfToken;
+  }
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: form,
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new ConsoleApiError(0, 'network_error', '无法连接服务端，请检查网络后重试');
+  }
+  if (!response.ok) {
+    let code = 'request_failed';
+    let message = `请求失败（HTTP ${response.status}）`;
+    try {
+      const text = await response.text();
+      if (text) {
+        const parsed = JSON.parse(text) as { code?: string; message?: string };
+        if (parsed.code) code = parsed.code;
+        if (parsed.message) message = parsed.message;
+      }
+    } catch {
+      // Keep the safe generic message.
+    }
+    throw new ConsoleApiError(response.status, code, message);
+  }
+  return (await response.json()) as T;
+}

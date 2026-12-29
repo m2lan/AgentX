@@ -12,9 +12,12 @@ import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import com.agentx.platform.runtime.agentscope.ModelRegistry;
+import com.agentx.platform.runtime.agentscope.OpenAiCompatibleChatModel;
+import com.agentx.platform.knowledge.search.KnowledgeSearchToolProvider;
 import io.agentscope.core.model.Model;
 import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -42,6 +45,7 @@ public class AgentScopeRuntimeConfiguration {
         WriteExecutionLedger executionLedger,
         ApprovalSuspensionService suspensionService,
         ConnectorAccessPolicy accessPolicy,
+        ObjectProvider<KnowledgeSearchToolProvider> knowledgeToolProvider,
         AgentModelsProperties modelProperties,
         Environment environment,
         @Value("${agentx.agentscope.api-key:}") String legacyApiKey,
@@ -55,10 +59,16 @@ public class AgentScopeRuntimeConfiguration {
         ModelRegistry registry = buildModelRegistry(
             modelProperties, environment, legacyApiKey, legacyModelName, legacyBaseUrl,
             legacyMaxIters, legacyMaxRetries);
+        ReadOnlyToolProvider hostTools = ManagedAgentReadOnlyTools.enforce(
+            PolicyEnforcedReadOnlyToolProvider.enforce(
+                combineTools(toolProviders), accessPolicy));
+        KnowledgeSearchToolProvider knowledge = knowledgeToolProvider.getIfAvailable();
+        ReadOnlyToolProvider runtimeTools = knowledge == null ? hostTools
+            : combineTools(List.of(
+                hostTools,
+                PolicyEnforcedReadOnlyToolProvider.enforce(knowledge, accessPolicy)));
         return createRuntime(
-            ManagedAgentReadOnlyTools.enforce(
-                PolicyEnforcedReadOnlyToolProvider.enforce(
-                    combineTools(toolProviders), accessPolicy)),
+            runtimeTools,
             PolicyEnforcedWriteToolProvider.enforce(
                 combineWriteTools(writeToolProviders), accessPolicy),
             approvalGate, executionLedger, durableResume, suspensionService,
@@ -100,7 +110,8 @@ public class AgentScopeRuntimeConfiguration {
             String provider = config == null || config.getProvider() == null
                 || config.getProvider().isBlank()
                 ? "dashscope" : config.getProvider().strip();
-            if (!"dashscope".equalsIgnoreCase(provider)) {
+            if (!"dashscope".equalsIgnoreCase(provider)
+                && !OpenAiCompatibleChatModel.PROVIDER.equalsIgnoreCase(provider)) {
                 throw new IllegalStateException(
                     "Unsupported model provider for modelRef " + ref + ": " + provider);
             }
@@ -115,11 +126,17 @@ public class AgentScopeRuntimeConfiguration {
             String baseUrl = config == null
                 ? legacyBaseUrl
                 : (config.getBaseUrl() == null ? legacyBaseUrl : config.getBaseUrl());
+            if (OpenAiCompatibleChatModel.PROVIDER.equalsIgnoreCase(provider)
+                && (baseUrl == null || baseUrl.isBlank())) {
+                throw new IllegalStateException(
+                    "agentx.agents.models." + ref
+                        + ".base-url is required for provider openai-compatible");
+            }
             String apiKey = resolveApiKey(
                 ref, config, environment, useLegacy ? legacyApiKey : null);
             int maxIters = config == null ? legacyMaxIters : config.getMaxIters();
             int maxRetries = config == null ? legacyMaxRetries : config.getMaxRetries();
-            Model model = buildModel(apiKey, modelName, baseUrl);
+            Model model = buildModel(provider, apiKey, modelName, baseUrl);
             registrations.put(ref, new ModelRegistry.Registration(
                 ref, model, maxIters, maxRetries));
         }
@@ -263,13 +280,36 @@ public class AgentScopeRuntimeConfiguration {
             executionLedger, durableResume, suspensionService);
     }
 
-    private static Model buildModel(String apiKey, String modelName, String baseUrl) {
+    private static Model buildModel(
+        String apiKey,
+        String modelName,
+        String baseUrl
+    ) {
+        return buildModel("dashscope", apiKey, modelName, baseUrl);
+    }
+
+    private static Model buildModel(
+        String provider,
+        String apiKey,
+        String modelName,
+        String baseUrl
+    ) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException(
                 "agentx.agentscope.api-key (DASHSCOPE_API_KEY) is required when agentx.runtime=agentscope");
         }
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalStateException("A provider model name is required");
+        }
+        if (OpenAiCompatibleChatModel.PROVIDER.equalsIgnoreCase(provider)) {
+            if (baseUrl == null || baseUrl.isBlank()) {
+                throw new IllegalStateException(
+                    "A base URL is required for openai-compatible models");
+            }
+            return new OpenAiCompatibleChatModel(baseUrl, apiKey, modelName);
+        }
+        if (!"dashscope".equalsIgnoreCase(provider)) {
+            throw new IllegalStateException("Unsupported model provider: " + provider);
         }
         DashScopeChatModel.Builder builder = DashScopeChatModel.builder()
             .apiKey(apiKey)

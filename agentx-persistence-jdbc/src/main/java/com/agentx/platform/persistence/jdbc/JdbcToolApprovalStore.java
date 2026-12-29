@@ -330,6 +330,64 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
     }
 
     @Override
+    public List<ToolApproval> expirePendingBefore(
+        Instant cutoff,
+        Instant expiredAt,
+        int limit
+    ) {
+        if (cutoff == null || expiredAt == null) {
+            throw new IllegalArgumentException("cutoff and expiredAt are required");
+        }
+        if (limit < 1) {
+            return List.of();
+        }
+        List<ToolApproval> expired = new ArrayList<>();
+        for (int scanned = 0; scanned < limit; scanned++) {
+            List<String> candidates = jdbc.query(
+                """
+                    SELECT approval_id
+                    FROM agentx_tool_approval
+                    WHERE status = ? AND created_at <= ?
+                    ORDER BY created_at, approval_id
+                    LIMIT 1
+                    """,
+                (resultSet, rowNumber) -> resultSet.getString(1),
+                ToolApprovalStatus.PENDING.name(), JdbcValues.timestamp(cutoff)
+            );
+            if (candidates.isEmpty()) {
+                break;
+            }
+            String approvalId = candidates.get(0);
+            ToolApproval expiredRow = transactions.execute(status -> {
+                String runId = lockRunOfApproval(approvalId);
+                int updated = jdbc.update(
+                    """
+                        UPDATE agentx_tool_approval
+                        SET status = ?, decided_at = ?
+                        WHERE approval_id = ? AND status = ? AND created_at <= ?
+                        """,
+                    ToolApprovalStatus.EXPIRED.name(), JdbcValues.timestamp(expiredAt),
+                    approvalId, ToolApprovalStatus.PENDING.name(),
+                    JdbcValues.timestamp(cutoff)
+                );
+                if (updated != 1) {
+                    return null;
+                }
+                ToolApproval row = require(approvalId);
+                JdbcRunEvents.appendApproval(
+                    jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                    row.approvalId(), row.toolCallId(), row.toolName(),
+                    "expired", expiredAt);
+                return row;
+            });
+            if (expiredRow != null) {
+                expired.add(expiredRow);
+            }
+        }
+        return expired;
+    }
+
+    @Override
     public ToolApproval cancel(String approvalId, Instant cancelledAt) {
         return transitionPending(approvalId, ToolApprovalStatus.CANCELLED, cancelledAt);
     }

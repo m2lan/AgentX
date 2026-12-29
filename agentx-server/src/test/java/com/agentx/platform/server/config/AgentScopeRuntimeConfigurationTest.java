@@ -10,6 +10,7 @@ import com.agentx.platform.core.tool.ToolResult;
 import com.agentx.platform.core.runtime.RuntimeRequest;
 import com.agentx.platform.runtime.agentscope.AgentScopeRuntime;
 import com.agentx.platform.runtime.agentscope.ModelRegistry;
+import com.agentx.platform.runtime.agentscope.OpenAiCompatibleChatModel;
 import com.agentx.platform.server.AgentxPlatformApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -154,6 +155,64 @@ class AgentScopeRuntimeConfigurationTest {
         assertEquals("qwen-plus", registry.require(null).model().getModelName());
         assertEquals(5, registry.require("default").maxIters());
         assertEquals(2, registry.require("default").maxRetries());
+    }
+
+    @Test
+    void openAiCompatibleAndDashScopeProvidersCanBeRegisteredTogether() {
+        AgentModelsProperties properties = new AgentModelsProperties();
+        properties.setModelRefs(List.of("default", "gateway"));
+        Map<String, AgentModelsProperties.ModelConfig> models = new LinkedHashMap<>();
+        models.put("default", modelConfig("qwen-plus", "synthetic-dashscope-key", null));
+        AgentModelsProperties.ModelConfig gateway =
+            modelConfig("gateway-model", "synthetic-gateway-key", null);
+        gateway.setProvider("openai-compatible");
+        gateway.setBaseUrl("http://127.0.0.1:9/v1");
+        gateway.setMaxIters(3);
+        gateway.setMaxRetries(2);
+        models.put("gateway", gateway);
+        properties.setModels(models);
+
+        ModelRegistry registry = AgentScopeRuntimeConfiguration.buildModelRegistry(
+            properties, new StandardEnvironment(),
+            "", "qwen-plus", "", 4, 1);
+
+        assertEquals(List.of("default", "gateway"), List.copyOf(registry.refs()));
+        assertEquals("qwen-plus", registry.require("default").model().getModelName());
+        OpenAiCompatibleChatModel compatible = assertInstanceOf(
+            OpenAiCompatibleChatModel.class, registry.require("gateway").model());
+        assertEquals("gateway-model", compatible.getModelName());
+        assertEquals(3, registry.require("gateway").maxIters());
+        assertEquals(2, registry.require("gateway").maxRetries());
+    }
+
+    @Test
+    void openAiCompatibleProviderRequiresBaseUrlAndKnownProvider() {
+        AgentModelsProperties properties = new AgentModelsProperties();
+        properties.setModelRefs(List.of("default", "gateway"));
+        Map<String, AgentModelsProperties.ModelConfig> models = new LinkedHashMap<>();
+        models.put("default", modelConfig("qwen-plus", "synthetic-key", null));
+        AgentModelsProperties.ModelConfig gateway =
+            modelConfig("gateway-model", "synthetic-key", null);
+        gateway.setProvider("openai-compatible");
+        gateway.setBaseUrl(" ");
+        models.put("gateway", gateway);
+        properties.setModels(models);
+
+        IllegalStateException missingBaseUrl = assertThrows(
+            IllegalStateException.class,
+            () -> AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1));
+        assertTrue(missingBaseUrl.getMessage().contains("base-url is required"));
+
+        gateway.setBaseUrl("http://127.0.0.1:9/v1");
+        gateway.setProvider("not-a-provider");
+        IllegalStateException unknown = assertThrows(
+            IllegalStateException.class,
+            () -> AgentScopeRuntimeConfiguration.buildModelRegistry(
+                properties, new StandardEnvironment(),
+                "", "qwen-plus", "", 4, 1));
+        assertTrue(unknown.getMessage().contains("Unsupported model provider"));
     }
 
     private static AgentModelsProperties.ModelConfig modelConfig(

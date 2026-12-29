@@ -14,6 +14,7 @@ import com.agentx.platform.core.runtime.ConversationTurn;
 import com.agentx.platform.core.runtime.ModelUsage;
 import com.agentx.platform.core.runtime.RuntimeOutput;
 import com.agentx.platform.core.runtime.RuntimeRequest;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.RunEvent;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -354,6 +356,11 @@ public final class RunService {
                             failed.toolCallId(), failed.toolName(), TOOL_CALL_FAILED_ERROR);
                     } else if (output instanceof RuntimeOutput.ApprovalSuspended suspended) {
                         suspendedApproval.set(suspended.approvalId());
+                    } else if (output instanceof RuntimeOutput.RetrievalCompleted retrieval) {
+                        appendWithLease(running, workerId, () ->
+                            runs.appendRetrievalCompleted(
+                                running.runId(), workerId, retrieval.toolCallId(),
+                                retrieval.citations(), clock.instant()));
                     } else if (output instanceof ModelUsage usage) {
                         appendWithLease(running, workerId, () -> runs.appendModelUsage(
                             running.runId(), workerId, usage, clock.instant()));
@@ -611,6 +618,59 @@ public final class RunService {
     public List<RunEvent> events(Principal principal, String runId) {
         requireOwned(principal, runId);
         return runs.events(runId);
+    }
+
+    /**
+     * Reconstructs ordered, already-public citations from the run event journal.
+     * Only locating metadata and bounded excerpts were persisted.
+     */
+    public List<RetrievalCitation> citations(String runId) {
+        List<RetrievalCitation> citations = new ArrayList<>();
+        for (RunEvent event : runs.events(runId)) {
+            if (!RunEventTypes.RETRIEVAL_COMPLETED.equals(event.type())
+                || event.data() == null) {
+                continue;
+            }
+            Object value = event.data().get("citations");
+            if (!(value instanceof List<?> items)) {
+                continue;
+            }
+            for (Object item : items) {
+                if (!(item instanceof Map<?, ?> map)) {
+                    continue;
+                }
+                RetrievalCitation citation = citation(map);
+                if (citation != null) {
+                    citations.add(citation);
+                }
+            }
+        }
+        return List.copyOf(citations);
+    }
+
+    private static RetrievalCitation citation(Map<?, ?> map) {
+        Object score = map.get("score");
+        if (!(score instanceof Number number)) {
+            return null;
+        }
+        try {
+            return new RetrievalCitation(
+                text(map.get("kbId")),
+                text(map.get("documentId")),
+                text(map.get("documentName")),
+                text(map.get("chunkId")),
+                map.get("parentChunkId") == null ? null : text(map.get("parentChunkId")),
+                text(map.get("headingPath")),
+                text(map.get("locator")),
+                number.doubleValue(),
+                text(map.get("excerpt")));
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     public List<RunEvent> eventsAfter(Principal principal, String runId, long afterSequence) {

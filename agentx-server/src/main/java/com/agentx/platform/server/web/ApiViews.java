@@ -9,6 +9,8 @@ import com.agentx.platform.core.audit.ToolCallAuditToolSummary;
 import com.agentx.platform.core.execution.WriteExecutionRecord;
 import com.agentx.platform.core.session.AgentSession;
 import com.agentx.platform.protocol.RunView;
+import com.agentx.platform.protocol.KnowledgeCitationView;
+import com.agentx.platform.core.runtime.RetrievalCitation;
 import com.agentx.platform.protocol.SessionView;
 import com.agentx.platform.protocol.ToolApprovalView;
 import com.agentx.platform.protocol.ToolCallAuditView;
@@ -18,6 +20,7 @@ import com.agentx.platform.protocol.ToolCallAuditBucketView;
 import com.agentx.platform.protocol.ToolCallAuditTimelineView;
 import com.agentx.platform.protocol.WriteExecutionView;
 
+import java.util.List;
 import java.util.Locale;
 
 final class ApiViews {
@@ -40,6 +43,10 @@ final class ApiViews {
     }
 
     static RunView run(AgentRun run) {
+        return run(run, List.of());
+    }
+
+    static RunView run(AgentRun run, List<RetrievalCitation> citations) {
         return new RunView(
             run.runId(),
             run.sessionId(),
@@ -48,7 +55,17 @@ final class ApiViews {
             run.error(),
             run.createdAt(),
             run.completedAt(),
-            run.agentVersion()
+            run.agentVersion(),
+            citations == null ? List.of() : citations.stream()
+                .map(citation -> new KnowledgeCitationView(
+                    citation.documentId(),
+                    citation.documentName(),
+                    citation.chunkId(),
+                    citation.parentChunkId(),
+                    citation.headingPath(),
+                    citation.locator(),
+                    citation.excerpt()))
+                .toList()
         );
     }
 

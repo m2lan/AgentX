@@ -41,6 +41,10 @@ const pageLabel = computed(() => {
       return 'Agent 管理';
     case 'agent-detail':
       return 'Agent 配置';
+    case 'knowledge-bases':
+      return '知识库';
+    case 'knowledge-base-detail':
+      return '知识库详情';
     case 'approvals':
       return '审批';
     case 'audit':
@@ -78,6 +82,10 @@ async function signOutApprover(): Promise<void> {
         <template v-if="isAdmin">
           <router-link to="/" data-testid="nav-workbench">工作台</router-link>
           <router-link to="/agents" data-testid="nav-agents">Agent 管理</router-link>
+          <router-link
+            to="/knowledge-bases"
+            data-testid="nav-knowledge-bases"
+          >知识库</router-link>
           <router-link
             v-if="canReadAudit"
             to="/audit"

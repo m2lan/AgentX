@@ -3,7 +3,9 @@ package com.agentx.platform.server.runtime;
 import com.agentx.platform.core.policy.ConnectorAccessPolicy;
 import com.agentx.platform.core.policy.PolicyEnforcedReadOnlyToolProvider;
 import com.agentx.platform.core.policy.PolicyEnforcedWriteToolProvider;
+import com.agentx.platform.knowledge.search.KnowledgeSearchToolProvider;
 import com.agentx.platform.core.tool.ManagedAgentReadOnlyTools;
+import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.WriteToolProvider;
 
@@ -24,9 +26,29 @@ public final class RuntimeToolChain {
         List<WriteToolProvider> writeProviders,
         ConnectorAccessPolicy accessPolicy
     ) {
-        this.readOnly = ManagedAgentReadOnlyTools.enforce(
+        this(readOnlyProviders, writeProviders, accessPolicy, null);
+    }
+
+    public RuntimeToolChain(
+        List<ReadOnlyToolProvider> readOnlyProviders,
+        List<WriteToolProvider> writeProviders,
+        ConnectorAccessPolicy accessPolicy,
+        KnowledgeSearchToolProvider knowledgeProvider
+    ) {
+        ReadOnlyToolProvider hostTools = ManagedAgentReadOnlyTools.enforce(
             PolicyEnforcedReadOnlyToolProvider.enforce(
                 combineReadOnly(readOnlyProviders), accessPolicy));
+        if (knowledgeProvider == null) {
+            this.readOnly = hostTools;
+        } else {
+            ReadOnlyToolProvider knowledge =
+                PolicyEnforcedReadOnlyToolProvider.enforce(knowledgeProvider, accessPolicy);
+            this.readOnly = request -> {
+                List<ReadOnlyTool> tools = new java.util.ArrayList<>(hostTools.toolsFor(request));
+                tools.addAll(knowledge.toolsFor(request));
+                return tools;
+            };
+        }
         this.writeTools = PolicyEnforcedWriteToolProvider.enforce(
             combineWrite(writeProviders), accessPolicy);
     }
