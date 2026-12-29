@@ -10,6 +10,8 @@ import {
 } from '../lib/embed';
 import { session } from '../stores/session';
 
+const TOKEN_REFRESH_SKEW_MS = 30_000;
+
 const router = useRouter();
 const client = ref<AgentXEmbedClient | null>(null);
 const items = ref<ToolApprovalView[]>([]);
@@ -20,6 +22,8 @@ const error = ref('');
 const notice = ref('');
 const busyId = ref<string | null>(null);
 const reasons = reactive<Record<string, string>>({});
+let clientExpiresAt: number | null = null;
+let lazyClient: Promise<AgentXEmbedClient> | null = null;
 
 function describeError(caught: unknown): string {
   if (caught instanceof AgentXEmbedError) {
@@ -34,19 +38,54 @@ function describeError(caught: unknown): string {
   return '审批请求失败';
 }
 
-async function ensureClient(): Promise<AgentXEmbedClient> {
-  if (client.value) return client.value;
-  if (!session.approver) {
-    await router.push('/approvals/login');
-    throw new Error('No approver session');
+function isClientFresh(): boolean {
+  if (!client.value) return false;
+  if (clientExpiresAt === null || Number.isNaN(clientExpiresAt)) return true;
+  return Date.now() < clientExpiresAt - TOKEN_REFRESH_SKEW_MS;
+}
+
+async function ensureClient(forceRefresh = false): Promise<AgentXEmbedClient> {
+  if (!forceRefresh && isClientFresh()) {
+    return client.value!;
   }
-  const issued = await issueApproverToken(session.approver.csrfToken);
-  const created = new AgentXEmbedClient({
-    baseUrl: window.location.origin,
-    token: issued.token,
-  });
-  client.value = created;
-  return created;
+  if (forceRefresh) {
+    client.value = null;
+    clientExpiresAt = null;
+    lazyClient = null;
+  }
+  if (!lazyClient) {
+    lazyClient = (async () => {
+      if (!session.approver) {
+        await router.push('/approvals/login');
+        throw new ConsoleApiError(401, 'unauthenticated', '审批会话已过期，请重新登录');
+      }
+      const issued = await issueApproverToken(session.approver.csrfToken);
+      const parsedExpiry = Date.parse(issued.expiresAt);
+      clientExpiresAt = Number.isFinite(parsedExpiry) ? parsedExpiry : null;
+      const created = new AgentXEmbedClient({
+        baseUrl: window.location.origin,
+        token: issued.token,
+      });
+      client.value = created;
+      return created;
+    })().finally(() => { lazyClient = null; });
+  }
+  return lazyClient;
+}
+
+async function withFreshClient<T>(
+  operation: (active: AgentXEmbedClient) => Promise<T>,
+): Promise<T> {
+  const active = await ensureClient(false);
+  try {
+    return await operation(active);
+  } catch (caught) {
+    if (caught instanceof AgentXEmbedError && caught.status === 401) {
+      const refreshed = await ensureClient(true);
+      return operation(refreshed);
+    }
+    throw caught;
+  }
 }
 
 async function load(reset = true): Promise<void> {
@@ -57,11 +96,10 @@ async function load(reset = true): Promise<void> {
     loadingMore.value = true;
   }
   try {
-    const active = await ensureClient();
-    const page = await active.listPendingApprovals({
+    const page = await withFreshClient((active) => active.listPendingApprovals({
       limit: 50,
       cursor: reset ? undefined : nextCursor.value ?? undefined,
-    });
+    }));
     items.value = reset ? page.items : [...items.value, ...page.items];
     nextCursor.value = page.nextCursor;
     for (const item of items.value) {
@@ -85,12 +123,11 @@ async function decide(item: ToolApprovalView, approval: boolean): Promise<void> 
   notice.value = '';
   busyId.value = item.approvalId;
   try {
-    const active = await ensureClient();
     const reason = (reasons[item.approvalId] ?? '').trim();
     const options = reason ? { reason } : {};
-    const result = approval
-      ? await active.approve(item.runId, item.approvalId, options)
-      : await active.reject(item.runId, item.approvalId, options);
+    const result = await withFreshClient((active) => approval
+      ? active.approve(item.runId, item.approvalId, options)
+      : active.reject(item.runId, item.approvalId, options));
     notice.value = approval
       ? `已批准 ${result.toolName}（${result.approvalId}），当前票数 ${result.approvalsReceived}/${result.requiredApprovals}，状态 ${result.status}`
       : `已拒绝 ${result.toolName}（${result.approvalId}），状态 ${result.status}`;

@@ -1,10 +1,13 @@
 package com.agentx.platform.server.console;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.ConsoleProperties;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -15,7 +18,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -36,23 +41,54 @@ public class ConsoleSessionService {
     private static final Pattern SIMPLE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$");
     private static final Pattern USERNAME =
         Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._@+~-]{0,63}$");
+    private static final int MAX_SESSIONS = 256;
+    private static final int MAX_LOGIN_FAILURES = 5;
+    private static final int MAX_FAILURE_TRACKERS = 1024;
+    private static final Duration LOGIN_FAILURE_WINDOW = Duration.ofMinutes(5);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     private final ConsoleProperties properties;
     private final Clock clock;
     private final EmbedTokenService tokenService;
+    private final RoleCatalog roleCatalog;
     private final Map<String, AdminSession> admins = new ConcurrentHashMap<>();
     private final Map<String, ApproverSession> approvers = new ConcurrentHashMap<>();
+    private final Map<String, LoginFailure> loginFailures = new ConcurrentHashMap<>();
 
     public ConsoleSessionService(
         ConsoleProperties properties,
         Clock clock,
         EmbedTokenService tokenService
     ) {
+        this(properties, clock, tokenService, (RoleCatalog) null);
+    }
+
+    @Autowired
+    public ConsoleSessionService(
+        ConsoleProperties properties,
+        Clock clock,
+        EmbedTokenService tokenService,
+        ObjectProvider<RoleCatalog> roleCatalogProvider
+    ) {
+        this(
+            properties,
+            clock,
+            tokenService,
+            roleCatalogProvider == null ? null : roleCatalogProvider.getIfAvailable()
+        );
+    }
+
+    public ConsoleSessionService(
+        ConsoleProperties properties,
+        Clock clock,
+        EmbedTokenService tokenService,
+        RoleCatalog roleCatalog
+    ) {
         this.properties = properties;
         this.clock = clock;
         this.tokenService = tokenService;
+        this.roleCatalog = roleCatalog;
         normalizeApprovers();
         validateConfiguration();
     }
@@ -71,6 +107,10 @@ public class ConsoleSessionService {
 
     public AdminSession loginAdmin(String username, String password) {
         requireEnabled();
+        Instant now = clock.instant();
+        purgeExpired(now);
+        String failureKey = "admin:" + normalizeFailureKey(username);
+        checkLoginNotRateLimited(failureKey, now);
         ConsoleProperties.PilotAdmin admin = properties.getAdmin();
         boolean usernameMatches = constantTimeEquals(
             username == null ? "" : username, admin.getUsername() == null ? "" : admin.getUsername());
@@ -78,10 +118,14 @@ public class ConsoleSessionService {
             password == null ? "" : password,
             admin.getPassword() == null ? "" : admin.getPassword());
         if (!usernameMatches || !passwordMatches) {
+            recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid console credentials");
         }
-        Instant now = clock.instant();
-        purgeExpired(now);
+        loginFailures.remove(failureKey);
+        if (admins.size() >= MAX_SESSIONS) {
+            throw PlatformException.tooManyRequests(
+                "Too many active console sessions; retry later");
+        }
         String id = randomToken();
         String csrf = randomToken();
         AdminSession session = new AdminSession(
@@ -127,6 +171,10 @@ public class ConsoleSessionService {
 
     public ApproverSession loginApprover(String username, String password) {
         requireEnabled();
+        Instant now = clock.instant();
+        purgeExpired(now);
+        String failureKey = "approver:" + normalizeFailureKey(username);
+        checkLoginNotRateLimited(failureKey, now);
         ConsoleProperties.PilotApprover matched = null;
         for (ConsoleProperties.PilotApprover candidate : properties.getApprovers()) {
             boolean usernameMatches = constantTimeEquals(
@@ -140,10 +188,14 @@ public class ConsoleSessionService {
             }
         }
         if (matched == null) {
+            recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid approver credentials");
         }
-        Instant now = clock.instant();
-        purgeExpired(now);
+        loginFailures.remove(failureKey);
+        if (approvers.size() >= MAX_SESSIONS) {
+            throw PlatformException.tooManyRequests(
+                "Too many active console sessions; retry later");
+        }
         String id = randomToken();
         String csrf = randomToken();
         ApproverSession session = new ApproverSession(
@@ -210,7 +262,7 @@ public class ConsoleSessionService {
             session.workspaceId(),
             session.externalUserId(),
             session.agentId(),
-            900,
+            properties.getApproverTokenTtlSeconds(),
             List.of("approver")
         );
         return new IssuedDebugToken(
@@ -254,6 +306,42 @@ public class ConsoleSessionService {
     private void purgeExpired(Instant now) {
         admins.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
         approvers.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
+        loginFailures.entrySet().removeIf(entry ->
+            !entry.getValue().windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now));
+    }
+
+    private void checkLoginNotRateLimited(String failureKey, Instant now) {
+        LoginFailure failure = loginFailures.get(failureKey);
+        if (failure != null
+            && failure.windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now)
+            && failure.count() >= MAX_LOGIN_FAILURES) {
+            throw PlatformException.tooManyRequests(
+                "Too many failed login attempts; retry later");
+        }
+    }
+
+    private void recordLoginFailure(String failureKey, Instant now) {
+        if (!loginFailures.containsKey(failureKey) && loginFailures.size() >= MAX_FAILURE_TRACKERS) {
+            loginFailures.entrySet().stream()
+                .min(Comparator.comparing(entry -> entry.getValue().windowStart()))
+                .map(Map.Entry::getKey)
+                .ifPresent(loginFailures::remove);
+        }
+        loginFailures.compute(failureKey, (key, existing) -> {
+            if (existing == null
+                || !existing.windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now)) {
+                return new LoginFailure(now, 1);
+            }
+            return new LoginFailure(existing.windowStart(), existing.count() + 1);
+        });
+    }
+
+    private static String normalizeFailureKey(String username) {
+        String value = trim(username).toLowerCase(Locale.ROOT);
+        if (value.length() > 64) {
+            return value.substring(0, 64);
+        }
+        return value;
     }
 
     private void normalizeApprovers() {
@@ -307,6 +395,17 @@ public class ConsoleSessionService {
             || properties.getDebugTokenTtlSeconds() > 3600) {
             throw new IllegalArgumentException(
                 "agentx.console.debug-token-ttl-seconds must be between 30 and 3600");
+        }
+        if (properties.getApproverTokenTtlSeconds() < 30
+            || properties.getApproverTokenTtlSeconds() > 3600) {
+            throw new IllegalArgumentException(
+                "agentx.console.approver-token-ttl-seconds must be between 30 and 3600");
+        }
+        if (!properties.getApprovers().isEmpty()
+            && roleCatalog != null
+            && !roleCatalog.allows("approver")) {
+            throw new IllegalArgumentException(
+                "agentx.security.allowed-roles must include 'approver' when console approvers are configured");
         }
         java.util.Set<String> names = new java.util.HashSet<>();
         for (ConsoleProperties.PilotApprover approver : properties.getApprovers()) {
@@ -392,5 +491,8 @@ public class ConsoleSessionService {
     }
 
     public record IssuedDebugToken(String token, Instant expiresAt, String externalUserId) {
+    }
+
+    private record LoginFailure(Instant windowStart, int count) {
     }
 }

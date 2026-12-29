@@ -37,8 +37,14 @@ public class AgentScopeRuntimeConfiguration {
         @Value("${agentx.agentscope.base-url:}") String baseUrl,
         @Value("${agentx.agentscope.system-prompt}") String systemPrompt,
         @Value("${agentx.agentscope.max-iters:4}") int maxIters,
-        @Value("${agentx.agentscope.max-retries:1}") int maxRetries
+        @Value("${agentx.agentscope.max-retries:1}") int maxRetries,
+        @Value("${agentx.agents.model-refs:default}") String modelRefs
     ) {
+        if (ConsoleConfiguration.parseModelRefs(modelRefs).size() > 1) {
+            throw new IllegalStateException(
+                "AgentScope runtime currently supports a single modelRef in "
+                    + "agentx.agents.model-refs; multi-model routing is not yet enabled");
+        }
         return createRuntime(
             ManagedAgentReadOnlyTools.enforce(
                 PolicyEnforcedReadOnlyToolProvider.enforce(

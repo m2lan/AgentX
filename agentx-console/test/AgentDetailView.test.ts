@@ -10,6 +10,7 @@ vi.mock('vue-router', () => ({
 
 const api = vi.hoisted(() => ({
   getAgent: vi.fn(),
+  getWorkspace: vi.fn(),
   listAgentVersions: vi.fn(),
   listAgentTools: vi.fn(),
   updateAgentDraft: vi.fn(),
@@ -66,6 +67,22 @@ describe('AgentDetailView', () => {
       approvalEntryAvailable: true,
     };
     api.getAgent.mockResolvedValue(agent());
+    api.getWorkspace.mockResolvedValue({
+      username: 'admin',
+      tenantId: 'tenant-a',
+      workspaceId: 'workspace-1',
+      modelOptions: ['default'],
+      connectors: {
+        httpEnabled: true,
+        httpReadOnlyTools: 1,
+        httpWriteTools: 1,
+        mcpEnabled: true,
+        mcpReadOnlyTools: 1,
+        mcpWriteTools: 0,
+      },
+      health: { databaseReachable: true, checkedAt: '2026-12-28T08:00:00Z' },
+      approvalEntryAvailable: true,
+    });
     api.listAgentVersions.mockResolvedValue({ items: [] });
     api.listAgentTools.mockResolvedValue({
       items: [
@@ -178,5 +195,58 @@ describe('AgentDetailView', () => {
     const wrapper = mountView();
     await flushPromises();
     expect(wrapper.find('[data-testid="tools-empty"]').text()).toContain('没有匹配');
+  });
+
+  it('loads model options from workspace and submits selected modelRef', async () => {
+    api.getWorkspace.mockResolvedValue({
+      username: 'admin',
+      tenantId: 'tenant-a',
+      workspaceId: 'workspace-1',
+      modelOptions: ['default', 'fast'],
+      connectors: {
+        httpEnabled: true,
+        httpReadOnlyTools: 1,
+        httpWriteTools: 1,
+        mcpEnabled: true,
+        mcpReadOnlyTools: 1,
+        mcpWriteTools: 0,
+      },
+      health: { databaseReachable: true, checkedAt: '2026-12-28T08:00:00Z' },
+      approvalEntryAvailable: true,
+    });
+    api.updateAgentDraft.mockResolvedValue(agent({
+      draft: { ...agent().draft, modelRef: 'fast', revision: 2 },
+    }));
+    const wrapper = mountView();
+    await flushPromises();
+
+    const options = wrapper.findAll('[data-testid="agent-model"] option')
+      .map((item) => (item.element as HTMLOptionElement).value);
+    expect(options).toEqual(['default', 'fast']);
+
+    await wrapper.find('[data-testid="agent-model"]').setValue('fast');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(api.updateAgentDraft).toHaveBeenCalledWith('agent-a', expect.objectContaining({
+      revision: 1,
+      modelRef: 'fast',
+    }), 'csrf-1');
+  });
+
+  it('lazily mounts DebugPanel and keeps it mounted across tab switches', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="debug-tab"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="tab-debug"]').trigger('click');
+    await flushPromises();
+    const debugTab = wrapper.find('[data-testid="debug-tab"]');
+    expect(debugTab.exists()).toBe(true);
+    expect(debugTab.isVisible()).toBe(true);
+
+    await wrapper.find('[data-testid="tab-config"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="debug-tab"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="debug-tab"]').attributes('style')).toContain('display: none');
   });
 });

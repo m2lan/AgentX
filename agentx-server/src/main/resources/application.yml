@@ -37,6 +37,7 @@ agentx:
         external-user-id: ${AGENTX_CONSOLE_APPROVER_EXTERNAL_USER_ID:}
     session-ttl-minutes: ${AGENTX_CONSOLE_SESSION_TTL_MINUTES:30}
     debug-token-ttl-seconds: ${AGENTX_CONSOLE_DEBUG_TOKEN_TTL_SECONDS:900}
+    approver-token-ttl-seconds: ${AGENTX_CONSOLE_APPROVER_TOKEN_TTL_SECONDS:900}
     cookie-secure: ${AGENTX_CONSOLE_COOKIE_SECURE:false}
     acceptance:
       enabled: ${AGENTX_CONSOLE_ACCEPTANCE_ENABLED:false}

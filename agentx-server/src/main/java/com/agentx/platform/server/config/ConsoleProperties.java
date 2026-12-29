@@ -19,6 +19,7 @@ public class ConsoleProperties {
     private List<PilotApprover> approvers = new ArrayList<>();
     private int sessionTtlMinutes = 30;
     private int debugTokenTtlSeconds = 900;
+    private int approverTokenTtlSeconds = 900;
     private boolean cookieSecure;
     private Acceptance acceptance = new Acceptance();
 
@@ -68,6 +69,14 @@ public class ConsoleProperties {
 
     public void setDebugTokenTtlSeconds(int debugTokenTtlSeconds) {
         this.debugTokenTtlSeconds = debugTokenTtlSeconds;
+    }
+
+    public int getApproverTokenTtlSeconds() {
+        return approverTokenTtlSeconds;
+    }
+
+    public void setApproverTokenTtlSeconds(int approverTokenTtlSeconds) {
+        this.approverTokenTtlSeconds = approverTokenTtlSeconds;
     }
 
     public boolean isCookieSecure() {

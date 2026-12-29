@@ -68,7 +68,11 @@ describe('ApprovalsView', () => {
       if (url === '/console/api/approvals/token' && init?.method === 'POST') {
         expect((init.headers as Record<string, string>)['X-AgentX-CSRF-Token'])
           .toBe('approver-csrf');
-        return jsonResponse({ token: 'embed-token', expiresAt: '2026-12-28T09:00:00Z', externalUserId: 'approver-1' });
+        return jsonResponse({
+          token: 'embed-token',
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
       }
       if (url.endsWith('/v1/approvals/pending?limit=50')) {
         return jsonResponse(queue);
@@ -101,7 +105,11 @@ describe('ApprovalsView', () => {
   it('refreshes the queue and shows a safe error after a conflict', async () => {
     const fetchMock = installFetch((url, init) => {
       if (url === '/console/api/approvals/token') {
-        return jsonResponse({ token: 'embed-token', expiresAt: '2026-12-28T09:00:00Z', externalUserId: 'approver-1' });
+        return jsonResponse({
+          token: 'embed-token',
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
       }
       if (url.endsWith('/v1/approvals/pending?limit=50')) {
         return jsonResponse(fetchMock.mock.calls.length > 2 ? [] : [pendingApproval]);
@@ -118,5 +126,66 @@ describe('ApprovalsView', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="approval-error"]').text()).toContain('Approval already decided');
     expect(wrapper.find('[data-testid="approvals-empty"]').exists()).toBe(true);
+  });
+
+  it('re-issues the approver token before calling the API when it is near expiry', async () => {
+    let tokenCount = 0;
+    installFetch((url, init) => {
+      if (url === '/console/api/approvals/token') {
+        tokenCount += 1;
+        return jsonResponse({
+          token: `embed-token-${tokenCount}`,
+          expiresAt: tokenCount === 1
+            ? new Date(Date.now() - 1_000).toISOString()
+            : new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
+      }
+      if (url.endsWith('/v1/approvals/pending?limit=50')) {
+        const auth = (init?.headers as Record<string, string>)?.Authorization;
+        expect(auth).toBe(`Bearer embed-token-${tokenCount}`);
+        return jsonResponse([pendingApproval]);
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    const wrapper = mount(ApprovalsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    expect(tokenCount).toBe(1);
+
+    await wrapper.find('[data-testid="approvals-refresh"]').trigger('click');
+    await flushPromises();
+    expect(tokenCount).toBe(2);
+    expect(wrapper.find('[data-testid="approval-item-apr-1"]').exists()).toBe(true);
+  });
+
+  it('re-issues the approver token and retries once after a 401 from the queue API', async () => {
+    let tokenCount = 0;
+    let queueCalls = 0;
+    installFetch((url) => {
+      if (url === '/console/api/approvals/token') {
+        tokenCount += 1;
+        return jsonResponse({
+          token: `embed-token-${tokenCount}`,
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+          externalUserId: 'approver-1',
+        });
+      }
+      if (url.endsWith('/v1/approvals/pending?limit=50')) {
+        queueCalls += 1;
+        if (queueCalls === 1) {
+          return jsonResponse({ code: 'unauthenticated', message: 'Expired token' }, 401);
+        }
+        return jsonResponse([pendingApproval]);
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+
+    const wrapper = mount(ApprovalsView, { global: { stubs: { RouterLink: true } } });
+    await flushPromises();
+    expect(tokenCount).toBe(2);
+    expect(queueCalls).toBe(2);
+    expect(wrapper.find('[data-testid="approval-item-apr-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="approval-error"]').exists()).toBe(false);
   });
 });

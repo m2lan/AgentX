@@ -122,8 +122,8 @@ public final class ConfiguredReadOnlyToolCatalog implements ReadOnlyToolCatalog 
             && !workspaces.contains(workspaceId)) {
             return false;
         }
-        if (agents != null && !agents.isEmpty()
-            && (agentId == null || !agents.contains(agentId))) {
+        if (agentId != null && agents != null && !agents.isEmpty()
+            && !agents.contains(agentId)) {
             return false;
         }
         return true;

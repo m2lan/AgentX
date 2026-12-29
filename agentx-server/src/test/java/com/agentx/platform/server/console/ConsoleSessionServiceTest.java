@@ -1,6 +1,7 @@
 package com.agentx.platform.server.console;
 
 import com.agentx.platform.core.auth.EmbedTokenService;
+import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.auth.SigningKey;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.ConsoleProperties;
@@ -110,6 +111,78 @@ class ConsoleSessionServiceTest {
         assertEquals(PlatformException.Code.NOT_FOUND, assertThrows(
             PlatformException.class,
             () -> service.requireAdmin(request(null, null), null, false)).code());
+    }
+
+    @Test
+    void approverTokenTtlIsConfigurableAndValidated() {
+        MutableClock clock = new MutableClock(NOW);
+        ConsoleProperties properties = properties();
+        properties.setApproverTokenTtlSeconds(120);
+        ConsoleSessionService service = new ConsoleSessionService(
+            properties, clock, tokenService(clock));
+        ConsoleSessionService.ApproverSession approver =
+            service.loginApprover("pilot-approver", "console-approver-password-2026");
+        ConsoleSessionService.IssuedDebugToken issued = service.issueApproverToken(approver);
+        assertEquals(NOW.plusSeconds(120), issued.expiresAt());
+
+        ConsoleProperties tooShort = properties();
+        tooShort.setApproverTokenTtlSeconds(10);
+        assertThrows(IllegalArgumentException.class,
+            () -> new ConsoleSessionService(tooShort, clock, tokenService(clock)));
+
+        ConsoleProperties tooLong = properties();
+        tooLong.setApproverTokenTtlSeconds(3601);
+        assertThrows(IllegalArgumentException.class,
+            () -> new ConsoleSessionService(tooLong, clock, tokenService(clock)));
+    }
+
+    @Test
+    void loginFailuresAreRateLimitedAndResetAfterSuccessOrWindow() {
+        MutableClock clock = new MutableClock(NOW);
+        ConsoleSessionService service = new ConsoleSessionService(
+            properties(), clock, tokenService(clock));
+
+        for (int i = 0; i < 5; i++) {
+            PlatformException failed = assertThrows(PlatformException.class,
+                () -> service.loginAdmin("pilot-admin", "wrong-password-123"));
+            assertEquals(PlatformException.Code.UNAUTHENTICATED, failed.code());
+        }
+        PlatformException limited = assertThrows(PlatformException.class,
+            () -> service.loginAdmin("pilot-admin", "console-admin-password-2026"));
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, limited.code());
+
+        clock.advance(Duration.ofMinutes(5));
+        ConsoleSessionService.AdminSession session =
+            service.loginAdmin("pilot-admin", "console-admin-password-2026");
+        assertNotNull(session.id());
+
+        for (int i = 0; i < 4; i++) {
+            assertThrows(PlatformException.class,
+                () -> service.loginApprover("pilot-approver", "wrong-password-123"));
+        }
+        assertNotNull(service.loginApprover("pilot-approver", "console-approver-password-2026"));
+        for (int i = 0; i < 5; i++) {
+            assertEquals(PlatformException.Code.UNAUTHENTICATED, assertThrows(
+                PlatformException.class,
+                () -> service.loginApprover("pilot-approver", "wrong-password-123")).code());
+        }
+        assertEquals(PlatformException.Code.TOO_MANY_REQUESTS, assertThrows(
+            PlatformException.class,
+            () -> service.loginApprover("pilot-approver", "wrong-password-123")).code());
+    }
+
+    @Test
+    void startupRejectsApproversWhenRoleCatalogExcludesApprover() {
+        MutableClock clock = new MutableClock(NOW);
+        ConsoleProperties properties = properties();
+        RoleCatalog withoutApprover = new RoleCatalog(List.of("auditor"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new ConsoleSessionService(
+                properties, clock, tokenService(clock), withoutApprover));
+
+        RoleCatalog withApprover = new RoleCatalog(List.of("approver", "auditor"));
+        assertNotNull(new ConsoleSessionService(
+            properties, clock, tokenService(clock), withApprover));
     }
 
     private static ConsoleProperties properties() {

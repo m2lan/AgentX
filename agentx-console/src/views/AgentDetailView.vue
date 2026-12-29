@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   getAgent,
+  getWorkspace,
   listAgentTools,
   listAgentVersions,
   publishAgent,
@@ -20,6 +21,7 @@ const agentId = computed(() => String(route.params.agentId));
 const agent = ref<AgentView | null>(null);
 const versions = ref<AgentVersion[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
+const modelOptions = ref<string[]>(['default']);
 const toolQuery = ref('');
 const loading = ref(true);
 const error = ref('');
@@ -31,6 +33,7 @@ const restoring = ref(false);
 const confirmingPublish = ref(false);
 const pendingRestore = ref<number | null>(null);
 const activeTab = ref<'config' | 'versions' | 'debug'>('config');
+const debugMounted = ref(false);
 const form = reactive({
   name: '',
   description: '',
@@ -38,6 +41,21 @@ const form = reactive({
   modelRef: 'default',
   tools: [] as string[],
 });
+
+const availableModels = computed(() => {
+  const options = [...modelOptions.value];
+  if (form.modelRef && !options.includes(form.modelRef)) {
+    options.push(form.modelRef);
+  }
+  return options.length > 0 ? options : ['default'];
+});
+
+function selectTab(tab: 'config' | 'versions' | 'debug'): void {
+  activeTab.value = tab;
+  if (tab === 'debug') {
+    debugMounted.value = true;
+  }
+}
 
 const filteredCatalog = computed(() => {
   const needle = toolQuery.value.trim().toLowerCase();
@@ -87,14 +105,18 @@ async function loadData(resetNotice = true): Promise<void> {
   conflict.value = '';
   if (resetNotice) notice.value = '';
   try {
-    const [detail, versionList, tools] = await Promise.all([
+    const [detail, versionList, tools, workspace] = await Promise.all([
       getAgent(agentId.value),
       listAgentVersions(agentId.value),
       listAgentTools(agentId.value),
+      getWorkspace(),
     ]);
     applyAgent(detail);
     versions.value = versionList.items;
     catalog.value = tools.items;
+    modelOptions.value = workspace?.modelOptions?.length
+      ? workspace.modelOptions
+      : ['default'];
   } catch (caught) {
     if (handleAuthError(caught)) return;
     error.value = caught instanceof ConsoleApiError ? caught.message : 'Agent 详情加载失败';
@@ -265,7 +287,7 @@ onMounted(() => { void loadData(); });
           :class="{ active: activeTab === 'config' }"
           :aria-selected="activeTab === 'config'"
           data-testid="tab-config"
-          @click="activeTab = 'config'"
+          @click="selectTab('config')"
         >配置与发布</button>
         <button
           type="button"
@@ -273,7 +295,7 @@ onMounted(() => { void loadData(); });
           :class="{ active: activeTab === 'versions' }"
           :aria-selected="activeTab === 'versions'"
           data-testid="tab-versions"
-          @click="activeTab = 'versions'"
+          @click="selectTab('versions')"
         >版本历史 <span class="tab-count">{{ versions.length }}</span></button>
         <button
           type="button"
@@ -281,7 +303,7 @@ onMounted(() => { void loadData(); });
           :class="{ active: activeTab === 'debug' }"
           :aria-selected="activeTab === 'debug'"
           data-testid="tab-debug"
-          @click="activeTab = 'debug'"
+          @click="selectTab('debug')"
         >调试</button>
       </div>
 
@@ -298,7 +320,7 @@ onMounted(() => { void loadData(); });
             <input id="agent-description" v-model="form.description" type="text" data-testid="agent-description" />
             <label for="agent-model">模型引用</label>
             <select id="agent-model" v-model="form.modelRef" data-testid="agent-model">
-              <option v-for="model in [form.modelRef, ...(form.modelRef === 'default' ? [] : [])]" :key="model" :value="model">{{ model }}</option>
+              <option v-for="model in availableModels" :key="model" :value="model">{{ model }}</option>
             </select>
             <label for="agent-prompt">系统提示词</label>
             <textarea id="agent-prompt" v-model="form.systemPrompt" data-testid="agent-prompt"></textarea>
@@ -438,7 +460,7 @@ onMounted(() => { void loadData(); });
         </div>
       </section>
 
-      <div v-else-if="activeTab === 'debug'" data-testid="debug-tab">
+      <div v-if="debugMounted" v-show="activeTab === 'debug'" data-testid="debug-tab">
         <DebugPanel
           :agent="agent"
           :csrf-token="csrfToken"

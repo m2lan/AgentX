@@ -1,21 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { getWorkspace } from '../api/console';
+import { getWorkspace, listConnectorCatalog } from '../api/console';
 import { ConsoleApiError } from '../api/http';
-import type { WorkspaceView } from '../api/types';
+import type { ToolCatalogItem, WorkspaceView } from '../api/types';
 import { session } from '../stores/session';
 
 const router = useRouter();
 const workspace = ref<WorkspaceView | null>(null);
+const catalog = ref<ToolCatalogItem[]>([]);
+const toolQuery = ref('');
 const loading = ref(true);
 const error = ref('');
+
+const filteredCatalog = computed(() => {
+  const needle = toolQuery.value.trim().toLowerCase();
+  if (!needle) return catalog.value;
+  return catalog.value.filter((item) => item.name.toLowerCase().includes(needle));
+});
+
+function sourceLabel(source: string): string {
+  if (source === 'mcp') return 'MCP';
+  if (source === 'openapi') return 'OpenAPI';
+  return 'HTTP';
+}
 
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    workspace.value = await getWorkspace();
+    const [workspaceData, catalogData] = await Promise.all([
+      getWorkspace(),
+      listConnectorCatalog(),
+    ]);
+    workspace.value = workspaceData;
+    catalog.value = catalogData.items;
     if (session.admin) {
       session.admin.approvalEntryAvailable = workspace.value.approvalEntryAvailable;
     }
@@ -115,6 +134,42 @@ onMounted(load);
             </span>
           </div>
         </div>
+      </section>
+      <section class="panel" data-testid="workbench-catalog">
+        <div class="panel-head">
+          <h2>连接器目录</h2>
+          <span class="muted small">{{ filteredCatalog.length }} 个工具</span>
+        </div>
+        <label for="workbench-tool-search">按工具名称搜索</label>
+        <input
+          id="workbench-tool-search"
+          v-model="toolQuery"
+          type="text"
+          title="按工具名称搜索"
+          data-testid="workbench-tool-search"
+        />
+        <p v-if="filteredCatalog.length === 0" class="empty-state" data-testid="workbench-tools-empty">
+          {{ catalog.length === 0 ? '当前工作区未配置连接器工具。' : '没有匹配的连接器工具。' }}
+        </p>
+        <table v-else data-testid="workbench-tools-table">
+          <thead>
+            <tr>
+              <th>工具名称</th>
+              <th>来源</th>
+              <th>访问类型</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in filteredCatalog" :key="`${item.source}:${item.name}`">
+              <td class="mono">{{ item.name }}</td>
+              <td>{{ sourceLabel(item.source) }}</td>
+              <td>
+                <span v-if="item.readOnly" class="badge ok">只读（可绑定）</span>
+                <span v-else class="badge warn">写（审批门禁）</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </section>
     </template>
   </div>

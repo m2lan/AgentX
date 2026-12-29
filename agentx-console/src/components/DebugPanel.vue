@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { issueDebugToken } from '../api/console';
 import { ConsoleApiError } from '../api/http';
 import type { AgentView } from '../api/types';
@@ -9,12 +10,16 @@ import {
   type RunEvent,
   type RunView,
 } from '../lib/embed';
+import { session } from '../stores/session';
+
+const TOKEN_REFRESH_SKEW_MS = 30_000;
 
 const props = defineProps<{
   agent: AgentView;
   csrfToken: string;
 }>();
 
+const router = useRouter();
 const client = ref<AgentXEmbedClient | null>(null);
 const runs = ref<RunView[]>([]);
 const selectedRunId = ref<string | null>(null);
@@ -32,6 +37,16 @@ const error = ref('');
 const notice = ref('');
 let abortController: AbortController | null = null;
 let lazyClient: Promise<AgentXEmbedClient> | null = null;
+let clientExpiresAt: number | null = null;
+let unmounted = false;
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  }
+});
 
 const published = computed(() => props.agent.published !== null);
 const canCancel = computed(() => selectedRun.value !== null
@@ -48,11 +63,35 @@ function describeError(caught: unknown): string {
   return '调试请求失败';
 }
 
-async function ensureClient(): Promise<AgentXEmbedClient> {
-  if (client.value) return client.value;
+function handleAuthError(caught: unknown): boolean {
+  if (caught instanceof ConsoleApiError && caught.status === 401) {
+    session.admin = null;
+    void router.push('/login');
+    return true;
+  }
+  return false;
+}
+
+function isClientFresh(): boolean {
+  if (!client.value) return false;
+  if (clientExpiresAt === null || Number.isNaN(clientExpiresAt)) return true;
+  return Date.now() < clientExpiresAt - TOKEN_REFRESH_SKEW_MS;
+}
+
+async function ensureClient(forceRefresh = false): Promise<AgentXEmbedClient> {
+  if (!forceRefresh && isClientFresh()) {
+    return client.value!;
+  }
+  if (forceRefresh) {
+    client.value = null;
+    clientExpiresAt = null;
+    lazyClient = null;
+  }
   if (!lazyClient) {
     lazyClient = (async () => {
       const issued = await issueDebugToken(props.agent.agentId, props.csrfToken);
+      const parsedExpiry = Date.parse(issued.expiresAt);
+      clientExpiresAt = Number.isFinite(parsedExpiry) ? parsedExpiry : null;
       // The embed token stays in memory for this component only.
       const created = new AgentXEmbedClient({
         baseUrl: window.location.origin,
@@ -63,6 +102,21 @@ async function ensureClient(): Promise<AgentXEmbedClient> {
     })().finally(() => { lazyClient = null; });
   }
   return lazyClient;
+}
+
+async function withFreshClient<T>(
+  operation: (active: AgentXEmbedClient) => Promise<T>,
+): Promise<T> {
+  const active = await ensureClient(false);
+  try {
+    return await operation(active);
+  } catch (caught) {
+    if (caught instanceof AgentXEmbedError && caught.status === 401) {
+      const refreshed = await ensureClient(true);
+      return operation(refreshed);
+    }
+    throw caught;
+  }
 }
 
 function upsertRun(run: RunView): void {
@@ -101,8 +155,7 @@ async function loadRuns(): Promise<void> {
   if (!published.value) return;
   loadingRuns.value = true;
   try {
-    const active = await ensureClient();
-    const page = await active.listOwnedRuns({ limit: 50 });
+    const page = await withFreshClient((active) => active.listOwnedRuns({ limit: 50 }));
     runs.value = page.items;
     if (selectedRunId.value === null) {
       selectedRunId.value = null;
@@ -112,6 +165,7 @@ async function loadRuns(): Promise<void> {
       if (current) selectedRun.value = current;
     }
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = describeError(caught);
   } finally {
     loadingRuns.value = false;
@@ -119,12 +173,11 @@ async function loadRuns(): Promise<void> {
 }
 
 async function replay(runId: string): Promise<void> {
-  const active = await ensureClient();
-  const persisted = await active.listEvents(runId, { after: 0 });
+  const persisted = await withFreshClient((active) => active.listEvents(runId, { after: 0 }));
   events.value = [];
   lastSequence.value = 0;
   for (const event of persisted) appendEvent(event);
-  const latest = await active.getRun(runId);
+  const latest = await withFreshClient((active) => active.getRun(runId));
   upsertRun(latest);
   selectedRunId.value = runId;
   selectedRun.value = latest;
@@ -138,32 +191,57 @@ async function selectRun(runId: string): Promise<void> {
   try {
     await replay(runId);
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = describeError(caught);
   }
 }
 
 async function streamRun(runId: string): Promise<void> {
-  const active = await ensureClient();
+  let active: AgentXEmbedClient;
+  try {
+    active = await ensureClient(false);
+  } catch (caught) {
+    if (handleAuthError(caught)) return;
+    error.value = describeError(caught);
+    return;
+  }
   abortController = new AbortController();
   streaming.value = true;
+  let streamUnauthorized = false;
   try {
     for await (const event of active.streamRun(runId, { signal: abortController.signal })) {
       appendEvent(event);
     }
   } catch (caught) {
-    if (!(caught instanceof DOMException && caught.name === 'AbortError')) {
+    if (caught instanceof AgentXEmbedError && caught.status === 401) {
+      streamUnauthorized = true;
+      client.value = null;
+      clientExpiresAt = null;
+    } else if (!(caught instanceof DOMException && caught.name === 'AbortError')) {
       error.value = `事件流中断：${describeError(caught)}。可使用“回放事件”读取服务端已持久化的事件。`;
     }
   } finally {
     streaming.value = false;
     abortController = null;
   }
+  if (unmounted) return;
+  if (streamUnauthorized) {
+    try {
+      await replay(runId);
+      return;
+    } catch (caught) {
+      if (handleAuthError(caught)) return;
+      error.value = `事件流中断：${describeError(caught)}。可使用“回放事件”读取服务端已持久化的事件。`;
+      return;
+    }
+  }
   try {
-    const latest = await active.getRun(runId);
+    const latest = await withFreshClient((clientRef) => clientRef.getRun(runId));
     upsertRun(latest);
     selectedRunId.value = runId;
     selectedRun.value = latest;
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     if (!error.value) error.value = describeError(caught);
   }
 }
@@ -178,12 +256,13 @@ async function startDebug(): Promise<void> {
   }
   sending.value = true;
   try {
-    const active = await ensureClient();
     if (!debugSessionId.value) {
-      const created = await active.createSession({ title: `console debug ${props.agent.agentId}` });
+      const created = await withFreshClient((active) =>
+        active.createSession({ title: `console debug ${props.agent.agentId}` }));
       debugSessionId.value = created.sessionId;
     }
-    const run = await active.startRun(debugSessionId.value, message);
+    const sessionId = debugSessionId.value;
+    const run = await withFreshClient((active) => active.startRun(sessionId, message));
     input.value = '';
     upsertRun(run);
     selectedRunId.value = run.runId;
@@ -194,6 +273,7 @@ async function startDebug(): Promise<void> {
     sending.value = false;
     await streamRun(run.runId);
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = describeError(caught);
   } finally {
     sending.value = false;
@@ -204,14 +284,15 @@ async function cancelRun(): Promise<void> {
   if (!selectedRunId.value) return;
   error.value = '';
   cancelling.value = true;
+  const runId = selectedRunId.value;
   try {
-    const active = await ensureClient();
-    const cancelled = await active.cancelRun(selectedRunId.value);
+    const cancelled = await withFreshClient((active) => active.cancelRun(runId));
     upsertRun(cancelled);
     if (abortController) abortController.abort();
-    await replay(selectedRunId.value);
+    await replay(runId);
     notice.value = `运行已取消：${cancelled.runId}`;
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = describeError(caught);
   } finally {
     cancelling.value = false;
@@ -226,6 +307,7 @@ async function replaySelected(): Promise<void> {
     await replay(selectedRunId.value);
     notice.value = '已从服务端回放事件';
   } catch (caught) {
+    if (handleAuthError(caught)) return;
     error.value = describeError(caught);
   } finally {
     replaying.value = false;
