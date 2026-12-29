@@ -9,6 +9,7 @@ import type {
   ConnectorPolicySimulationRequest,
   ConnectorPolicyView,
   ConsoleAuditPage,
+  ConsoleAuthConfig,
   ApproverSession,
   CreateAgentPayload,
   EmbedToken,
@@ -26,6 +27,7 @@ import type {
   KnowledgeChunkPage,
   KnowledgeChunk,
   KnowledgeSearchTestResult,
+  OperationsOverview,
 } from './types';
 
 const API = '/console/api';
@@ -436,4 +438,12 @@ export function searchKnowledgeBase(
     payload,
     { csrfToken: csrf },
   );
+}
+
+export function getOperationsOverview(): Promise<OperationsOverview> {
+  return request<OperationsOverview>('GET', `${API}/operations/overview`);
+}
+
+export function getAuthConfig(): Promise<ConsoleAuthConfig> {
+  return request<ConsoleAuthConfig>('GET', `${API}/auth/config`);
 }

@@ -3,6 +3,7 @@ package com.agentx.platform.server.config;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.AuditSiemCursorStore;
 import com.agentx.platform.core.audit.ToolCallAuditForwardService;
+import com.agentx.platform.core.operations.DeliveryStatusStore;
 import com.agentx.platform.server.audit.AuditSiemDeliveryService;
 import com.agentx.platform.server.audit.AuditSiemSettings;
 import com.agentx.platform.server.audit.AuditSiemScheduleSettings;
@@ -24,9 +25,12 @@ public class AuditSiemConfiguration {
     AuditSiemDeliveryService auditSiemDeliveryService(
         ToolCallAuditService audit,
         AuditSiemProperties properties,
-        ObjectMapper json
+        ObjectMapper json,
+        DeliveryStatusStore deliveryStatusStore,
+        Clock clock
     ) {
-        return new AuditSiemDeliveryService(audit, properties.toSettings(), json);
+        return new AuditSiemDeliveryService(
+            audit, properties.toSettings(), json, deliveryStatusStore, clock);
     }
 
     @Bean(initMethod = "start", destroyMethod = "close")

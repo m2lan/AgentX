@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { getAuthConfig } from '../api/console';
 import { ConsoleApiError } from '../api/http';
 import { loginAdmin } from '../stores/session';
 
@@ -9,6 +10,24 @@ const router = useRouter();
 const form = reactive({ username: '', password: '' });
 const error = ref('');
 const submitting = ref(false);
+const authConfig = reactive({
+  localEnabled: true,
+  oidcEnabled: false,
+  oidcDisplayName: '',
+});
+
+async function loadAuthConfig(): Promise<void> {
+  try {
+    const config = await getAuthConfig();
+    authConfig.localEnabled = config.localEnabled;
+    authConfig.oidcEnabled = config.oidcEnabled;
+    authConfig.oidcDisplayName = config.oidcDisplayName ?? '';
+  } catch {
+    // Keep the conservative local-login fallback when config cannot be read.
+  }
+}
+
+onMounted(() => { void loadAuthConfig(); });
 
 async function submit(): Promise<void> {
   error.value = '';
@@ -49,6 +68,7 @@ async function submit(): Promise<void> {
     <p class="muted small">
       试点管理员身份由服务端校验，登录后只获得同源 HttpOnly 会话；浏览器不会持有管理员 API Key。
     </p>
+    <template v-if="authConfig.localEnabled">
     <form @submit.prevent="submit">
       <label for="admin-username">用户名</label>
       <input
@@ -73,6 +93,20 @@ async function submit(): Promise<void> {
         </button>
       </div>
     </form>
+    </template>
+    <div v-if="authConfig.oidcEnabled" class="sso-login" data-testid="oidc-login-block">
+      <a
+        class="primary"
+        href="/console/api/auth/oidc/login"
+        data-testid="oidc-login"
+      >使用企业 SSO 登录<span v-if="authConfig.oidcDisplayName"> · {{ authConfig.oidcDisplayName }}</span></a>
+    </div>
+    <p
+      v-if="!authConfig.localEnabled && !authConfig.oidcEnabled"
+      class="notice error"
+      role="alert"
+      data-testid="login-unavailable"
+    >当前未启用可用的登录方式，请联系管理员。</p>
     <p class="login-note">
       需要审批？<router-link to="/approvals/login" data-testid="approver-login-link">使用独立审批人身份登录</router-link>
     </p>

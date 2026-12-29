@@ -36,16 +36,58 @@ public final class JdbcModelCostSummaryStore implements ModelCostSummaryStore {
     public ModelCostSummary summarize(Instant from, Instant to) {
         Objects.requireNonNull(from, "from");
         Objects.requireNonNull(to, "to");
-        List<String> payloads = jdbc.query(
+        return summarizeQuery(
             """
                 SELECT data_json FROM agentx_run_event
                  WHERE type = 'model.cost' AND occurred_at >= ? AND occurred_at < ?
                  ORDER BY occurred_at, run_id, sequence
                  LIMIT ?
                 """,
+            from, to);
+    }
+
+    @Override
+    public ModelCostSummary summarize(
+        String tenantId,
+        String workspaceId,
+        Instant from,
+        Instant to
+    ) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(workspaceId, "workspaceId");
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        List<String> payloads = jdbc.query(
+            """
+                SELECT e.data_json FROM agentx_run_event e
+                JOIN agentx_run r ON r.run_id = e.run_id
+                 WHERE e.type = 'model.cost' AND e.occurred_at >= ? AND e.occurred_at < ?
+                   AND r.tenant_id = ? AND r.workspace_id = ?
+                 ORDER BY e.occurred_at, e.run_id, e.sequence
+                 LIMIT ?
+                """,
+            (resultSet, rowNumber) -> resultSet.getString(1),
+            from.toEpochMilli(), to.toEpochMilli(), tenantId, workspaceId, MAX_EVENTS + 1
+        );
+        return aggregate(payloads, from, to, tenantId, workspaceId);
+    }
+
+    private ModelCostSummary summarizeQuery(String sql, Instant from, Instant to) {
+        List<String> payloads = jdbc.query(
+            sql,
             (resultSet, rowNumber) -> resultSet.getString(1),
             from.toEpochMilli(), to.toEpochMilli(), MAX_EVENTS + 1
         );
+        return aggregate(payloads, from, to, null, null);
+    }
+
+    private ModelCostSummary aggregate(
+        List<String> payloads,
+        Instant from,
+        Instant to,
+        String tenantId,
+        String workspaceId
+    ) {
         boolean truncated = payloads.size() > MAX_EVENTS;
         int count = Math.min(payloads.size(), MAX_EVENTS);
         TreeMap<Key, Accumulator> groups = new TreeMap<>();

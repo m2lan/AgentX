@@ -8,7 +8,11 @@ import {
 } from '../../agentx-embed.mjs';
 import { AGENTX_CHAT_TAG, type AgentXChatElement } from '../../agentx-chat.mjs';
 import { parseFrameConfig } from '../../agentx-frame-config.mjs';
-import { attachAgentXFrame } from '../../agentx-frame-host.mjs';
+import {
+  AGENTX_FRAME_SANDBOX,
+  attachAgentXFrame,
+} from '../../agentx-frame-host.mjs';
+import { AGENTX_CHAT_STYLES } from '../../agentx-chat.mjs';
 
 const client = new AgentXEmbedClient({ baseUrl: 'http://127.0.0.1:8080', token: 'short-lived' });
 
@@ -40,10 +44,12 @@ async function exercisePublicTypes(): Promise<void> {
     baseUrl: 'http://127.0.0.1:8080',
     token: 'short-lived',
     maxHeight: 900,
+    sandbox: AGENTX_FRAME_SANDBOX,
   });
   detach();
 
   const chat = document.createElement(AGENTX_CHAT_TAG) as AgentXChatElement;
+  if (!AGENTX_CHAT_STYLES.includes(':host')) throw new Error('missing chat styles');
   await chat.sendMessage('hello', { idempotencyKey: 'key-1' });
   chat.newSession();
 }

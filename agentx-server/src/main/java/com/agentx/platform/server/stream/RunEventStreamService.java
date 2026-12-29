@@ -24,11 +24,16 @@ import java.util.concurrent.atomic.AtomicLong;
  * broker and therefore safe across replicas. A later optimization can replace
  * the wake-up mechanism with Postgres NOTIFY or a message broker without
  * changing SSE event IDs or payloads.</p>
+ *
+ * <p>The optional PostgreSQL LISTEN/NOTIFY listener only wakes this pump
+ * early; the pump still reads run state first and then persisted events, and
+ * falls back to the poll interval whenever no notification arrives.</p>
  */
 @Service
 public class RunEventStreamService {
 
     private final RunService runs;
+    private final RunEventWakeup wakeup;
     private final long pollIntervalMs;
     private final ExecutorService streams = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "agentx-run-sse");
@@ -38,12 +43,14 @@ public class RunEventStreamService {
 
     public RunEventStreamService(
         RunService runs,
+        RunEventWakeup wakeup,
         @Value("${agentx.stream.poll-interval-ms:100}") long pollIntervalMs
     ) {
         if (pollIntervalMs < 10) {
             throw new IllegalArgumentException("agentx.stream.poll-interval-ms must be at least 10");
         }
         this.runs = runs;
+        this.wakeup = wakeup;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -90,25 +97,35 @@ public class RunEventStreamService {
     ) {
         try {
             emitter.send(SseEmitter.event().comment("connected"));
-            while (!closed.get()) {
-                // Read state before events: state and its terminal event commit
-                // atomically. Once a terminal state is observed, replay sees
-                // every event needed for that terminal transition.
-                AgentRun run = runs.requireOwned(principal, runId);
-                List<RunEvent> events = runs.eventsAfter(principal, runId, cursor.get());
-                for (RunEvent event : events) {
-                    if (typeFilter == null || typeFilter.equals(event.type())) {
-                        emitter.send(SseEmitter.event()
-                            .id(Long.toString(event.sequence()))
-                            .data(event));
+            try (RunEventWakeup.Watch watch = wakeup.watch(runId)) {
+                while (!closed.get()) {
+                    // Capture the generation before reading: a NOTIFY that
+                    // lands while we query must force another read instead of
+                    // being mistaken for "nothing new".
+                    long observed = watch.version();
+                    // Read state before events: state and its terminal event
+                    // commit atomically. Once a terminal state is observed,
+                    // replay sees every event needed for that transition.
+                    AgentRun run = runs.requireOwned(principal, runId);
+                    List<RunEvent> events = runs.eventsAfter(principal, runId, cursor.get());
+                    for (RunEvent event : events) {
+                        if (typeFilter == null || typeFilter.equals(event.type())) {
+                            emitter.send(SseEmitter.event()
+                                .id(Long.toString(event.sequence()))
+                                .data(event));
+                        }
+                        cursor.set(event.sequence());
                     }
-                    cursor.set(event.sequence());
+                    if (run.status().isTerminal()) {
+                        emitter.complete();
+                        return;
+                    }
+                    if (watch.version() == observed) {
+                        // Woken by LISTEN/NOTIFY, or the poll timeout when the
+                        // listener is disabled, disconnected or unsupported.
+                        watch.awaitChange(observed, pollIntervalMs);
+                    }
                 }
-                if (run.status().isTerminal()) {
-                    emitter.complete();
-                    return;
-                }
-                Thread.sleep(pollIntervalMs);
             }
             emitter.complete();
         } catch (InterruptedException e) {

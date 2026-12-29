@@ -101,7 +101,8 @@ class PostgresJdbcAcceptanceTest {
             "agentx_session", "agentx_run", "agentx_run_event",
             "agentx_run_idempotency", "agentx_tool_approval", "agentx_write_execution",
             "agentx_approval_checkpoint", "agentx_console_session",
-            "agentx_console_admin_audit", "agentx_connector_access_policy",
+            "agentx_console_admin_audit", "agentx_console_login_rate_limit",
+            "agentx_delivery_status", "agentx_connector_access_policy",
             "agentx_connector_access_policy_version",
             "agentx_knowledge_base", "agentx_knowledge_document",
             "agentx_knowledge_chunk", "agentx_knowledge_base_role",
@@ -540,6 +541,31 @@ class PostgresJdbcAcceptanceTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void consoleLoginRateLimiterIsSharedAcrossInstancesOnPostgres() {
+        JdbcConsoleLoginRateLimiter first = new JdbcConsoleLoginRateLimiter(jdbc);
+        JdbcConsoleLoginRateLimiter second = new JdbcConsoleLoginRateLimiter(jdbc);
+        Instant now = Instant.now();
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            JdbcConsoleLoginRateLimiter limiter = attempt % 2 == 1 ? first : second;
+            assertTrue(limiter.tryRecordAttempt("admin", "Shared.Admin", now),
+                "attempt " + attempt + " must be allowed");
+        }
+        assertFalse(second.tryRecordAttempt("admin", "shared.admin", now),
+            "the sixth attempt must be limited on another instance");
+        assertTrue(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_console_login_rate_limit", Integer.class) == 1);
+        String bucketKey = jdbc.queryForObject(
+            "SELECT bucket_key FROM agentx_console_login_rate_limit", String.class);
+        assertTrue(bucketKey.matches("[0-9a-f]{64}"));
+        assertFalse(bucketKey.toLowerCase().contains("shared"));
+        assertFalse(bucketKey.toLowerCase().contains("admin"));
+        first.clear("admin", "shared.admin");
+        assertEquals(0, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_console_login_rate_limit", Integer.class));
+        assertTrue(second.tryRecordAttempt("admin", "shared.admin", now));
     }
 
     private JdbcSchemaMigrator migrator() {

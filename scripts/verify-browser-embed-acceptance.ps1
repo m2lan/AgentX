@@ -6,17 +6,23 @@ Runs the real headless-browser acceptance for AgentX embed SDK and <agentx-chat>
 Starts the packaged Spring Boot server on a random loopback port with the Echo
 runtime and a temporary SQLite database. A temporary static origin is allowed
 through CORS. The Node harness obtains a short-lived embed token through the
-admin API, starts a throwaway headless Edge/Chrome profile, and checks that:
+admin API, starts a throwaway headless Chromium-compatible or Firefox profile,
+and checks that:
 - AgentXEmbedClient creates a session, starts a run, consumes SSE, waits for
   the terminal state, lists events and sees the expected echo reply;
 - <agentx-chat> renders a dark theme, sends a message through its own form,
   receives agentx-run-complete, and renders both bubbles with the reply.
+Two scenarios run: the baseline page without a CSP header and a strict-CSP
+page served with a real Content-Security-Policy response header (no
+unsafe-inline/unsafe-eval) plus a sandboxed iframe. Both scenarios assert
+zero securitypolicyviolation events in the host page and iframe.
 The token is passed in a URL fragment, cleared by the page, and never printed.
 #>
 [CmdletBinding()]
 param(
     [string]$ServerJar = '',
     [string]$BrowserPath = '',
+    [string]$BrowserKind = '',
     [string]$Message = 'hello browser sdk',
     [string]$ExpectedReply = '',
     [int]$TimeoutSeconds = 90
@@ -53,7 +59,14 @@ if (-not $BrowserPath) {
     $BrowserPath = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
 if (-not $BrowserPath -or -not (Test-Path $BrowserPath)) {
-    throw 'No Edge/Chrome executable found; pass -BrowserPath to a Chromium-compatible browser.'
+    throw 'No browser executable found; pass -BrowserPath to an Edge/Chrome/Firefox executable.'
+}
+if ([string]::IsNullOrWhiteSpace($BrowserKind)) {
+    $browserName = [System.IO.Path]::GetFileNameWithoutExtension($BrowserPath)
+    $BrowserKind = if ($browserName -match 'firefox') { 'firefox' } else { 'chromium' }
+}
+if ($BrowserKind -notin @('chromium', 'firefox')) {
+    throw "BrowserKind must be 'chromium' or 'firefox', got '$BrowserKind'."
 }
 
 function Get-LoopbackPort {
@@ -93,7 +106,9 @@ $env:AGENTX_EXPECTED_REPLY = $ExpectedReply
 $env:AGENTX_BROWSER_PORT = "$browserPort"
 $env:AGENTX_BROWSER_PATH = $BrowserPath
 $env:AGENTX_BROWSER_NAME = [System.IO.Path]::GetFileNameWithoutExtension($BrowserPath)
-$env:AGENTX_BROWSER_TIMEOUT_MS = '60000'
+$env:AGENTX_BROWSER_KIND = $BrowserKind
+$env:AGENTX_BROWSER_SCENARIOS = 'baseline,strict-csp'
+$env:AGENTX_BROWSER_TIMEOUT_MS = '90000'
 
 $server = $null
 try {
@@ -122,10 +137,17 @@ try {
         # Print the complete safe acceptance log so the success marker and
         # final browser summary remain visible to callers such as the matrix
         # wrapper even as the number of checks grows.
-        Get-Content $hostLog | ForEach-Object { $_ }
+    Get-Content $hostLog | ForEach-Object { $_ }
     }
     if ($nodeExit -ne 0) {
-        throw "Browser embed SDK acceptance failed with exit code $nodeExit"
+        $detail = ''
+        if (Test-Path $hostLog) {
+            $detail = Get-Content $hostLog |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                Select-Object -Last 1
+        }
+        $suffix = if ($detail) { ": $detail" } else { '' }
+        throw "Browser embed SDK acceptance failed with exit code $nodeExit$suffix"
     }
 } finally {
     if ($server -and -not $server.HasExited) {

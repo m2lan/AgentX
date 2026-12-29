@@ -142,7 +142,8 @@ public final class AuditSiemScheduler implements AutoCloseable {
                 lastError = null;
                 return new Tick(0, false, false);
             }
-            int delivered = delivery.deliverPage(rows);
+            int delivered = delivery.deliverPage(
+                schedule.tenantId(), schedule.workspaceId(), rows);
             String nextCursor = ToolCallAuditForwardService.cursorOf(rows.get(rows.size() - 1));
             boolean committed = cursors.complete(owner, nextCursor, clock.instant());
             if (!committed) {

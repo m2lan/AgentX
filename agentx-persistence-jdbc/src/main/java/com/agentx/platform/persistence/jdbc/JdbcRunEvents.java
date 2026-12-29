@@ -1,5 +1,6 @@
 package com.agentx.platform.persistence.jdbc;
 
+import com.agentx.platform.core.event.RunEventNotifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -25,6 +26,7 @@ final class JdbcRunEvents {
     static void append(
         JdbcTemplate jdbc,
         ObjectMapper json,
+        RunEventNotifier notifier,
         String runId,
         String type,
         Instant occurredAt,
@@ -45,6 +47,7 @@ final class JdbcRunEvents {
                 """,
             runId, sequence, type, JdbcValues.timestamp(occurredAt), text, error, writeData(json, data)
         );
+        hintSubscribers(notifier, runId);
     }
 
     /**
@@ -54,6 +57,7 @@ final class JdbcRunEvents {
     static void appendApproval(
         JdbcTemplate jdbc,
         ObjectMapper json,
+        RunEventNotifier notifier,
         String runId,
         String eventType,
         String approvalId,
@@ -67,7 +71,23 @@ final class JdbcRunEvents {
         data.put("toolCallId", toolCallId);
         data.put("toolName", toolName);
         data.put("status", status);
-        append(jdbc, json, runId, eventType, occurredAt, null, null, data);
+        append(jdbc, json, notifier, runId, eventType, occurredAt, null, null, data);
+    }
+
+    /**
+     * Emits the wake-up hint inside the event transaction. A hint is never
+     * allowed to break the event insert, so even a misbehaving custom port is
+     * contained here; transactional PostgreSQL delivery happens on commit.
+     */
+    private static void hintSubscribers(RunEventNotifier notifier, String runId) {
+        if (notifier == null) {
+            return;
+        }
+        try {
+            notifier.runEventAppended(runId);
+        } catch (RuntimeException ignored) {
+            // Polling remains authoritative when the hint cannot be delivered.
+        }
     }
 
     private static String writeData(ObjectMapper json, Map<String, Object> data) {

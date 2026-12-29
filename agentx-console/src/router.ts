@@ -26,6 +26,12 @@ export const router = createRouter({
       meta: { requiresAdmin: true },
     },
     {
+      path: '/operations',
+      name: 'operations',
+      component: () => import('./views/OperationsView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
       path: '/agents',
       name: 'agents',
       component: () => import('./views/AgentsView.vue'),

@@ -1,0 +1,5 @@
+html, body { margin: 0; min-height: 100%; background: #fff; }
+body { padding: 8px; box-sizing: border-box; }
+#message { padding: 12px; border: 1px solid #fecaca; border-radius: 10px;
+  color: #991b1b; background: #fef2f2; font: 14px system-ui, sans-serif; }
+[hidden] { display: none !important; }

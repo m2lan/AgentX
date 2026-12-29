@@ -48,6 +48,7 @@ param(
     [string]$DockerCommand = 'docker',
     [string]$EdgePath = '',
     [string]$ChromePath = '',
+    [string]$FirefoxPath = '',
     # Optional targeting/testing seams. Defaults are the real checkout and scripts directory.
     [string]$RepositoryRoot = '',
     [string]$ScriptsRoot = '',
@@ -242,6 +243,7 @@ $context = [ordered]@{
     DockerAvailable = $false
     EdgePath = $null
     ChromePath = $null
+    FirefoxPath = $null
     MavenSettingsPath = $null
     MavenRepoLocalPath = $null
     MavenExecutable = $null
@@ -346,6 +348,7 @@ function Write-RunReport {
             browsers = [ordered]@{
                 edge = [bool]$context.EdgePath
                 chrome = [bool]$context.ChromePath
+                firefox = [bool]$context.FirefoxPath
             }
             mavenSettingsProvided = [bool]$context.MavenSettingsPath
             mavenRepoLocalProvided = [bool]$context.MavenRepoLocalPath
@@ -582,6 +585,9 @@ try {
             )
             $context.EdgePath = $edge
             $context.ChromePath = $chrome
+            if (-not [string]::IsNullOrWhiteSpace($FirefoxPath)) {
+                $context.FirefoxPath = $FirefoxPath
+            }
             if (-not $edge) { $issues.Add('Microsoft Edge executable was not found') }
             if (-not $chrome) { $issues.Add('Google Chrome executable was not found') }
             if (-not (Test-Path -LiteralPath (Join-Path $scriptsDir 'verify-console-acceptance.ps1') -PathType Leaf) `
@@ -732,6 +738,17 @@ try {
             if ($exit -ne 0) { return New-Outcome -ExitCode $exit -Reason 'PostgreSQL acceptance failed' }
             return New-Outcome
         }
+        Add-Step -Name 'backup-restore' -Phase 'full' -Action {
+            param($logPath)
+            $scriptPath = Join-Path $scriptsDir 'verify-postgres-backup-restore.ps1'
+            $arguments = @('-NoProfile', '-File', $scriptPath)
+            if ($context.MavenSettingsPath) { $arguments += @('-MavenSettings', $context.MavenSettingsPath) }
+            if ($context.MavenRepoLocalPath) { $arguments += @('-MavenRepoLocal', $context.MavenRepoLocalPath) }
+            $powerShell = (Get-Process -Id $PID).Path
+            $exit = Invoke-Logged -FilePath $powerShell -ArgumentList $arguments -WorkingDirectory $repoRoot -LogPath $logPath
+            if ($exit -ne 0) { return New-Outcome -ExitCode $exit -Reason 'PostgreSQL backup/restore drill failed' }
+            return New-Outcome
+        }
         Add-Step -Name 'mcp-sdk' -Phase 'full' -Action {
             param($logPath)
             $scriptPath = Join-Path $scriptsDir 'verify-mcp-sdk-acceptance.ps1'
@@ -744,7 +761,11 @@ try {
             return New-Outcome
         }
         Add-JarScriptStep -Name 'admin-observability' -ScriptFile (Join-Path $scriptsDir 'verify-admin-observability.ps1') -Phase 'full'
-        Add-JarScriptStep -Name 'browser-matrix' -ScriptFile (Join-Path $scriptsDir 'verify-browser-embed-acceptance-matrix.ps1') -Phase 'full' -UseBrowserPaths
+        $matrixExtraArgs = @()
+        if (-not [string]::IsNullOrWhiteSpace($FirefoxPath)) {
+            $matrixExtraArgs += @('-FirefoxPath', $FirefoxPath)
+        }
+        Add-JarScriptStep -Name 'browser-matrix' -ScriptFile (Join-Path $scriptsDir 'verify-browser-embed-acceptance-matrix.ps1') -Phase 'full' -UseBrowserPaths -ExtraArgs $matrixExtraArgs
         if ($hasConsole) {
             Add-JarScriptStep -Name 'console-e2e' -ScriptFile (Join-Path $scriptsDir 'verify-console-acceptance.ps1') -Phase 'full'
         }

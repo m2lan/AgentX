@@ -37,6 +37,8 @@ const pageLabel = computed(() => {
   switch (route.name) {
     case 'workbench':
       return '工作台';
+    case 'operations':
+      return '运维概览';
     case 'agents':
       return 'Agent 管理';
     case 'agent-detail':
@@ -81,6 +83,10 @@ async function signOutApprover(): Promise<void> {
         <div class="nav-group-title">工作区</div>
         <template v-if="isAdmin">
           <router-link to="/" data-testid="nav-workbench">工作台</router-link>
+          <router-link
+            to="/operations"
+            data-testid="nav-operations"
+          >运维概览</router-link>
           <router-link to="/agents" data-testid="nav-agents">Agent 管理</router-link>
           <router-link
             to="/knowledge-bases"
@@ -103,7 +109,7 @@ async function signOutApprover(): Promise<void> {
           data-testid="nav-approvals"
         >审批</router-link>
       </nav>
-      <div class="sidebar-footer">v0.299 · 试点环境</div>
+      <div class="sidebar-footer">v0.302 · 生产交付</div>
     </aside>
     <div class="workspace">
       <header class="topbar">

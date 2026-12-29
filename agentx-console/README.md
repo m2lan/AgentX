@@ -46,7 +46,9 @@ java -jar agentx-server\target\agentx-server-0.299.0-SNAPSHOT.jar
 # 浏览器访问 http://127.0.0.1:8080/console/
 ```
 
-会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console；HTTPS 或 `AGENTX_CONSOLE_COOKIE_SECURE=true` 时 Secure。写请求需同源 Origin 与会话内 CSRF token；管理员与审批人使用不同 Cookie。会话在单实例内存中，默认 30 分钟过期，服务重启/多实例部署需要重新登录。
+会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console；HTTPS 或 `AGENTX_CONSOLE_COOKIE_SECURE=true` 时 Secure。写请求需同源 Origin 与会话内 CSRF token；管理员与审批人使用不同 Cookie。会话经 V16 `agentx_console_session` 持久化（`session_id` 仅存 Cookie 的 `sha256` 摘要），多实例共享、注销全局失效，默认 30 分钟过期。登录失败限流自 v0.302 起由 V21 `agentx_console_login_rate_limit` 跨实例共享（默认 5 次/5 分钟，第 6 次 429，桶键仅 SHA-256 摘要）。
+
+v0.302 新增：可选 OIDC/SSO 管理员登录（`agentx.console.oidc.enabled=false` 默认关闭；`exclusive=true` 关闭本地管理员口令登录，独立审批人不受影响）、只读“运维概览”页面（对接 `GET /console/api/operations/overview`，所有管理员角色可读，401 跳转登录）以及知识库详情页元数据在线编辑（`expectedRevision` 乐观锁，409 保留本地输入并提示刷新重试）。登录页读取公开的 `/console/api/auth/config` 切换本地表单与“使用企业 SSO 登录”入口，不获取任何 issuer/secret 字段。
 
 `AGENTX_CONSOLE_ACCEPTANCE_ENABLED=true` 只用于本地浏览器验收，会注册审批种子接口，不执行写工具；生产保持默认 false。`agentx.runtime=contract` 只是验收用确定性运行时，不是语言模型。
 

@@ -1,0 +1,26 @@
+{
+	admin off
+}
+
+{$AGENTX_PUBLIC_HOST:localhost} {
+	tls internal
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	reverse_proxy agentx-a:8080 agentx-b:8080 {
+		lb_policy round_robin
+		flush_interval -1
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host {host}
+		transport http {
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+}

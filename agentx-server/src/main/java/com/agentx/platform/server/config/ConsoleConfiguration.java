@@ -8,10 +8,12 @@ import com.agentx.platform.core.agent.PersistentAgentCatalog;
 import com.agentx.platform.core.agent.ReadOnlyToolCatalog;
 import com.agentx.platform.core.console.AdminAuditService;
 import com.agentx.platform.core.console.AdminAuditStore;
+import com.agentx.platform.core.console.ConsoleLoginRateLimiter;
 import com.agentx.platform.core.console.ConsoleSessionStore;
 import com.agentx.platform.core.knowledge.KnowledgeBindingValidator;
 import com.agentx.platform.persistence.jdbc.JdbcAgentDefinitionStore;
 import com.agentx.platform.persistence.jdbc.JdbcAdminAuditStore;
+import com.agentx.platform.persistence.jdbc.JdbcConsoleLoginRateLimiter;
 import com.agentx.platform.persistence.jdbc.JdbcConsoleSessionStore;
 import com.agentx.platform.server.console.ConsoleAuthProvider;
 import com.agentx.platform.server.console.ConfiguredReadOnlyToolCatalog;
@@ -71,6 +73,12 @@ public class ConsoleConfiguration {
     @DependsOn("schemaMigrator")
     ConsoleSessionStore consoleSessionStore(JdbcTemplate jdbc) {
         return new JdbcConsoleSessionStore(jdbc);
+    }
+
+    @Bean
+    @DependsOn("schemaMigrator")
+    ConsoleLoginRateLimiter consoleLoginRateLimiter(JdbcTemplate jdbc) {
+        return new JdbcConsoleLoginRateLimiter(jdbc);
     }
 
     @Bean

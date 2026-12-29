@@ -59,9 +59,11 @@ public final class JdbcSchemaMigrator {
         new Migration(17, "db/migration/V17__policy_versions_and_agent_lifecycle.sql"),
         new Migration(18, "db/migration/V18__knowledge_bases.sql"),
         new Migration(19, "db/migration/V19__knowledge_search_index.sql"),
-        new Migration(20, "db/migration/V20__agent_knowledge_bindings.sql")
+        new Migration(20, "db/migration/V20__agent_knowledge_bindings.sql"),
+        new Migration(21, "db/migration/V21__console_login_rate_limit.sql"),
+        new Migration(22, "db/migration/V22__delivery_status.sql")
     );
-public static final int CURRENT_VERSION = 20;
+    public static final int CURRENT_VERSION = 22;
 
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
     private static final Duration LOCK_WAIT = Duration.ofSeconds(30);

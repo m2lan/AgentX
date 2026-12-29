@@ -1,6 +1,7 @@
 package com.agentx.platform.persistence.jdbc;
 
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.event.RunEventNotifier;
 import com.agentx.platform.core.pricing.ModelCost;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.run.AgentRun;
@@ -50,13 +51,24 @@ public final class JdbcRunStore implements RunStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final ObjectMapper json;
+    private final RunEventNotifier notifier;
     private final RowMapper<AgentRun> runMapper = this::mapRun;
     private final RowMapper<RunEvent> eventMapper = this::mapEvent;
 
     public JdbcRunStore(JdbcTemplate jdbc, TransactionTemplate transactions, ObjectMapper json) {
+        this(jdbc, transactions, json, RunEventNotifier.NOOP);
+    }
+
+    public JdbcRunStore(
+        JdbcTemplate jdbc,
+        TransactionTemplate transactions,
+        ObjectMapper json,
+        RunEventNotifier notifier
+    ) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.json = json;
+        this.notifier = notifier == null ? RunEventNotifier.NOOP : notifier;
     }
 
     @Override
@@ -713,7 +725,7 @@ public final class JdbcRunStore implements RunStore {
         );
         for (PendingApprovalRow row : pending) {
             JdbcRunEvents.appendApproval(
-                jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                jdbc, json, notifier, runId, RunEventTypes.APPROVAL_DECIDED,
                 row.approvalId(), row.toolCallId(), row.toolName(), "cancelled", at);
         }
     }
@@ -770,7 +782,7 @@ public final class JdbcRunStore implements RunStore {
         String error,
         Map<String, Object> data
     ) {
-        JdbcRunEvents.append(jdbc, json, runId, type, occurredAt, text, error, data);
+        JdbcRunEvents.append(jdbc, json, notifier, runId, type, occurredAt, text, error, data);
     }
 
     private AgentRun mapRun(ResultSet resultSet, int rowNumber) throws SQLException {

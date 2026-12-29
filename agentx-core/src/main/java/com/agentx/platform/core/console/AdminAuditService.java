@@ -5,9 +5,11 @@ import com.agentx.platform.core.error.PlatformException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Application service for console management-operation audit records. It accepts
@@ -19,6 +21,7 @@ public final class AdminAuditService {
     public static final int DEFAULT_LIMIT = 50;
     public static final int MAX_LIMIT = 200;
     private static final int MAX_CURSOR_LENGTH = 512;
+    private static final AtomicLong ID_SEQUENCE = new AtomicLong();
 
     private final AdminAuditStore store;
     private final Clock clock;
@@ -38,8 +41,9 @@ public final class AdminAuditService {
         String targetId,
         String result
     ) {
+        Instant now = clock.instant();
         store.append(new AdminAuditEntry(
-            "aud_" + UUID.randomUUID().toString().replace("-", ""),
+            auditId(now),
             requireText("username", username, 128),
             requireText("tenantId", tenantId, 128),
             requireText("workspaceId", workspaceId, 128),
@@ -48,7 +52,7 @@ public final class AdminAuditService {
             requireText("targetType", targetType, 80),
             requireText("targetId", targetId, 160),
             requireText("result", result, 32),
-            clock.instant()));
+            now));
     }
 
     public AdminAuditPage list(
@@ -94,5 +98,16 @@ public final class AdminAuditService {
                 name + " must be between 1 and " + maxLength + " characters");
         }
         return value;
+    }
+
+    /**
+     * Time+sequence-sortable identifier so keyset ordering (occurred_at DESC,
+     * audit_id DESC) also reflects append order for events written within the
+     * same millisecond. The suffix keeps identifiers unique across instances.
+     */
+    static String auditId(Instant occurredAt) {
+        long sequence = ID_SEQUENCE.incrementAndGet() & 0xFFFFFFL;
+        return "aud_" + String.format(Locale.ROOT, "%013d%06x", occurredAt.toEpochMilli(), sequence)
+            + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 }

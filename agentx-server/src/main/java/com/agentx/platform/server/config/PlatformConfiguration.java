@@ -22,6 +22,7 @@ import com.agentx.platform.core.knowledge.KnowledgeService;
 import com.agentx.platform.core.knowledge.KnowledgeStore;
 import com.agentx.platform.core.knowledge.search.KnowledgeSearchIndex;
 import com.agentx.platform.core.execution.WriteExecutionStore;
+import com.agentx.platform.core.event.RunEventNotifier;
 import com.agentx.platform.core.audit.AuditStore;
 import com.agentx.platform.core.audit.ToolCallAuditService;
 import com.agentx.platform.core.audit.AuditSiemCursorStore;
@@ -39,6 +40,8 @@ import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.session.SessionRepository;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.persistence.jdbc.JdbcRunStore;
+import com.agentx.platform.persistence.jdbc.JdbcPgRunEventNotifier;
+import com.agentx.platform.persistence.jdbc.JdbcPostgresSupport;
 import com.agentx.platform.persistence.jdbc.JdbcRuntimeMetricsStore;
 import com.agentx.platform.persistence.jdbc.JdbcAuditStore;
 import com.agentx.platform.persistence.jdbc.JdbcConnectorAccessPolicyStore;
@@ -52,6 +55,10 @@ import com.agentx.platform.persistence.jdbc.JdbcKnowledgeStore;
 import com.agentx.platform.persistence.jdbc.JdbcKnowledgeSearchIndex;
 import com.agentx.platform.persistence.jdbc.JdbcApprovalCheckpointStore;
 import com.agentx.platform.server.worker.WorkerSlots;
+import com.agentx.platform.server.stream.PgRunEventListener;
+import com.agentx.platform.server.stream.RunEventWakeup;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -76,6 +83,8 @@ import java.time.Duration;
     AgentModelsProperties.class
 })
 public class PlatformConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(PlatformConfiguration.class);
 
     @Bean
     Clock clock() {
@@ -131,9 +140,46 @@ public class PlatformConfiguration {
     RunStore runStore(
         JdbcTemplate jdbc,
         PlatformTransactionManager transactions,
-        ObjectMapper json
+        ObjectMapper json,
+        RunEventNotifier notifier
     ) {
-        return new JdbcRunStore(jdbc, new TransactionTemplate(transactions), json);
+        return new JdbcRunStore(jdbc, new TransactionTemplate(transactions), json, notifier);
+    }
+
+    /**
+     * Optional PostgreSQL wake-up hint after a run-event transaction commits.
+     * Disabled by default; non-PostgreSQL datasources (SQLite/H2) always stay
+     * on polling and never execute PostgreSQL-specific notification SQL.
+     */
+    @Bean
+    @DependsOn("schemaMigrator")
+    RunEventNotifier runEventNotifier(
+        DataSource dataSource,
+        @Value("${agentx.events.pg-notify.enabled:false}") boolean enabled
+    ) {
+        if (!enabled) {
+            return RunEventNotifier.NOOP;
+        }
+        if (!JdbcPostgresSupport.isPostgres(dataSource)) {
+            log.info("agentx.events.pg-notify.enabled=true but the datasource is not PostgreSQL; "
+                + "run-event NOTIFY stays disabled and SSE keeps polling");
+            return RunEventNotifier.NOOP;
+        }
+        return new JdbcPgRunEventNotifier(dataSource);
+    }
+
+    @Bean
+    RunEventWakeup runEventWakeup() {
+        return new RunEventWakeup();
+    }
+
+    @Bean
+    PgRunEventListener pgRunEventListener(
+        DataSource dataSource,
+        RunEventWakeup wakeup,
+        @Value("${agentx.events.pg-notify.enabled:false}") boolean enabled
+    ) {
+        return new PgRunEventListener(dataSource, wakeup, enabled);
     }
 
     @Bean
@@ -253,9 +299,11 @@ public class PlatformConfiguration {
     ToolApprovalStore toolApprovalStore(
         JdbcTemplate jdbc,
         PlatformTransactionManager transactions,
-        ObjectMapper json
+        ObjectMapper json,
+        RunEventNotifier notifier
     ) {
-        return new JdbcToolApprovalStore(jdbc, new TransactionTemplate(transactions), json);
+        return new JdbcToolApprovalStore(
+            jdbc, new TransactionTemplate(transactions), json, notifier);
     }
 
     @Bean

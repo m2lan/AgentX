@@ -1,4 +1,4 @@
-# AgentX Platform 配置与运维参考（v0.301）
+# AgentX Platform 配置与运维参考（v0.302）
 
 本文档收录自根目录 `README.md` 拆出的详细部署配置与运维说明。快速开始与当前能力概览见 [README](../README.md)，完整接口语义见 [API.md](API.md)，版本变更历史见 [CHANGELOG.md](../CHANGELOG.md)。
 
@@ -21,6 +21,9 @@
 15. [管理控制台（多账号、角色与持久会话）](#15-管理控制台多账号角色与持久会话)
 16. [数据库迁移与 PostgreSQL 备份/恢复演练](#16-数据库迁移与-postgresql-备份恢复演练)
 17. [企业知识库、Embedding / Rerank 与异步摄取](#17-企业知识库embedding--rerank-与异步摄取)
+18. [生产部署：容器、双实例与反向代理](#18-生产部署容器双实例与反向代理)
+19. [控制台 OIDC/SSO 登录与运维概览](#19-控制台-oidcsso-登录与运维概览)
+20. [PostgreSQL LISTEN/NOTIFY SSE 唤醒与嵌入严格 CSP](#20-postgresql-listennotify-sse-唤醒与嵌入严格-csp)
 
 ---
 
@@ -380,12 +383,13 @@ agentx:
 - 会话 TTL：`AGENTX_CONSOLE_SESSION_TTL_MINUTES`（默认 30，1–480）；调试/审批人 token TTL：`AGENTX_CONSOLE_DEBUG_TOKEN_TTL_SECONDS` / `AGENTX_CONSOLE_APPROVER_TOKEN_TTL_SECONDS`（默认 900，30–3600）。
 - Cookie 属性：`HttpOnly`、`SameSite=Strict`、`Path=/console`，HTTPS 或 `AGENTX_CONSOLE_COOKIE_SECURE=true` 时 `Secure`；写请求校验 `X-AgentX-CSRF-Token` 与同源 `Origin`。
 - 管理操作审计写入 V16 `agentx_console_admin_audit`（不存口令、Cookie、CSRF、API Key、提示词或正文）。
+- 登录失败限流由 V21 `agentx_console_login_rate_limit` 跨实例共享：默认 5 次/5 分钟固定窗口，第 6 次 `429`；`bucket_key` 为登录类型 + 归一化用户名的 SHA-256，成功登录清除本桶，过期桶单批有界清理（≤50）。可用 OIDC 与企业 SSO 登录见第 19 节。
 - 验收开关 `agentx.runtime=contract` 与 `agentx.console.acceptance.enabled=true` 仅供本地浏览器验收。详见 [agentx-console/README.md](../agentx-console/README.md)、[ADR 0299](0299-agent-configuration-and-console.md)、[ADR 0302](0302-console-rbac-sessions-audit.md)。
 
 ## 16. 数据库迁移与 PostgreSQL 备份/恢复演练
 
-- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V20**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)。
-- 备份/恢复演练脚本（一次性 PostgreSQL 16 容器执行 `pg_dump -Fc` → `pg_restore` 并核对 schema 版本与全部表行数）：
+- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V22**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)。
+- 备份/恢复演练脚本（一次性 PostgreSQL 16 容器执行 `pg_dump -Fc` → `pg_restore`；从 `pg_tables` 动态发现全部 `public.agentx_*` 表，核对源/恢复库表集合、schema 版本与每表行数，并断言覆盖 V1–V22 必需的 28 张表）：
 
 ```powershell
 ./scripts/verify-postgres-backup-restore.ps1
@@ -429,3 +433,62 @@ agentx:
 
 - 远程 Embedding / Rerank 客户端禁止 HTTP 重定向、限制响应体大小（8 MiB）且屏蔽上游错误正文；凭据仅服务端持有，绝不下发浏览器。
 - `ingestion` 支持 PDF/DOCX/MD/TXT/CSV/JSON 六类格式，解析与写入分块全程受租约围栏与批次续租保护，失败仅落固定错误码。详见 [ADR 0304](0304-knowledge-base-and-hybrid-rag.md)。
+
+## 18. 生产部署：容器、双实例与反向代理
+
+- 根 `Dockerfile`：Node 22 构建控制台 → Maven/JDK 17 构建 `agentx-server` fat JAR → `eclipse-temurin:17-jre-jammy` 运行镜像；非 root UID/GID `10001`，仅复制 JAR 与 `agentx-console/dist`，安装 `curl` 供 `/healthz` 健康检查使用。
+- `deploy/docker-compose.prod.yml`：PostgreSQL 16 + `agentx-a`/`agentx-b` 双实例 + Caddy 反代。实例仅在 `internal: true` 的 `backend` 网络可达，反代单独发布 HTTP/HTTPS；`cap_drop: ALL`、`no-new-privileges: true`、`stop_grace_period: 30s`。
+- `deploy/Caddyfile`：`tls internal` 仅供本地演练，生产必须替换正式证书；显式 `X-Forwarded-Proto: https`，SSE 不缓冲（`flush_interval -1`），两实例轮询。Compose 设置 `SERVER_FORWARD_HEADERS_STRATEGY=framework` 保证反代后的同源校验与 `Secure` Cookie 判定。
+- 环境变量模板 `deploy/.env.prod.example` 必填项（DB 用户/口令、`AGENTX_SIGNING_SECRET`、`AGENTX_ADMIN_KEY`、控制台管理员口令等）全部留空；Compose 使用 `${VAR:?...}` 缺失即 fail-fast。
+- 部署/滚动升级/回滚/安全基线检查清单见 [deploy/README.md](../deploy/README.md)；拓扑验收：
+
+```powershell
+./scripts/verify-docker-compose.ps1
+```
+
+## 19. 控制台 OIDC/SSO 登录与运维概览
+
+OIDC 默认关闭；配置（YAML 或等价 `AGENTX_CONSOLE_OIDC_*` 环境变量）：
+
+```yaml
+agentx:
+  console:
+    oidc:
+      enabled: true
+      exclusive: false              # true 时关闭本地管理员口令登录；独立审批人不受影响
+      display-name: 企业 SSO
+      issuer-uri: https://idp.example.com
+      client-id: agentx-console
+      client-secret: ${OIDC_CLIENT_SECRET}
+      redirect-uri: https://agentx.example.com/console/api/auth/oidc/callback
+      scopes: openid profile email
+      username-claim: preferred_username
+      tenant-claim: tenant_id
+      workspace-claim: workspace_id
+      roles-claim: roles
+      role-mappings:                # 可选：IdP 角色值 → 平台控制台角色
+        agentx-admins: platform_admin
+        agentx-auditors: auditor
+      state-ttl-seconds: 300
+      max-pending-states: 1024
+      jwks-cache-ttl-seconds: 300
+      jwks-min-refresh-seconds: 30
+      clock-skew-seconds: 60
+      connect-timeout-ms: 3000
+      request-timeout-ms: 5000
+      max-response-bytes: 65536
+```
+
+- 端点：`GET /console/api/auth/config`（公开，仅 `{localEnabled, oidcEnabled, oidcDisplayName}`）、`GET /console/api/auth/oidc/login`（302 到 IdP，Authorization Code + PKCE S256）、`GET /console/api/auth/oidc/callback`（校验 `state`/`nonce`/`code_verifier`、ID Token 签名与 claim 后签发 V16 会话 Cookie，302 到 `/console/`）。
+- ID Token 仅接受 `RS256`/`ES256`；`iss`/`aud`/`exp`/`iat`/`nbf`/`nonce`/`sub` 全部校验；discovery/JWKS/token 客户端禁重定向、连接/读取超时、响应体上限；JWKS 短时缓存，未知 `kid` 仅在 `jwks-min-refresh-seconds` 冷却后强制刷新一次。token 不落库、不写日志、不下发浏览器；上游错误正文不进入错误文案。
+- `state`/`nonce`/`code_verifier` 为服务端一次性内存事务，成功或重放均立即失效；多实例部署需粘滞会话或后续共享存储。OIDC 只建立 `ADMIN` 会话，不能访问审批人路由或签发 `approver` token。
+- 角色：`role-mappings` 的值或直接 claim 值必须属于 `platform_admin`/`workspace_admin`/`auditor`/`approver`；启动时校验映射值，登录时校验最终角色并通过非空 `RoleCatalog`（`agentx.security.allowed-roles`），不通过返回 `403`。
+- 运维概览：`GET /console/api/operations/overview`（所有已认证控制台管理员角色可读，`Cache-Control: no-store`）。返回数据库健康、当前会话 `(tenant_id, workspace_id)` 作用域内 Run/审批/知识库文档状态计数、Worker 租约（活跃/过期/排队，本实例并发）、当前告警评估、SIEM 游标是否存在/租约状态、`siem` 与全局 `alert_webhook` 最近投递健康、最近 24 小时成本汇总；不返回 API Key/端点 URL/提示词/参数/回复正文。查询参数不能覆盖作用域。
+- V22 `agentx_delivery_status`：主键 `(channel, tenant_id, workspace_id)`；`channel IN ('siem','alert_webhook')`、`last_status IN ('SUCCESS','FAILURE')`、`last_error_code` 仅允许 `HTTP_4XX`/`HTTP_5XX`/`TIMEOUT`/`NETWORK_ERROR`/`REDIRECT_BLOCKED`/`INTERNAL_ERROR`。SIEM 手动投递按 actor 作用域、调度按固定 schedule 作用域；告警 webhook 为全局通道，以固定 `*/*` 系统作用域记录并在概览标记 `systemScoped=true`。
+
+## 20. PostgreSQL LISTEN/NOTIFY SSE 唤醒与嵌入严格 CSP
+
+- 可选低延迟唤醒：`agentx.events.pg-notify.enabled`（默认 `false`；环境变量 `AGENTX_EVENTS_PG_NOTIFY_ENABLED`）。开启且底层为 PostgreSQL 时，事件与 `SELECT pg_notify('agentx_run_event', '<run_id>')` 在同一事务中提交（仅传 `run_id`，不传事件正文/增量/提示词）；服务端单一专用 LISTEN 连接（守护线程、有界退避重连、重连后重新 LISTEN）通过进程内代际唤醒总线唤醒 SSE 泵。SSE 仍先读状态、再读持久事件，通知只作延迟提示；SQLite/H2、断连或监听失败自动回退既有轮询，零事件丢失。多实例间仅 PostgreSQL 事件提交产生跨进程通知；同进程其他 worker 的写入由进程内唤醒总线覆盖。
+- 严格 CSP 与 iframe sandbox 嵌入：`embed-sdk/agentx-frame.html` 引用外部 `agentx-frame.css` 与模块 `agentx-frame-main.mjs`（hosting iframe 时必须一并提供这两个静态文件）；`<agentx-chat>` 使用 Constructable Stylesheets，不依赖内联 `<script>`/`<style>`、内联事件处理器或 `eval`。严格场景由验收静态服务器下发真实 `Content-Security-Policy`（无 `unsafe-inline`/`unsafe-eval`），iframe 使用 `sandbox="allow-scripts allow-same-origin allow-forms"`，宿主页与 iframe 分别断言 `securitypolicyviolation` 计数为 0。
+- 浏览器矩阵：`./scripts/verify-browser-embed-acceptance-matrix.ps1 -ServerJar <jar> [-EdgePath ... -ChromePath ...] [-FirefoxPath 'C:\Program Files\Mozilla Firefox\firefox.exe']`。Edge/Chrome 必须 `passed`；Firefox 缺失时明确输出 `blocked` 与安装/传参提示（不静默跳过），检测到但运行失败则 `failed` 并使矩阵非零退出；摘要写入 `target/browser-acceptance-matrix-summary.json`。
+- 双实例压测基准：`./scripts/verify-load-benchmark.ps1`（`agentx.runtime=contract` + `ContractEmbeddingClient` + PostgreSQL 16 容器 + 双实例 + 合成语料；10,000+ 子块混合检索、并发 Run/双 Worker 租约、SSE 延迟/DB 轮询 QPS、写审批并发与写台账至多一次）；报告写入 `target/verification/<run>/benchmark.md|json`，硬门禁错误率 0、重复执行 0、越权命中 0。

@@ -120,7 +120,8 @@ function New-FakeProject {
         'verify-mcp-sdk-acceptance.ps1',
         'verify-admin-observability.ps1',
         'verify-browser-embed-acceptance-matrix.ps1',
-        'verify-console-acceptance.ps1'
+        'verify-console-acceptance.ps1',
+        'verify-postgres-backup-restore.ps1'
     )
     $fakeScriptTemplate = @'
 param(
@@ -129,6 +130,7 @@ param(
     [string]$MavenRepoLocal = '',
     [string]$EdgePath = '',
     [string]$ChromePath = '',
+    [string]$FirefoxPath = '',
     [string]$JdbcUrl = '',
     [string]$DbUser = '',
     [string]$DbPassword = ''
@@ -143,6 +145,7 @@ if ($MavenSettings) { $parts += "MavenSettings=$MavenSettings" }
 if ($MavenRepoLocal) { $parts += "MavenRepoLocal=$MavenRepoLocal" }
 if ($EdgePath) { $parts += "EdgePath=$EdgePath" }
 if ($ChromePath) { $parts += "ChromePath=$ChromePath" }
+if ($FirefoxPath) { $parts += "FirefoxPath=$FirefoxPath" }
 if ($JdbcUrl) { $parts += "JdbcUrl=$JdbcUrl" }
 if ($DbUser) { $parts += "DbUser=$DbUser" }
 Add-Content -LiteralPath (Join-Path $logDir 'calls.log') -Value ($parts -join '|')
@@ -191,7 +194,8 @@ function Invoke-VerifyAllCase {
         [string]$NodePath = '',
         [string]$LogSuffix = 'run',
         [string]$MavenSettings = '',
-        [string]$MavenRepoLocal = ''
+        [string]$MavenRepoLocal = '',
+        [string]$FirefoxPath = ''
     )
     $outLog = Join-Path $Project.Root "target\verify-all-$LogSuffix.out.log"
     $errLog = Join-Path $Project.Root "target\verify-all-$LogSuffix.err.log"
@@ -210,6 +214,7 @@ function Invoke-VerifyAllCase {
     )
     if ($MavenSettings) { $arguments += @('-MavenSettings', $MavenSettings) }
     if ($MavenRepoLocal) { $arguments += @('-MavenRepoLocal', $MavenRepoLocal) }
+    if ($FirefoxPath) { $arguments += @('-FirefoxPath', $FirefoxPath) }
     $process = Start-Process -FilePath $powerShell -ArgumentList $arguments `
         -WorkingDirectory $Project.Root -PassThru -Wait -WindowStyle Hidden `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog
@@ -345,11 +350,13 @@ try {
     $project = New-FakeProject -Root $project
     $settings = Join-Path $project.Root 'settings.xml'
     $localRepo = Join-Path $project.Root 'm2repo'
+    $firefox = Join-Path $project.Root 'firefox.exe'
+    Write-AsciiFile $firefox ''
     $full = Invoke-VerifyAllCase -Project $project -Profile 'Full' -LogSuffix 'full' `
-        -MavenSettings $settings -MavenRepoLocal $localRepo
+        -MavenSettings $settings -MavenRepoLocal $localRepo -FirefoxPath $firefox
     if ($full.ExitCode -ne 0) { throw "Full success run exited $($full.ExitCode): $($full.StdOut) $($full.StdErr)" }
     if ($full.Report.status -ne 'passed') { throw "Full report status was $($full.Report.status)" }
-    foreach ($required in @('maven-package', 'sdk-test', 'node-host', 'console-build', 'postgres', 'mcp-sdk', 'admin-observability', 'browser-matrix', 'console-e2e')) {
+    foreach ($required in @('maven-package', 'sdk-test', 'node-host', 'console-build', 'postgres', 'backup-restore', 'mcp-sdk', 'admin-observability', 'browser-matrix', 'console-e2e')) {
         $step = Get-Step -Report $full.Report -Name $required
         if (-not $step -or $step.status -ne 'passed') { throw "Full step $required did not pass" }
     }
@@ -368,6 +375,12 @@ try {
     }
     if ($calls -notmatch 'verify-browser-embed-acceptance-matrix\.ps1\|ServerJar=.*\|EdgePath=.*\|ChromePath=') {
         throw 'browser matrix step did not receive browser paths'
+    }
+    if ($calls -notmatch ('verify-browser-embed-acceptance-matrix\.ps1\|ServerJar=.*\|FirefoxPath=' + [regex]::Escape($firefox))) {
+        throw 'browser matrix step did not receive the optional Firefox path'
+    }
+    if ($calls -notmatch ('verify-postgres-backup-restore\.ps1\|MavenSettings=' + [regex]::Escape($settings) + '\|MavenRepoLocal=')) {
+        throw 'backup/restore step did not receive Maven settings and local repository'
     }
     $mvnCalls = Get-Content -LiteralPath (Join-Path $project.Root 'target\mvn-calls.log') -Raw
     if ($mvnCalls -notmatch [regex]::Escape($settings) -or $mvnCalls -notmatch [regex]::Escape($localRepo)) {

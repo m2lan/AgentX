@@ -14,8 +14,12 @@ const BaseElement = typeof globalThis.HTMLElement !== 'undefined'
   ? globalThis.HTMLElement
   : class {};
 
-const TEMPLATE = `
-<style>
+/**
+ * Shadow DOM styles. They are applied through a Constructable Stylesheet so
+ * strict CSP hosts do not need `style-src 'unsafe-inline'`; a `<style>`
+ * element is only a fallback for browsers without `replaceSync`.
+ */
+export const AGENTX_CHAT_STYLES = `
   :host {
     --agentx-chat-bg: #fff;
     --agentx-chat-panel: #f8fafc;
@@ -100,7 +104,34 @@ const TEMPLATE = `
   .actions { display: flex; gap: 6px; }
   .status { min-height: 20px; padding: 0 12px 8px; color: var(--agentx-chat-muted); font-size: 12px; }
   button:focus-visible, textarea:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-</style>
+`;
+
+function applyChatStyles(shadowRoot) {
+  const documentRef = shadowRoot.ownerDocument;
+  const view = documentRef?.defaultView;
+  const Sheet = view?.CSSStyleSheet;
+  if (typeof Sheet === 'function' && typeof Sheet.prototype?.replaceSync === 'function') {
+    try {
+      const sheet = new Sheet();
+      sheet.replaceSync(AGENTX_CHAT_STYLES);
+      const existing = Array.isArray(shadowRoot.adoptedStyleSheets)
+        ? shadowRoot.adoptedStyleSheets
+        : [];
+      shadowRoot.adoptedStyleSheets = [...existing, sheet];
+      return true;
+    } catch {
+      // Fall through to the legacy style element only when constructable
+      // stylesheets are unavailable or rejected by the runtime.
+    }
+  }
+  if (!documentRef) return false;
+  const style = documentRef.createElement('style');
+  style.textContent = AGENTX_CHAT_STYLES;
+  shadowRoot.prepend(style);
+  return false;
+}
+
+const TEMPLATE = `
 <section class="chat" part="root" role="region" aria-labelledby="agentx-chat-title" aria-busy="false">
   <header part="header">
     <span class="title" id="agentx-chat-title" part="title"></span>
@@ -114,7 +145,7 @@ const TEMPLATE = `
       <button class="send" type="submit" part="send">Send</button>
     </div>
   </form>
-  <div class="status" part="status" role="status"></div>
+  <div class="status" part="status" role="status" aria-live="polite"></div>
 </section>`;
 
 export class AgentXChatElement extends BaseElement {
@@ -126,6 +157,7 @@ export class AgentXChatElement extends BaseElement {
     super();
     this.attachShadow({ mode: 'open' });
     this.shadowRoot.innerHTML = TEMPLATE;
+    this._hasConstructableStyles = applyChatStyles(this.shadowRoot);
     this._client = null;
     this._sessionId = null;
     this._runId = null;
@@ -143,14 +175,18 @@ export class AgentXChatElement extends BaseElement {
       event.preventDefault();
       void this.sendMessage();
     });
-    this._textarea.addEventListener('keydown', (event) => {
+    this._chat.addEventListener('keydown', (event) => {
+      // Never act on Enter/Escape while an IME composition is active; some
+      // browsers report the Enter that commits a composition as keyCode 229.
       if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        void this.sendMessage();
-      } else if (event.key === 'Escape' && this._sending) {
+      if (event.key === 'Escape' && this._sending) {
         event.preventDefault();
         void this.cancel();
+        return;
+      }
+      if (event.target === this._textarea && event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        void this.sendMessage();
       }
     });
     this._cancel.addEventListener('click', () => {
@@ -158,6 +194,7 @@ export class AgentXChatElement extends BaseElement {
     });
     this.shadowRoot.querySelector('.new').addEventListener('click', () => {
       this.newSession();
+      this._focusComposer();
     });
     this._refreshLabels();
   }
@@ -213,6 +250,34 @@ export class AgentXChatElement extends BaseElement {
 
   _statusText(text) {
     this._status.textContent = text;
+  }
+
+  _isFocusWithin() {
+    return Boolean(this.shadowRoot.activeElement)
+      || this.ownerDocument?.activeElement === this;
+  }
+
+  _focusComposer() {
+    try {
+      this._textarea.focus({ preventScroll: true });
+    } catch {
+      this._textarea.focus();
+    }
+  }
+
+  _restoreComposerFocus() {
+    const active = this.shadowRoot.activeElement;
+    if (active === this._textarea) return;
+    const documentRef = this.ownerDocument;
+    const hostFocused = documentRef?.activeElement === this;
+    // Disabling the focused Send button makes real browsers drop focus to
+    // <body>. Only treat that as focus loss when no other control was chosen.
+    const lostToBody = documentRef?.activeElement === documentRef?.body
+      || documentRef?.activeElement === null;
+    if (active === this._send || active === this._cancel
+        || (hostFocused && !active) || (!active && lostToBody)) {
+      this._focusComposer();
+    }
   }
 
   _append(role, text) {
@@ -318,6 +383,7 @@ export class AgentXChatElement extends BaseElement {
     const { idempotencyKey } = options ?? {};
     const message = (text ?? this._textarea.value).trim();
     if (!message || this._sending) return null;
+    const focusWasInside = this._isFocusWithin();
     const client = this._ensureClient();
     this._runId = null;
     this._textarea.value = '';
@@ -409,6 +475,7 @@ export class AgentXChatElement extends BaseElement {
       }
       this._sending = false;
       this._setBusy(false);
+      if (focusWasInside) this._restoreComposerFocus();
     }
     return finalResult;
   }

@@ -12,7 +12,7 @@ globalThis.customElements = dom.window.customElements;
 globalThis.Event = dom.window.Event;
 globalThis.CustomEvent = dom.window.CustomEvent;
 
-const { AGENTX_CHAT_TAG } = await import('../agentx-chat.mjs');
+const { AGENTX_CHAT_TAG, AGENTX_CHAT_STYLES } = await import('../agentx-chat.mjs');
 
 const EVENTS = [
   { runId: 'run_chat', sequence: 1, type: 'run.started' },
@@ -224,7 +224,7 @@ test('theme attribute exposes dark/auto CSS skin variables and is observed', () 
   element.setAttribute('theme', 'dark');
   document.body.append(element);
 
-  const style = element.shadowRoot.querySelector('style').textContent;
+  const style = AGENTX_CHAT_STYLES;
   assert.ok(element.constructor.observedAttributes.includes('theme'));
   assert.ok(style.includes(':host([theme="dark"])'));
   assert.ok(style.includes(':host([theme="auto"])'));
@@ -291,7 +291,7 @@ test('chat exposes accessible region/log/status semantics and aria-busy transiti
     'Message actions',
   );
   assert.equal(root.getAttribute('aria-busy'), 'false');
-  assert.ok(element.shadowRoot.querySelector('style').textContent.includes(':focus-visible'));
+  assert.ok(AGENTX_CHAT_STYLES.includes(':focus-visible'));
 
   const completed = new Promise((resolve) => {
     element.addEventListener('agentx-run-complete', () => resolve(), { once: true });
@@ -362,5 +362,202 @@ test('Enter while an IME composition is active does not submit the message', () 
   textarea.dispatchEvent(enter);
   assert.equal(enter.defaultPrevented, true);
   assert.equal(sends, 1);
+  element.remove();
+});
+
+test('Shadow DOM styles use a constructable stylesheet with no inline style element', () => {
+  fakeTransport();
+  const element = mount();
+  assert.equal(element.shadowRoot.querySelector('style'), null);
+  assert.equal(element.shadowRoot.innerHTML.includes('<style'), false);
+  assert.equal(element.shadowRoot.adoptedStyleSheets.length, 1);
+  assert.equal(element.shadowRoot.adoptedStyleSheets[0].cssRules.length > 0, true);
+  assert.ok(AGENTX_CHAT_STYLES.includes(':host([theme="dark"])'));
+  assert.ok(AGENTX_CHAT_STYLES.includes(':focus-visible'));
+  element.remove();
+});
+
+test('keyboard navigation: Shift+Enter does not send, Enter in the composer sends, buttons do not', () => {
+  fakeTransport();
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  let sends = 0;
+  element.sendMessage = async () => {
+    sends += 1;
+  };
+  const order = Array.from(
+    element.shadowRoot.querySelectorAll('button, textarea')).map(
+    (node) => node.className || node.tagName.toLowerCase());
+  assert.deepEqual(order, ['new', 'textarea', 'cancel', 'send']);
+
+  textarea.value = 'first line';
+  const shiftEnter = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', shiftKey: true, bubbles: true, cancelable: true,
+  });
+  textarea.dispatchEvent(shiftEnter);
+  assert.equal(shiftEnter.defaultPrevented, false);
+  assert.equal(sends, 0);
+
+  const sendButton = element.shadowRoot.querySelector('.send');
+  const buttonEnter = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true,
+  });
+  sendButton.dispatchEvent(buttonEnter);
+  assert.equal(buttonEnter.defaultPrevented, false);
+  assert.equal(sends, 0);
+
+  const enter = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true,
+  });
+  textarea.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(sends, 1);
+  element.remove();
+});
+
+test('keyboard: committing an IME composition with keyCode 229 does not send or cancel', async () => {
+  fakeTransport();
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  let sends = 0;
+  element.sendMessage = async () => {
+    sends += 1;
+  };
+  const legacyEnter = new dom.window.KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true,
+  });
+  Object.defineProperty(legacyEnter, 'keyCode', { value: 229 });
+  textarea.dispatchEvent(legacyEnter);
+  assert.equal(legacyEnter.defaultPrevented, false);
+  assert.equal(sends, 0);
+
+  const cancelled = [];
+  element._sending = true;
+  element._runId = 'run_chat';
+  element._client = {
+    cancelRun: async (runId) => {
+      cancelled.push(runId);
+      return { runId, status: 'cancelled' };
+    },
+  };
+  const legacyEscape = new dom.window.KeyboardEvent('keydown', {
+    key: 'Escape', bubbles: true, cancelable: true,
+  });
+  Object.defineProperty(legacyEscape, 'keyCode', { value: 229 });
+  textarea.dispatchEvent(legacyEscape);
+  await Promise.resolve();
+  assert.equal(legacyEscape.defaultPrevented, false);
+  assert.deepEqual(cancelled, []);
+  element._sending = false;
+  element.remove();
+});
+
+test('Escape cancels from any focused control, but not during an IME composition', async () => {
+  fakeTransport();
+  const element = mount();
+  const cancelled = [];
+  element._sending = true;
+  element._runId = 'run_chat';
+  element._client = {
+    cancelRun: async (runId) => {
+      cancelled.push(runId);
+      return { runId, status: 'cancelled' };
+    },
+  };
+  element._setBusy(true);
+  const sendButton = element.shadowRoot.querySelector('.send');
+  sendButton.focus();
+
+  const composingEscape = new dom.window.KeyboardEvent('keydown', {
+    key: 'Escape', isComposing: true, bubbles: true, cancelable: true,
+  });
+  sendButton.dispatchEvent(composingEscape);
+  assert.equal(composingEscape.defaultPrevented, false);
+  assert.deepEqual(cancelled, []);
+
+  const escape = new dom.window.KeyboardEvent('keydown', {
+    key: 'Escape', bubbles: true, cancelable: true,
+  });
+  sendButton.dispatchEvent(escape);
+  await Promise.resolve();
+  assert.equal(escape.defaultPrevented, true);
+  assert.deepEqual(cancelled, ['run_chat']);
+  assert.equal(element.shadowRoot.querySelector('.status').textContent, 'Cancelling…');
+  element._sending = false;
+  element.remove();
+});
+
+test('focus management: completing a send restores focus to the composer', async () => {
+  fakeTransport();
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  const sendButton = element.shadowRoot.querySelector('.send');
+  sendButton.focus();
+  assert.equal(element.shadowRoot.activeElement, sendButton);
+
+  await element.sendMessage('hello');
+  assert.equal(element.shadowRoot.activeElement, textarea);
+  element.remove();
+});
+
+test('focus management: a programmatic send does not steal focus from outside', async () => {
+  fakeTransport();
+  const element = mount();
+  const outside = document.createElement('button');
+  outside.textContent = 'Outside';
+  document.body.append(outside);
+  outside.focus();
+  assert.equal(document.activeElement, outside);
+
+  await element.sendMessage('hello');
+  assert.equal(document.activeElement, outside);
+  element.remove();
+  outside.remove();
+});
+
+test('focus management: New moves focus to the composer and an error still restores it', async () => {
+  fakeTransport({ failSession: true });
+  const element = mount();
+  const textarea = element.shadowRoot.querySelector('textarea');
+  element.shadowRoot.querySelector('.new').click();
+  assert.equal(element.shadowRoot.activeElement, textarea);
+
+  const sendButton = element.shadowRoot.querySelector('.send');
+  sendButton.focus();
+  await element.sendMessage('hello');
+  assert.equal(element.shadowRoot.activeElement, textarea);
+  assert.equal(element.shadowRoot.querySelector('.bubble.error').getAttribute('role'), 'alert');
+  element.remove();
+});
+
+test('ARIA role, aria-live and aria-label attributes stay exposed after title updates', () => {
+  fakeTransport();
+  const element = mount();
+  const root = element.shadowRoot.querySelector('.chat');
+  const titleId = root.getAttribute('aria-labelledby');
+  const title = element.shadowRoot.getElementById(titleId);
+  const messages = element.shadowRoot.querySelector('.messages');
+  const status = element.shadowRoot.querySelector('.status');
+  const textarea = element.shadowRoot.querySelector('textarea');
+  const actions = element.shadowRoot.querySelector('.actions');
+
+  assert.equal(root.getAttribute('role'), 'region');
+  assert.ok(titleId);
+  assert.equal(title.textContent, 'AgentX');
+  assert.equal(messages.getAttribute('role'), 'log');
+  assert.equal(messages.getAttribute('aria-live'), 'polite');
+  assert.equal(messages.getAttribute('aria-relevant'), 'additions text');
+  assert.equal(status.getAttribute('role'), 'status');
+  assert.equal(status.getAttribute('aria-live'), 'polite');
+  assert.equal(textarea.getAttribute('aria-label'), 'Message');
+  assert.equal(textarea.getAttribute('aria-keyshortcuts'), 'Escape');
+  assert.equal(actions.getAttribute('role'), 'group');
+  assert.equal(actions.getAttribute('aria-label'), 'Message actions');
+
+  element.setAttribute('title', 'Support chat');
+  assert.equal(title.textContent, 'Support chat');
+  assert.equal(element.shadowRoot.querySelector('.new').getAttribute('type'), 'button');
+  assert.equal(element.shadowRoot.querySelector('.send').getAttribute('type'), 'submit');
+  assert.equal(element.shadowRoot.querySelector('.cancel').hidden, true);
   element.remove();
 });

@@ -4,13 +4,16 @@ import com.agentx.platform.core.auth.EmbedTokenService;
 import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.console.AdminAuditActions;
 import com.agentx.platform.core.console.AdminAuditService;
+import com.agentx.platform.core.console.ConsoleLoginRateLimiter;
 import com.agentx.platform.core.console.ConsoleRoles;
 import com.agentx.platform.core.console.ConsoleSession;
 import com.agentx.platform.core.console.ConsoleSessionKind;
 import com.agentx.platform.core.console.ConsoleSessionStore;
+import com.agentx.platform.core.console.InMemoryConsoleLoginRateLimiter;
 import com.agentx.platform.core.console.InMemoryConsoleSessionStore;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.ConsoleProperties;
+import com.agentx.platform.server.config.OidcConsoleProperties;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,14 +25,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -49,9 +48,6 @@ public class ConsoleSessionService {
     private static final Pattern USERNAME =
         Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._@+~-]{0,63}$");
     private static final int MAX_SESSIONS = 256;
-    private static final int MAX_LOGIN_FAILURES = 5;
-    private static final int MAX_FAILURE_TRACKERS = 1024;
-    private static final Duration LOGIN_FAILURE_WINDOW = Duration.ofMinutes(5);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
@@ -62,7 +58,8 @@ public class ConsoleSessionService {
     private final ConsoleSessionStore sessions;
     private final ConsoleAuthProvider authProvider;
     private final AdminAuditService audit;
-    private final Map<String, LoginFailure> loginFailures = new ConcurrentHashMap<>();
+    private final ConsoleLoginRateLimiter loginLimiter;
+    private final boolean localAdminLoginEnabled;
 
     public ConsoleSessionService(
         ConsoleProperties properties,
@@ -97,7 +94,9 @@ public class ConsoleSessionService {
         ConsoleSessionStore sessions,
         ConsoleAuthProvider authProvider,
         ObjectProvider<RoleCatalog> roleCatalogProvider,
-        ObjectProvider<AdminAuditService> auditProvider
+        ObjectProvider<AdminAuditService> auditProvider,
+        ConsoleLoginRateLimiter loginLimiter,
+        ObjectProvider<OidcConsoleProperties> oidcProperties
     ) {
         this(
             properties,
@@ -106,7 +105,11 @@ public class ConsoleSessionService {
             sessions,
             authProvider,
             roleCatalogProvider == null ? null : roleCatalogProvider.getIfAvailable(),
-            auditProvider == null ? null : auditProvider.getIfAvailable()
+            auditProvider == null ? null : auditProvider.getIfAvailable(),
+            loginLimiter,
+            oidcProperties == null
+                || oidcProperties.getIfAvailable() == null
+                || oidcProperties.getIfAvailable().localAdminLoginEnabled()
         );
     }
 
@@ -119,6 +122,35 @@ public class ConsoleSessionService {
         RoleCatalog roleCatalog,
         AdminAuditService audit
     ) {
+        this(properties, clock, tokenService, sessions, authProvider, roleCatalog, audit,
+            new InMemoryConsoleLoginRateLimiter());
+    }
+
+    public ConsoleSessionService(
+        ConsoleProperties properties,
+        Clock clock,
+        EmbedTokenService tokenService,
+        ConsoleSessionStore sessions,
+        ConsoleAuthProvider authProvider,
+        RoleCatalog roleCatalog,
+        AdminAuditService audit,
+        ConsoleLoginRateLimiter loginLimiter
+    ) {
+        this(properties, clock, tokenService, sessions, authProvider,
+            roleCatalog, audit, loginLimiter, true);
+    }
+
+    public ConsoleSessionService(
+        ConsoleProperties properties,
+        Clock clock,
+        EmbedTokenService tokenService,
+        ConsoleSessionStore sessions,
+        ConsoleAuthProvider authProvider,
+        RoleCatalog roleCatalog,
+        AdminAuditService audit,
+        ConsoleLoginRateLimiter loginLimiter,
+        boolean localAdminLoginEnabled
+    ) {
         this.properties = properties;
         this.clock = clock;
         this.tokenService = tokenService;
@@ -126,12 +158,20 @@ public class ConsoleSessionService {
         this.sessions = sessions;
         this.authProvider = authProvider;
         this.audit = audit;
+        this.loginLimiter = loginLimiter == null
+            ? new InMemoryConsoleLoginRateLimiter() : loginLimiter;
+        this.localAdminLoginEnabled = localAdminLoginEnabled;
         normalizeApprovers();
         validateConfiguration();
     }
 
     public boolean enabled() {
         return properties.isEnabled();
+    }
+
+    /** False only in explicit OIDC-exclusive mode. */
+    public boolean localAdminLoginEnabled() {
+        return localAdminLoginEnabled;
     }
 
     public boolean approvalEntryAvailable() {
@@ -144,17 +184,51 @@ public class ConsoleSessionService {
 
     public AdminSession loginAdmin(String username, String password) {
         requireEnabled();
+        if (!localAdminLoginEnabled) {
+            throw PlatformException.notFound("Local console login is disabled");
+        }
         Instant now = clock.instant();
         purgeExpired(now);
-        String failureKey = "admin:" + normalizeFailureKey(username);
-        checkLoginNotRateLimited(failureKey, now);
+        if (!loginLimiter.tryRecordAttempt("admin", username, now)) {
+            throw PlatformException.tooManyRequests(
+                "Too many failed login attempts; retry later");
+        }
         ConsoleIdentity identity = authProvider.authenticateAdmin(username, password)
             .orElse(null);
         if (identity == null) {
-            recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid console credentials");
         }
-        loginFailures.remove(failureKey);
+        loginLimiter.clear("admin", username);
+        return establishAdminSession(identity);
+    }
+
+    /**
+     * Establishes the same V16 persisted administrator session after an
+     * external (OIDC) identity has been fully verified by the server. Roles
+     * are re-validated against the configured console and role catalogs.
+     */
+    public AdminSession loginVerifiedAdmin(ConsoleIdentity identity) {
+        requireEnabled();
+        return establishAdminSession(identity);
+    }
+
+    private AdminSession establishAdminSession(ConsoleIdentity identity) {
+        if (identity == null || identity.kind() != ConsoleSessionKind.ADMIN) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN,
+                "Only administrator identities may open a console session");
+        }
+        Set<String> roles = identity.roles();
+        if (roles.isEmpty()
+            || roles.stream().anyMatch(role ->
+                !ConsoleRoles.CONFIGURABLE_ADMIN_ROLES.contains(role))
+            || (roleCatalog != null && roles.stream().anyMatch(role -> !roleCatalog.allows(role)))) {
+            throw new PlatformException(
+                PlatformException.Code.FORBIDDEN,
+                "The console role is not allowed to perform this action");
+        }
+        Instant now = clock.instant();
+        purgeExpired(now);
         if (sessions.countActive(ConsoleSessionKind.ADMIN, now) >= MAX_SESSIONS) {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
@@ -251,15 +325,16 @@ public class ConsoleSessionService {
         requireEnabled();
         Instant now = clock.instant();
         purgeExpired(now);
-        String failureKey = "approver:" + normalizeFailureKey(username);
-        checkLoginNotRateLimited(failureKey, now);
+        if (!loginLimiter.tryRecordAttempt("approver", username, now)) {
+            throw PlatformException.tooManyRequests(
+                "Too many failed login attempts; retry later");
+        }
         ConsoleIdentity identity = authProvider.authenticateApprover(username, password)
             .orElse(null);
         if (identity == null) {
-            recordLoginFailure(failureKey, now);
             throw PlatformException.unauthenticated("Invalid approver credentials");
         }
-        loginFailures.remove(failureKey);
+        loginLimiter.clear("approver", username);
         if (sessions.countActive(ConsoleSessionKind.APPROVER, now) >= MAX_SESSIONS) {
             throw PlatformException.tooManyRequests(
                 "Too many active console sessions; retry later");
@@ -379,42 +454,7 @@ public class ConsoleSessionService {
 
     private void purgeExpired(Instant now) {
         sessions.deleteExpired(now);
-        loginFailures.entrySet().removeIf(entry ->
-            !entry.getValue().windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now));
-    }
-
-    private void checkLoginNotRateLimited(String failureKey, Instant now) {
-        LoginFailure failure = loginFailures.get(failureKey);
-        if (failure != null
-            && failure.windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now)
-            && failure.count() >= MAX_LOGIN_FAILURES) {
-            throw PlatformException.tooManyRequests(
-                "Too many failed login attempts; retry later");
-        }
-    }
-
-    private void recordLoginFailure(String failureKey, Instant now) {
-        if (!loginFailures.containsKey(failureKey) && loginFailures.size() >= MAX_FAILURE_TRACKERS) {
-            loginFailures.entrySet().stream()
-                .min(Comparator.comparing(entry -> entry.getValue().windowStart()))
-                .map(Map.Entry::getKey)
-                .ifPresent(loginFailures::remove);
-        }
-        loginFailures.compute(failureKey, (key, existing) -> {
-            if (existing == null
-                || !existing.windowStart().plus(LOGIN_FAILURE_WINDOW).isAfter(now)) {
-                return new LoginFailure(now, 1);
-            }
-            return new LoginFailure(existing.windowStart(), existing.count() + 1);
-        });
-    }
-
-    private static String normalizeFailureKey(String username) {
-        String value = trim(username).toLowerCase(Locale.ROOT);
-        if (value.length() > 64) {
-            return value.substring(0, 64);
-        }
-        return value;
+        loginLimiter.deleteExpired(now);
     }
 
     private void normalizeApprovers() {
@@ -446,7 +486,7 @@ public class ConsoleSessionService {
             return;
         }
         List<ConsoleProperties.PilotAdmin> admins = ConfiguredConsoleAdmins.all(properties);
-        if (admins.isEmpty()) {
+        if (admins.isEmpty() && localAdminLoginEnabled) {
             throw new IllegalArgumentException(
                 "agentx.console.admins must contain at least one administrator");
         }
@@ -527,9 +567,6 @@ public class ConsoleSessionService {
                     "agentx.console.approvers usernames must be unique");
             }
         }
-    }
-
-    private record LoginFailure(Instant windowStart, int count) {
     }
 
     static String sessionStorageId(String cookieToken) {

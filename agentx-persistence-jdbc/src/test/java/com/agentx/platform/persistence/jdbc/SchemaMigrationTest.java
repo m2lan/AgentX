@@ -97,6 +97,8 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_approval_checkpoint"));
         assertTrue(tableExists(env.jdbc(), "agentx_console_session"));
         assertTrue(tableExists(env.jdbc(), "agentx_console_admin_audit"));
+        assertTrue(tableExists(env.jdbc(), "agentx_console_login_rate_limit"));
+        assertTrue(tableExists(env.jdbc(), "agentx_delivery_status"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
         assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base"));
@@ -393,6 +395,48 @@ class SchemaMigrationTest {
             env.jdbc(), "agentx_agent_definition", "knowledge_config_json"));
         assertTrue(columnExists(
             env.jdbc(), "agentx_agent_version", "knowledge_config_json"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV20DatabaseByAddingSharedConsoleLoginRateLimitTable() {
+        Env env = env("v20-login-rate-limit-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_console_login_rate_limit");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 21");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 20 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_console_login_rate_limit"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_login_rate_limit", "bucket_key"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_login_rate_limit", "window_start_ms"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_login_rate_limit", "failure_count"));
+        assertTrue(columnExists(env.jdbc(), "agentx_console_login_rate_limit", "expires_at"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV21DatabaseByAddingDeliveryStatusTable() {
+        Env env = env("v21-delivery-status-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_delivery_status");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 22");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 21 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_delivery_status"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "channel"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "tenant_id"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "workspace_id"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_attempt_at"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_success_at"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_status"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "consecutive_failures"));
+        assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_error_code"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

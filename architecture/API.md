@@ -683,6 +683,9 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 | 方法与路径 | 行为 |
 | --- | --- |
 | `POST /console/api/auth/login` | 校验部署配置中的管理员身份，建立持久会话并返回 `{username,tenantId,workspaceId,csrfToken,expiresAt,approvalEntryAvailable,roles}` |
+| `GET /console/api/auth/config` | 公开登录方式配置，仅返回 `{localEnabled, oidcEnabled, oidcDisplayName}`；不含 issuer、client secret 或 JWKS 地址 |
+| `GET /console/api/auth/oidc/login` | OIDC 开启时 302 到 IdP 授权端点（Authorization Code + PKCE S256）；`state`/`nonce`/`code_verifier` 服务端一次性存储 |
+| `GET /console/api/auth/oidc/callback` | 校验 `state`/`nonce`、PKCE 换 token、RS256/ES256 JWKS 验签与 `iss`/`aud`/`exp`/`iat`/`nbf` 及角色映射；成功签发 V16 管理员会话 Cookie 并 302 到 `/console/`；失败 401/403 且不设 Cookie |
 | `GET /console/api/auth/session` | 返回当前管理员会话；无/过期 401 |
 | `POST /console/api/auth/logout` | 注销；旧 Cookie 重放 401 |
 | `POST /console/api/auth/approver/login`、`/logout`、`GET /session` | 独立审批人会话；与管理员会话分离 |
@@ -699,6 +702,7 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 | `GET /console/api/agents/{agentId}/tools?query=` | 当前 Agent 作用域的可绑定只读目录 |
 | `POST /console/api/agents/{agentId}/debug-token` | 返回受限短时调试 embed token；Agent 未发布 409 |
 | `GET /console/api/audit?limit=&cursor=` | 只读管理操作日志，按会话 tenant/workspace 与 `(occurredAt DESC, auditId DESC)` keyset 分页；需要 platform_admin/workspace_admin/auditor |
+| `GET /console/api/operations/overview` | 只读运维概览（所有已认证控制台管理员角色可读）：当前会话作用域的数据库健康、Run/Worker 租约/审批/知识库文档状态计数、当前告警评估、SIEM 游标状态、各通道最近投递健康与最近 24 小时成本汇总；不返回 API Key、端点 URL、提示词/参数/正文，忽略 query 作用域覆盖 |
 
 ### 服务端多模型配置（AX-017）
 
@@ -710,7 +714,7 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 `agentx.console.admins[]` 可配置多个管理员，字段 `username`、`password`、`tenant-id`、`workspace-id`、`roles[]`；未配置 `admins` 时沿用旧 `agentx.console.admin.*` 单管理员，缺省角色 `platform_admin`。角色为 `platform_admin`、`workspace_admin`、`auditor`、`approver`；管理员配置中的 `approver` 只是主体标记，管理员 Cookie 仍不能进入独立审批人路由/签发审批 token。Agent 写操作需 `platform_admin`/`workspace_admin`，策略变更仅 `platform_admin`，`auditor` 只读，跨作用域读写均不扩大可用资源（写越权 403、跨作用域资源 404）。
 
-控制台会话保存在 V16 `agentx_console_session`，A 实例签发的 Cookie 可在 B 实例验证/注销；注销删除共享行后旧 Cookie 全局失效。`ConsoleAuthProvider` 是认证扩展点，本轮为部署配置本地凭据适配器，密码不落库。V16 `agentx_console_admin_audit` 记录 `username/tenantId/workspaceId/roles/action/targetType/targetId/result/occurredAt`，不记录密码、Cookie、CSRF、API Key、提示词或请求正文；`GET /console/api/audit` 以 `{items,nextCursor}` 返回。详见 [ADR 0302](0302-console-rbac-sessions-audit.md)。
+控制台会话保存在 V16 `agentx_console_session`，A 实例签发的 Cookie 可在 B 实例验证/注销；注销删除共享行后旧 Cookie 全局失效。`ConsoleAuthProvider` 是认证扩展点；v0.302 起可启用 OIDC/SSO（`agentx.console.oidc.enabled`，默认关闭），回调经完整验签与一次性 state/nonce/code_verifier 校验后复用同一 V16 管理员会话，不改变独立审批人边界。登录失败限流自 v0.302 起由 V21 `agentx_console_login_rate_limit` 跨实例共享（默认 5 次/5 分钟，第 6 次 429；桶键仅 SHA-256 摘要）。密码不落库。V16 `agentx_console_admin_audit` 记录 `username/tenantId/workspaceId/roles/action/targetType/targetId/result/occurredAt`，不记录密码、Cookie、CSRF、API Key、提示词或请求正文；`GET /console/api/audit` 以 `{items,nextCursor}` 返回。详见 [ADR 0302](0302-console-rbac-sessions-audit.md) 与 [ADR 0305](0305-production-delivery-oidc-and-ops.md)。
 
 ### 策略版本与 Agent 生命周期（AX-019）
 
@@ -734,6 +738,6 @@ Agent 生命周期：`AgentView`/`AgentSummaryView` 追加 `status`（`active`/`
 
 - 顺序多级审批、审批条件和写操作补偿。
 - 真实 MCP 业务服务器验收、真实业务系统/AgentScope 在线验收、Agent 配置、模型配置与评测 API。
-- OpenID Connect / 宿主令牌交换、策略引擎与差异化配额、审计投递。
+- 宿主令牌交换（非控制台登录）、策略引擎与差异化配额、投递通道的高级重试/死信。
 
 扩展应保持 `/v1` 内已有字段和事件名的兼容性；破坏性变更必须引入新版本。

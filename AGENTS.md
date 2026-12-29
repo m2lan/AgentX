@@ -69,7 +69,7 @@
 - `agentx_run.agent_version` 在 Run 入队时固定；Worker 按该版本读取不可变配置。已托管但未发布的 Agent 起始必须 409 失败关闭，禁止回退全局配置；旧 Run（null）与未托管 Agent 保持全局配置兼容。版本缺失时 Run 固定失败。
 - Agent 编辑器与发布只允许绑定只读目录中的工具；`ManagedAgentReadOnlyTools` 在 provider/allowlist/角色门/访问策略之后取交集。写工具仍走独立 `WriteToolProvider` 与审批门禁。
 - V17 Agent `status` 为 `ACTIVE`/`ARCHIVED`；归档仅阻止新建 Run（固定 `409 Agent is archived`），不得物理删除 Agent/版本，历史 Run/版本/审计保持只读；归档/恢复需要 Agent 写权限、二次确认和审计，旧已固定版本 Run 仍按原版本执行。
-- 控制台默认 `agentx.console.enabled=false`。`/console/api/**` 与 admin-key `/v1/admin/**` 完全隔离，不接受也不下发 `X-AgentX-Admin-Key`。会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console（HTTPS 或强制时 Secure）；写请求校验 CSRF 与同源 Origin；会话数设上限并启用登录失败窗口限流（429）。
+- 控制台默认 `agentx.console.enabled=false`。`/console/api/**` 与 admin-key `/v1/admin/**` 完全隔离，不接受也不下发 `X-AgentX-Admin-Key`。会话 Cookie 为 HttpOnly、SameSite=Strict、Path=/console（HTTPS 或强制时 Secure）；写请求校验 CSRF 与同源 Origin；会话数设上限并启用 V21 跨实例共享登录失败窗口限流（429，桶键仅 SHA-256 摘要，不存明文身份/口令）。
 - 管理员与审批人使用独立 Cookie、独立会话映射与独立凭据（来自部署配置/环境变量）；管理员会话不得签发 `approver` token，审批人不得进入 Agent 管理路由。配置审批人时若启用非空 `RoleCatalog`，必须包含 `approver`。
 - 控制台会话必须经 `ConsoleSessionStore`（生产为 V16 `agentx_console_session` JDBC 持久化）验证，支持多实例共享与注销全局失效；不得退回进程内会话映射作为生产默认。认证经 `ConsoleAuthProvider` 扩展点，本轮本地凭据适配器只读取部署配置，密码/令牌/提示词正文不得落库、日志或审计。
 - 管理角色为 `platform_admin`/`workspace_admin`/`auditor`/`approver`（管理员配置中的 `approver` 仅是主体标记，不改变独立审批 Cookie/凭据边界）；旧单管理员缺省为 `platform_admin`。Agent 写操作需 `platform_admin` 或 `workspace_admin`，策略变更仅 `platform_admin`，审计员只读；前端隐藏按钮只是 UX，服务端必须按角色和 tenant/workspace 双重校验，越权 403、跨作用域 404。
@@ -83,6 +83,16 @@
 - `knowledge_search` 只读取模型参数 `query`（忽略任何模型传入的 tenant/workspace/kbIds/roles）；`KnowledgeSearchToolProvider` 须从 `hostTools` 中排除以防双倍注册；策略包装必须保留 `RetrievalCitationSource`。
 - 解析器须校验扩展名+MIME 匹配、大小/页数/行数/块数上限及 ZIP 炸弹/XXE/加密 PDF；失败仅存固定错误码，文档/分块正文绝不进入日志、审计或错误列。远程 Embedding/Rerank 客户端禁重定向、有界响应且屏蔽上游错误正文。
 - 摄取 Worker 写分块必须使用带租约围栏的 `replaceChunksForWorker`，并在批量 Embedding 期间续租；知识库更新支持 `expectedRevision` 乐观锁（冲突 409）；`search-test` 角色经 `RoleCatalog` 校验；引用文本在控制台与 `<agentx-chat>` 中仅用 `textContent` 渲染。
+
+## 9. 生产交付与运维加固（v0.302，V21–V22）
+
+- 容器与部署：运行镜像必须非 root（UID 10001）、仅含 fat JAR 与控制台静态产物；`X-AgentX-Admin-Key` 仅服务端环境变量，不进入浏览器/反代/CORS。Compose 模板必填密钥缺失必须 fail-fast，数据库与实例只在内部网络，反代透传 `X-Forwarded-Proto`；`.env` 绝不提交真实密钥。
+- 登录限流 V21：`agentx_console_login_rate_limit` 的计数只能条件 `UPDATE`/`INSERT` 原子完成，禁止 `SELECT ... FOR UPDATE`；桶键是来源类型 + 归一化用户名的 SHA-256，成功登录清桶，过期桶有界清理；默认 5 次/5 分钟，第 6 次 `429`。
+- OIDC：`agentx.console.oidc.enabled=false` 默认关闭；`state`/`nonce`/`code_verifier` 服务端一次性存储并在验证前消费，禁止重放；ID Token/Access Token 仅内存验签与读 claim，绝不落库、写日志或下发浏览器；discovery/JWKS/token 客户端禁重定向、限响应体、设超时，JWKS 缓存且未知 kid 有界冷却刷新；只接受 RS256/ES256；角色映射启动与登录均按非空 `RoleCatalog` 校验；OIDC 只签发 ADMIN 会话，不得访问审批人路由或签发 `approver` token；`/console/api/auth/config` 只返回 `{localEnabled, oidcEnabled, oidcDisplayName}`。
+- 投递健康 V22 与运维概览：`agentx_delivery_status` 只允许固定 channel/status/error enums 与时间戳/计数，绝不写 webhook URL、secret 或上游响应正文；`/console/api/operations/overview` 只能读，作用域只取服务端会话、忽略 query 覆盖，不返回 API Key/端点 URL/提示词或正文；告警 webhook 为全局通道，以固定 `*/*` 系统作用域记录并标记 `systemScoped`。
+- PG `LISTEN/NOTIFY`：`agentx.events.pg-notify.enabled=false` 默认关闭；`NOTIFY agentx_run_event` 只传 `run_id`，必须与事件同事务提交，失败不影响事件落库；SSE 仍先读状态再读持久事件，通知只作提示；非 PG/断连/监听失败必须自动回退轮询且零丢事件。
+- 嵌入 CSP：iframe 页使用外部 CSS/模块，组件样式用 Constructable Stylesheets；禁止内联 `<script>`/`<style>`、内联事件处理器、`eval`/`new Function`；严格 CSP（无 `unsafe-inline`/`unsafe-eval`）+ iframe `sandbox="allow-scripts allow-same-origin allow-forms"` 下 `securitypolicyviolation` 必须为 0；矩阵必须显式报告 Firefox 为 `passed`/`blocked`/`failed`，不得静默跳过或把 `blocked` 记为通过。
+- 数据库只追加向前迁移（当前 **V22**）：V21 限流表、V22 投递状态表须在 `JdbcSchemaMigrator` 登记并在 `SchemaMigrationTest` 覆盖全新库与上一版本升级；`verify-postgres-backup-restore.ps1` 必须从 `pg_tables` 动态发现全部 `agentx_*` 表并断言覆盖 V1–V22 的 28 张必需表。
 
 ## 验证命令
 

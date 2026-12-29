@@ -1,6 +1,7 @@
 import type { RunEvent, RunView, SessionView } from './agentx-embed.mjs';
 
 export const AGENTX_CHAT_TAG: 'agentx-chat';
+export const AGENTX_CHAT_STYLES: string;
 
 export interface AgentXRunStartedDetail {
   runId: string;

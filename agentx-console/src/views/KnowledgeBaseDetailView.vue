@@ -10,6 +10,7 @@ import {
   retryKnowledgeDocument,
   searchKnowledgeBase,
   updateKnowledgeChunk,
+  updateKnowledgeBase,
   uploadKnowledgeDocument,
 } from '../api/console';
 import { ConsoleApiError } from '../api/http';
@@ -38,6 +39,19 @@ const editingChunkId = ref('');
 const editingContent = ref('');
 const searchHits = ref<KnowledgeSearchHit[]>([]);
 const contextChars = ref(0);
+const metaSaving = ref(false);
+const metaError = ref('');
+const metaConflict = ref(false);
+const metaNotice = ref('');
+const meta = reactive({
+  name: '',
+  description: '',
+  maxParentChars: 1200,
+  maxChildChars: 350,
+  overlapChars: 40,
+  allowedRoles: '',
+  expectedRevision: 0,
+});
 const search = reactive({
   query: '',
   topK: 5,
@@ -47,9 +61,8 @@ const search = reactive({
 });
 let pollTimer: number | undefined;
 const canWrite = computed(() => {
-  const roles = session.admin?.roles;
-  return roles === undefined
-    || roles.some((role) => role === 'platform_admin' || role === 'workspace_admin');
+  const roles = session.admin?.roles ?? [];
+  return roles.some((role) => role === 'platform_admin' || role === 'workspace_admin');
 });
 const csrf = computed(() => session.admin?.csrfToken ?? '');
 const activeDocument = computed(() => documents.value
@@ -70,6 +83,68 @@ function describe(caught: unknown): string {
   return caught instanceof ConsoleApiError ? caught.message : '知识库操作失败';
 }
 
+function syncMeta(baseValue: KnowledgeBase): void {
+  meta.name = baseValue.name;
+  meta.description = baseValue.description;
+  meta.maxParentChars = baseValue.maxParentChars;
+  meta.maxChildChars = baseValue.maxChildChars;
+  meta.overlapChars = baseValue.overlapChars;
+  meta.allowedRoles = baseValue.allowedRoles.join(', ');
+  meta.expectedRevision = baseValue.revision;
+}
+
+async function refreshMetadata(): Promise<void> {
+  metaError.value = '';
+  metaNotice.value = '';
+  metaConflict.value = false;
+  try {
+    const latest = await getKnowledgeBase(kbId.value);
+    base.value = latest;
+    syncMeta(latest);
+    metaNotice.value = '已加载最新元数据';
+  } catch (caught) {
+    if (handleAuth(caught)) return;
+    metaError.value = describe(caught);
+  }
+}
+
+async function saveMetadata(): Promise<void> {
+  metaError.value = '';
+  metaNotice.value = '';
+  metaConflict.value = false;
+  if (!canWrite.value) return;
+  if (!meta.name.trim()) {
+    metaError.value = '知识库名称不能为空';
+    return;
+  }
+  metaSaving.value = true;
+  try {
+    const updated = await updateKnowledgeBase(kbId.value, {
+      name: meta.name.trim(),
+      description: meta.description,
+      maxParentChars: Number(meta.maxParentChars),
+      maxChildChars: Number(meta.maxChildChars),
+      overlapChars: Number(meta.overlapChars),
+      allowedRoles: meta.allowedRoles
+        .split(',').map((role) => role.trim()).filter(Boolean),
+      expectedRevision: meta.expectedRevision,
+    }, csrf.value);
+    base.value = updated;
+    syncMeta(updated);
+    metaNotice.value = '知识库元数据已保存';
+  } catch (caught) {
+    if (handleAuth(caught)) return;
+    if (caught instanceof ConsoleApiError && caught.status === 409) {
+      metaConflict.value = true;
+      metaError.value = '知识库元数据已被其他会话修改，当前输入已保留，请刷新后重试';
+    } else {
+      metaError.value = describe(caught);
+    }
+  } finally {
+    metaSaving.value = false;
+  }
+}
+
 function clearPoll(): void {
   if (pollTimer !== undefined) {
     window.clearTimeout(pollTimer);
@@ -88,6 +163,10 @@ async function loadAll(): Promise<void> {
   error.value = '';
   try {
     base.value = await getKnowledgeBase(kbId.value);
+    syncMeta(base.value);
+    metaError.value = '';
+    metaNotice.value = '';
+    metaConflict.value = false;
     const page = await listKnowledgeDocuments(kbId.value, 100);
     documents.value = page.items;
     schedulePoll();
@@ -271,6 +350,99 @@ onBeforeUnmount(clearPoll);
     </p>
     <p v-if="error" class="notice error" role="alert" data-testid="knowledge-error">{{ error }}</p>
     <p v-if="notice" class="notice ok" data-testid="knowledge-notice">{{ notice }}</p>
+
+    <form
+      v-if="base"
+      class="subpanel"
+      data-testid="knowledge-meta-form"
+      @submit.prevent="saveMetadata"
+    >
+      <h4>知识库元数据</h4>
+      <p class="muted small">
+        当前修订 {{ base.revision }} · 仅平台管理员/工作区管理员可修改
+      </p>
+      <p v-if="metaError" class="notice error" role="alert">
+        <span data-testid="knowledge-meta-error">{{ metaError }}</span>
+        <span v-if="metaConflict" data-testid="knowledge-meta-conflict">
+          （请刷新后重试）
+        </span>
+      </p>
+      <p v-if="metaNotice" class="notice ok" data-testid="knowledge-meta-notice">{{ metaNotice }}</p>
+      <label for="knowledge-meta-name">名称</label>
+      <input
+        id="knowledge-meta-name"
+        v-model="meta.name"
+        data-testid="knowledge-meta-name"
+        :disabled="!canWrite || metaSaving"
+      />
+      <label for="knowledge-meta-description">说明</label>
+      <input
+        id="knowledge-meta-description"
+        v-model="meta.description"
+        data-testid="knowledge-meta-description"
+        :disabled="!canWrite || metaSaving"
+      />
+      <div class="chips">
+        <label>
+          父块最大字符
+          <input
+            v-model.number="meta.maxParentChars"
+            type="number"
+            min="1"
+            data-testid="knowledge-meta-max-parent"
+            :disabled="!canWrite || metaSaving"
+          />
+        </label>
+        <label>
+          子块最大字符
+          <input
+            v-model.number="meta.maxChildChars"
+            type="number"
+            min="1"
+            data-testid="knowledge-meta-max-child"
+            :disabled="!canWrite || metaSaving"
+          />
+        </label>
+        <label>
+          重叠字符
+          <input
+            v-model.number="meta.overlapChars"
+            type="number"
+            min="0"
+            data-testid="knowledge-meta-overlap"
+            :disabled="!canWrite || metaSaving"
+          />
+        </label>
+      </div>
+      <label for="knowledge-meta-roles">允许角色（逗号分隔）</label>
+      <input
+        id="knowledge-meta-roles"
+        v-model="meta.allowedRoles"
+        data-testid="knowledge-meta-roles"
+        :disabled="!canWrite || metaSaving"
+      />
+      <div class="actions">
+        <button
+          v-if="canWrite"
+          type="submit"
+          class="primary"
+          data-testid="knowledge-save-meta"
+          :disabled="metaSaving"
+        >
+          {{ metaSaving ? '保存中…' : '保存元数据' }}
+        </button>
+        <button
+          v-if="metaError"
+          type="button"
+          data-testid="knowledge-meta-refresh"
+          :disabled="metaSaving"
+          @click="refreshMetadata"
+        >
+          刷新
+        </button>
+      </div>
+    </form>
+
     <div class="chips">
       <button type="button" data-testid="knowledge-documents-tab" @click="activeTab = 'documents'">文档</button>
       <button type="button" data-testid="knowledge-chunks-tab" @click="activeTab = 'chunks'">分块检视</button>

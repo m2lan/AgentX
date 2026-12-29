@@ -340,3 +340,70 @@ export interface KnowledgeSearchTestResult {
   hits: KnowledgeSearchHit[];
   contextChars: number;
 }
+
+export interface OperationsWorkerView {
+  configuredConcurrency: number;
+  leasedRuns: number;
+  expiredLeases: number;
+  queuedRuns: number;
+}
+
+export interface OperationsSiemCursor {
+  cursorPresent: boolean;
+  leaseActive: boolean;
+  leaseUntil: string | null;
+  updatedAt: string | null;
+}
+
+export interface OperationsDeliveryStatus {
+  channel: string;
+  systemScoped: boolean;
+  lastStatus: string;
+  lastAttemptAt: string;
+  lastSuccessAt: string | null;
+  consecutiveFailures: number;
+  lastErrorCode: string | null;
+}
+
+export interface OperationsAlertRule {
+  name: string;
+  value: number;
+  threshold: number;
+}
+
+export interface OperationsCostLine {
+  modelName: string;
+  currency: string;
+  events: number;
+  inputTokens: number;
+  outputTokens: number;
+  inputCost: number;
+  outputCost: number;
+  totalCost: number;
+}
+
+export interface OperationsOverview {
+  tenantId: string;
+  workspaceId: string;
+  database: { reachable: boolean; checkedAt: string };
+  runsByStatus: Record<string, number>;
+  workers: OperationsWorkerView;
+  approvalsByStatus: Record<string, number>;
+  knowledgeDocumentsByStatus: Record<string, number>;
+  alerts: { generatedAt: string; alerts: OperationsAlertRule[] };
+  siemCursor: OperationsSiemCursor;
+  deliveries: OperationsDeliveryStatus[];
+  cost: {
+    from: string;
+    to: string;
+    events: number;
+    models: OperationsCostLine[];
+    totalByCurrency: Record<string, number>;
+  };
+}
+
+export interface ConsoleAuthConfig {
+  localEnabled: boolean;
+  oidcEnabled: boolean;
+  oidcDisplayName: string | null;
+}

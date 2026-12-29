@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/agentx-embed.test.mjs test/agentx-chat.test.mjs test/iframe-config.test.mjs test/iframe-host.test.mjs",
+    "test": "node test/agentx-embed.test.mjs && node test/agentx-chat.test.mjs && node test/iframe-config.test.mjs && node test/iframe-host.test.mjs && node test/csp-policy.test.mjs && node test/marionette-client.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

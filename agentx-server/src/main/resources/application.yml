@@ -45,6 +45,30 @@ agentx:
     cookie-secure: ${AGENTX_CONSOLE_COOKIE_SECURE:false}
     acceptance:
       enabled: ${AGENTX_CONSOLE_ACCEPTANCE_ENABLED:false}
+    # Optional standard OIDC (Authorization Code + PKCE + JWKS). Disabled by
+    # default. When exclusive=true, local configured admin login is disabled;
+    # the independent approver cookie/login remains separate.
+    oidc:
+      enabled: ${AGENTX_CONSOLE_OIDC_ENABLED:false}
+      exclusive: ${AGENTX_CONSOLE_OIDC_EXCLUSIVE:false}
+      display-name: ${AGENTX_CONSOLE_OIDC_DISPLAY_NAME:企业 SSO}
+      issuer-uri: ${AGENTX_CONSOLE_OIDC_ISSUER_URI:}
+      client-id: ${AGENTX_CONSOLE_OIDC_CLIENT_ID:}
+      client-secret: ${AGENTX_CONSOLE_OIDC_CLIENT_SECRET:}
+      redirect-uri: ${AGENTX_CONSOLE_OIDC_REDIRECT_URI:}
+      scopes: ${AGENTX_CONSOLE_OIDC_SCOPES:openid profile email}
+      username-claim: ${AGENTX_CONSOLE_OIDC_USERNAME_CLAIM:preferred_username}
+      tenant-claim: ${AGENTX_CONSOLE_OIDC_TENANT_CLAIM:tenant_id}
+      workspace-claim: ${AGENTX_CONSOLE_OIDC_WORKSPACE_CLAIM:workspace_id}
+      roles-claim: ${AGENTX_CONSOLE_OIDC_ROLES_CLAIM:roles}
+      connect-timeout-ms: ${AGENTX_CONSOLE_OIDC_CONNECT_TIMEOUT_MS:3000}
+      request-timeout-ms: ${AGENTX_CONSOLE_OIDC_REQUEST_TIMEOUT_MS:5000}
+      max-response-bytes: ${AGENTX_CONSOLE_OIDC_MAX_RESPONSE_BYTES:65536}
+      state-ttl-seconds: ${AGENTX_CONSOLE_OIDC_STATE_TTL_SECONDS:300}
+      max-pending-states: ${AGENTX_CONSOLE_OIDC_MAX_PENDING_STATES:1024}
+      jwks-cache-ttl-seconds: ${AGENTX_CONSOLE_OIDC_JWKS_CACHE_TTL_SECONDS:300}
+      jwks-min-refresh-seconds: ${AGENTX_CONSOLE_OIDC_JWKS_MIN_REFRESH_SECONDS:30}
+      clock-skew-seconds: ${AGENTX_CONSOLE_OIDC_CLOCK_SKEW_SECONDS:60}
   run:
     max-total-tokens: ${AGENTX_RUN_MAX_TOTAL_TOKENS:0}
     timeout-ms: ${AGENTX_RUN_TIMEOUT_MS:300000}
@@ -130,6 +154,11 @@ agentx:
     currency: ${AGENTX_COST_CURRENCY:USD}
   stream:
     poll-interval-ms: ${AGENTX_STREAM_POLL_INTERVAL_MS:100}
+  events:
+    # Optional PostgreSQL LISTEN/NOTIFY wake-up for SSE; polling remains the
+    # source of truth and the automatic fallback (SQLite/H2 always poll).
+    pg-notify:
+      enabled: ${AGENTX_EVENTS_PG_NOTIFY_ENABLED:false}
   security:
     signing-secret: ${AGENTX_SIGNING_SECRET:}
     signing-key-id: ${AGENTX_SIGNING_KEY_ID:k1}

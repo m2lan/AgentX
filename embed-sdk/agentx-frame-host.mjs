@@ -4,6 +4,13 @@ import {
 } from './agentx-frame-config.mjs';
 
 /**
+ * Default iframe sandbox for the AgentX frame page. The page needs scripts
+ * to run, its own origin to call the AgentX API, and form controls; it does
+ * not need top navigation, popups, plugins, or modals.
+ */
+export const AGENTX_FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms';
+
+/**
  * Configures an iframe for the AgentX frame page and applies validated
  * `agentx-frame:resize` messages to its CSS height. Returns a cleanup function
  * that removes the message listener.
@@ -17,7 +24,8 @@ import {
  *   theme?: 'light'|'dark'|'auto',
  *   frameUrl?: string,
  *   frameOrigin?: string,
- *   maxHeight?: number
+ *   maxHeight?: number,
+ *   sandbox?: string|null
  * }} options
  * @returns {() => void}
  */
@@ -35,9 +43,13 @@ export function attachAgentXFrame(iframe, options = {}) {
     frameUrl = 'agentx-frame.html',
     frameOrigin,
     maxHeight = 100000,
+    sandbox = AGENTX_FRAME_SANDBOX,
   } = options;
   if (!Number.isInteger(maxHeight) || maxHeight <= 0) {
     throw new AgentXFrameConfigError('maxHeight must be a positive integer');
+  }
+  if (sandbox !== null && typeof sandbox !== 'string') {
+    throw new AgentXFrameConfigError('sandbox must be a string or null');
   }
   const params = new URLSearchParams({ 'base-url': baseUrl ?? '', token: token ?? '' });
   if (title) params.set('title', title);
@@ -73,6 +85,7 @@ export function attachAgentXFrame(iframe, options = {}) {
     iframe.style.height = `${Math.min(event.data.height, maxHeight)}px`;
   };
   view.addEventListener('message', onMessage);
+  if (sandbox !== null) iframe.setAttribute('sandbox', sandbox);
   iframe.setAttribute('src', `${frameUrl}#${validated.toString()}`);
   return () => view.removeEventListener('message', onMessage);
 }

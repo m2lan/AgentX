@@ -20,12 +20,14 @@ const api = vi.hoisted(() => ({
   retryKnowledgeDocument: vi.fn(),
   searchKnowledgeBase: vi.fn(),
   updateKnowledgeChunk: vi.fn(),
+  updateKnowledgeBase: vi.fn(),
   uploadKnowledgeDocument: vi.fn(),
 }));
 vi.mock('../src/api/console', () => api);
 
 import KnowledgeBaseDetailView from '../src/views/KnowledgeBaseDetailView.vue';
 import { session } from '../src/stores/session';
+import { ConsoleApiError } from '../src/api/http';
 
 const base: KnowledgeBase = {
   kbId: 'kb_1',
@@ -130,5 +132,76 @@ describe('KnowledgeBaseDetailView', () => {
     const hit = wrapper.find('[data-testid="knowledge-search-hit-0"]');
     expect(hit.text()).toContain('<img src=x onerror=alert(1)>');
     expect(hit.find('img').exists()).toBe(false);
+  });
+
+  it('submits metadata with expectedRevision and syncs the returned revision', async () => {
+    api.updateKnowledgeBase.mockResolvedValue({
+      ...base,
+      name: 'Orders v2',
+      maxParentChars: 1500,
+      allowedRoles: ['auditor', 'approver'],
+      revision: 2,
+    });
+    const wrapper = mount(KnowledgeBaseDetailView, {
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+    await wrapper.find('[data-testid="knowledge-meta-name"]').setValue('Orders v2');
+    await wrapper.find('[data-testid="knowledge-meta-description"]').setValue('Updated handbook');
+    await wrapper.find('[data-testid="knowledge-meta-max-parent"]').setValue('1500');
+    await wrapper.find('[data-testid="knowledge-meta-max-child"]').setValue('420');
+    await wrapper.find('[data-testid="knowledge-meta-overlap"]').setValue('30');
+    await wrapper.find('[data-testid="knowledge-meta-roles"]').setValue('auditor, approver');
+    await wrapper.find('[data-testid="knowledge-meta-form"]').trigger('submit');
+    await flushPromises();
+
+    expect(api.updateKnowledgeBase).toHaveBeenCalledWith('kb_1', {
+      name: 'Orders v2',
+      description: 'Updated handbook',
+      maxParentChars: 1500,
+      maxChildChars: 420,
+      overlapChars: 30,
+      allowedRoles: ['auditor', 'approver'],
+      expectedRevision: 1,
+    }, 'csrf-1');
+    expect((wrapper.find('[data-testid="knowledge-meta-name"]').element as HTMLInputElement).value)
+      .toBe('Orders v2');
+    expect(wrapper.find('[data-testid="knowledge-meta-notice"]').text()).toContain('已保存');
+    expect(wrapper.text()).toContain('当前修订 2');
+  });
+
+  it('keeps local metadata input on 409 and prompts to refresh', async () => {
+    api.updateKnowledgeBase.mockRejectedValue(
+      new ConsoleApiError(409, 'conflict', 'Knowledge base revision conflict'));
+    const wrapper = mount(KnowledgeBaseDetailView, {
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+    await wrapper.find('[data-testid="knowledge-meta-name"]').setValue('Local unsaved edit');
+    await wrapper.find('[data-testid="knowledge-meta-form"]').trigger('submit');
+    await flushPromises();
+
+    expect((wrapper.find('[data-testid="knowledge-meta-name"]').element as HTMLInputElement).value)
+      .toBe('Local unsaved edit');
+    expect(wrapper.find('[data-testid="knowledge-meta-error"]').text()).toContain('刷新');
+    expect(wrapper.find('[data-testid="knowledge-meta-conflict"]').exists()).toBe(true);
+    expect(api.getKnowledgeBase).toHaveBeenCalledTimes(1);
+
+    await wrapper.find('[data-testid="knowledge-meta-refresh"]').trigger('click');
+    await flushPromises();
+    expect(api.getKnowledgeBase).toHaveBeenCalledTimes(2);
+    expect((wrapper.find('[data-testid="knowledge-meta-name"]').element as HTMLInputElement).value)
+      .toBe('Orders');
+  });
+
+  it('hides metadata save and disables fields for read-only console roles', async () => {
+    session.admin = { ...session.admin!, roles: ['auditor'] };
+    const wrapper = mount(KnowledgeBaseDetailView, {
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="knowledge-save-meta"]').exists()).toBe(false);
+    expect((wrapper.find('[data-testid="knowledge-meta-name"]').element as HTMLInputElement).disabled)
+      .toBe(true);
   });
 });

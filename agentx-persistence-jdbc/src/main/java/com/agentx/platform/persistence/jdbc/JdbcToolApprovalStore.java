@@ -6,6 +6,7 @@ import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.approval.PendingApprovalCursor;
 import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.core.event.RunEventNotifier;
 import com.agentx.platform.core.run.RunStatus;
 import com.agentx.platform.protocol.RunEventTypes;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,6 +44,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final ObjectMapper json;
+    private final RunEventNotifier notifier;
     private final RowMapper<ToolApproval> mapper = this::map;
 
     public JdbcToolApprovalStore(
@@ -50,15 +52,33 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
         TransactionTemplate transactions,
         ObjectMapper json
     ) {
+        this(jdbc, transactions, json, RunEventNotifier.NOOP);
+    }
+
+    public JdbcToolApprovalStore(
+        JdbcTemplate jdbc,
+        TransactionTemplate transactions,
+        ObjectMapper json,
+        RunEventNotifier notifier
+    ) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.json = Objects.requireNonNull(json, "json");
+        this.notifier = notifier == null ? RunEventNotifier.NOOP : notifier;
     }
 
     public JdbcToolApprovalStore(JdbcTemplate jdbc, ObjectMapper json) {
+        this(jdbc, json, RunEventNotifier.NOOP);
+    }
+
+    public JdbcToolApprovalStore(
+        JdbcTemplate jdbc,
+        ObjectMapper json,
+        RunEventNotifier notifier
+    ) {
         this(jdbc, new TransactionTemplate(
             new DataSourceTransactionManager(Objects.requireNonNull(jdbc, "jdbc").getDataSource())),
-            json);
+            json, notifier);
     }
 
     @Override
@@ -83,7 +103,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                 JdbcValues.timestamp(approval.createdAt())
             );
             JdbcRunEvents.appendApproval(
-                jdbc, json, approval.runId(), RunEventTypes.APPROVAL_REQUESTED,
+                jdbc, json, notifier, approval.runId(), RunEventTypes.APPROVAL_REQUESTED,
                 approval.approvalId(), approval.toolCallId(), approval.toolName(), "pending", now);
         });
     }
@@ -203,7 +223,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             if (updated == 1) {
                 ToolApproval row = require(approvalId);
                 JdbcRunEvents.appendApproval(
-                    jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                    jdbc, json, notifier, runId, RunEventTypes.APPROVAL_DECIDED,
                     row.approvalId(), row.toolCallId(), row.toolName(),
                     decision.name().toLowerCase(Locale.ROOT), decidedAt);
             }
@@ -315,7 +335,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                 if (updated == 1) {
                     ToolApproval row = require(approvalId);
                     JdbcRunEvents.appendApproval(
-                        jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                        jdbc, json, notifier, runId, RunEventTypes.APPROVAL_DECIDED,
                         row.approvalId(), row.toolCallId(), row.toolName(),
                         "approved", decidedAt);
                 }
@@ -375,7 +395,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
                 }
                 ToolApproval row = require(approvalId);
                 JdbcRunEvents.appendApproval(
-                    jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                    jdbc, json, notifier, runId, RunEventTypes.APPROVAL_DECIDED,
                     row.approvalId(), row.toolCallId(), row.toolName(),
                     "expired", expiredAt);
                 return row;
@@ -447,7 +467,7 @@ public final class JdbcToolApprovalStore implements ToolApprovalStore {
             if (updated == 1) {
                 ToolApproval row = require(approvalId);
                 JdbcRunEvents.appendApproval(
-                    jdbc, json, runId, RunEventTypes.APPROVAL_DECIDED,
+                    jdbc, json, notifier, runId, RunEventTypes.APPROVAL_DECIDED,
                     row.approvalId(), row.toolCallId(), row.toolName(),
                     target.name().toLowerCase(Locale.ROOT), at);
             }

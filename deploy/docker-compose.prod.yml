@@ -1,0 +1,106 @@
+name: ${AGENTX_COMPOSE_PROJECT:-agentx-prod}
+
+# Shared runtime environment for both AgentX replicas. Every credential is a
+# required variable: Compose fails fast when one is missing from the env file.
+x-agentx-environment: &agentx-environment
+  AGENTX_PORT: "8080"
+  AGENTX_DB_URL: jdbc:postgresql://postgres:5432/${AGENTX_DB_NAME:-agentx}
+  AGENTX_DB_USER: ${AGENTX_DB_USER:?set AGENTX_DB_USER in deploy/.env}
+  AGENTX_DB_PASSWORD: ${AGENTX_DB_PASSWORD:?set AGENTX_DB_PASSWORD in deploy/.env}
+  AGENTX_DB_POOL_SIZE: ${AGENTX_DB_POOL_SIZE:-10}
+  AGENTX_RUNTIME: ${AGENTX_RUNTIME:-echo}
+  AGENTX_SIGNING_SECRET: ${AGENTX_SIGNING_SECRET:?set AGENTX_SIGNING_SECRET in deploy/.env}
+  AGENTX_ADMIN_KEY: ${AGENTX_ADMIN_KEY:?set AGENTX_ADMIN_KEY in deploy/.env}
+  AGENTX_CONSOLE_ENABLED: "true"
+  AGENTX_CONSOLE_STATIC_DIR: /app/agentx-console/dist
+  AGENTX_CONSOLE_ADMIN_USERNAME: ${AGENTX_CONSOLE_ADMIN_USERNAME:?set AGENTX_CONSOLE_ADMIN_USERNAME in deploy/.env}
+  AGENTX_CONSOLE_ADMIN_PASSWORD: ${AGENTX_CONSOLE_ADMIN_PASSWORD:?set AGENTX_CONSOLE_ADMIN_PASSWORD in deploy/.env}
+  AGENTX_CONSOLE_TENANT_ID: ${AGENTX_CONSOLE_TENANT_ID:-tenant-local}
+  AGENTX_CONSOLE_WORKSPACE_ID: ${AGENTX_CONSOLE_WORKSPACE_ID:-workspace-local}
+  # Console cookies are always HttpOnly + SameSite=Strict + Path=/console and
+  # Secure when served through the TLS reverse proxy.
+  AGENTX_CONSOLE_COOKIE_SECURE: ${AGENTX_CONSOLE_COOKIE_SECURE:-true}
+  SERVER_FORWARD_HEADERS_STRATEGY: framework
+  AGENTX_WORKER_ENABLED: "true"
+  AGENTX_WORKER_CONCURRENCY: ${AGENTX_WORKER_CONCURRENCY:-4}
+  AGENTX_BASE_URL: ${AGENTX_BASE_URL:-https://localhost}
+  JAVA_TOOL_OPTIONS: ${AGENTX_JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75}
+
+x-agentx-server: &agentx-server
+  image: ${AGENTX_SERVER_IMAGE:?set AGENTX_SERVER_IMAGE in deploy/.env}
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  environment: *agentx-environment
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - backend
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  stop_grace_period: 30s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AGENTX_DB_NAME:-agentx}
+      POSTGRES_USER: ${AGENTX_DB_USER:?set AGENTX_DB_USER in deploy/.env}
+      POSTGRES_PASSWORD: ${AGENTX_DB_PASSWORD:?set AGENTX_DB_PASSWORD in deploy/.env}
+    volumes:
+      - agentx-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  agentx-a:
+    <<: *agentx-server
+
+  agentx-b:
+    <<: *agentx-server
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      AGENTX_PUBLIC_HOST: ${AGENTX_PUBLIC_HOST:-localhost}
+    ports:
+      - "${AGENTX_HTTP_PORT:-80}:80"
+      - "${AGENTX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - agentx-caddy-data:/data
+      - agentx-caddy-config:/config
+    depends_on:
+      agentx-a:
+        condition: service_started
+      agentx-b:
+        condition: service_started
+    networks:
+      - edge
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # Published ingress for the reverse proxy only; application instances are
+  # reachable exclusively through the internal backend network.
+  edge:
+  backend:
+    internal: true
+
+volumes:
+  agentx-postgres-data:
+  agentx-caddy-data:
+  agentx-caddy-config:

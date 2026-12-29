@@ -78,7 +78,7 @@ for await (const event of client.streamRun(run.runId, { after: 0 })) {
 
 ## iframe 嵌入页（v0.52）
 
-把 `agentx-frame.html`、`agentx-frame-config.mjs`、`agentx-chat.mjs`、`agentx-embed.mjs` 一起由宿主静态托管，然后：
+把 `agentx-frame.html`、`agentx-frame.css`、`agentx-frame-main.mjs`、`agentx-frame-config.mjs`、`agentx-chat.mjs`、`agentx-embed.mjs` 一起由宿主静态托管（v0.302 起 iframe 页只使用外部 CSS 与外部模块，不再包含内联 `<style>`/`<script>`），然后：
 
 ```js
 const frame = document.createElement('iframe');
@@ -184,7 +184,7 @@ document.querySelector('#chat-slot').append(frame);
 - v0.252：SDK 与 iframe 配置拒绝空白 token 和包含 CR/LF 的 token；`token` 不得被用来注入额外 HTTP 头，错误文案不回显 token。
 - v0.256：测试锁定仅含 userinfo 密码的 baseUrl（username 为空）也被 SDK 与 iframe 配置拒绝；运行时行为同 v0.251。
 - v0.257：`waitForRun` 的 `timeoutMs` 现在也约束单次 `getRun` 挂起；无 caller signal 时会在 deadline 中止该次 fetch 并抛 `wait_timeout`，有 caller signal 时保持原 signal 传递且超时仅 reject 等待（不 abort caller signal）。
-- iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。使用 `sandbox` 时如需发起跨 origin API 请求，要按浏览器规则保留合适权限（例如 `allow-scripts`，并正确处理 origin/`allow-same-origin`）。没有完成真实浏览器沙箱/CORS/可访问性测试。
+- iframe 页面所在 origin 仍必须在 `agentx.cors.allowed-origins` 中，宿主只传短时 embed token；不要通过 URL 放 admin key。`attachAgentXFrame` 自 v0.302 起默认使用 `sandbox="allow-scripts allow-same-origin allow-forms"`（可用 `sandbox` 选项覆盖，`null` 关闭）；浏览器验收新增严格 CSP（响应头无 `unsafe-inline`/`unsafe-eval`）场景，宿主页与 iframe 均断言 `securitypolicyviolation` 为 0，并补充键盘/焦点/Escape/IME 与 ARIA 断言。`<agentx-chat>` 在现代浏览器中通过 Constructable Stylesheets 注入样式，仅对不支持 `replaceSync` 的旧浏览器保留 `<style>` 回退。真实浏览器矩阵支持 Edge/Chrome/Firefox（`-FirefoxPath`），Firefox 缺失时显式标记 `blocked`。
 
 - v0.258：`waitForRun` 超时修复后 Node 第二宿主再次完成真实 SDK 验收（`run.completed`）。
 - v0.259：`waitForRun` 超时修复后 Chrome 真实浏览器完整 smoke 再次通过。

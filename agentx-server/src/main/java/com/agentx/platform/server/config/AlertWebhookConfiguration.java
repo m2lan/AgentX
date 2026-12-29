@@ -1,5 +1,6 @@
 package com.agentx.platform.server.config;
 
+import com.agentx.platform.core.operations.DeliveryStatusStore;
 import com.agentx.platform.server.observability.AlertWebhookDeliveryService;
 import com.agentx.platform.server.observability.AlertWebhookScheduler;
 import com.agentx.platform.server.observability.RuntimeAlertEvaluator;
@@ -22,10 +23,11 @@ public class AlertWebhookConfiguration {
         RuntimeAlertEvaluator evaluator,
         AlertWebhookProperties properties,
         ObjectMapper json,
-        Clock clock
+        Clock clock,
+        DeliveryStatusStore deliveryStatusStore
     ) {
         return new AlertWebhookDeliveryService(
-            evaluator, properties.toSettings(), json, clock);
+            evaluator, properties.toSettings(), json, clock, deliveryStatusStore);
     }
 
     @Bean(initMethod = "start", destroyMethod = "close")

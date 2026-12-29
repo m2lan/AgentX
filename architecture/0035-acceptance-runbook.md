@@ -1,8 +1,23 @@
-# 验收运行手册与当前状态（v0.298）
+# 验收运行手册与当前状态（v0.302）
 
-- 日期：2026-12-25
+- 日期：2026-12-29（历史记录保留原日期）
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
 - 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收、按用户 OAuth 授权码本地流程、真实 AgentScope 在线模型 qwen-plus 验收、真实模型经 AgentScope 调用官方 SDK 本地 MCP 只读工具的工具链，以及 Docker PostgreSQL 16 实库全套验收均已跑通；真实外部 MCP 服务器与真实业务系统验收仍未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实外部业务系统/真实互联网 OAuth 提供商。
+
+## v0.302 验收状态（2026-12-29）
+
+| 验收项 | 状态 | 证据 |
+|---|---|---|
+| 多阶段镜像与非 root 运行 | 通过 | `docker build` 成功；`scripts/verify-docker-compose.ps1` 19 项检查全绿（含缺密钥 fail-fast、镜像仅运行时产物、双实例非 root/健康检查、同源控制台、经 Caddy 反代登录后 A/B 双实例会话共享、共享第 6 次 `429`、注销后双实例 `401`，`down -v` 清理）。 |
+| 全表备份恢复演练 | 通过 | `scripts/verify-postgres-backup-restore.ps1`：从 `pg_tables` 动态发现 28 张 `agentx_*` 表，核对 V1–V22 必需清单、schema 版本与每表行数；`schema version after restore=22`。 |
+| V21 跨实例登录限流 | 通过 | `JdbcConsoleLoginRateLimiterTest`（H2 + SQLite）、`SchemaMigrationTest` V20→V21、`PostgresJdbcAcceptanceTest` 双实例共享桶断言；`verify-docker-compose.ps1` 经反代第 6 次登录失败返回 `429`。 |
+| OIDC/SSO | 通过（回环 IdP） | `OidcConsoleAuthTest` 11 项：RS256/ES256、PKCE S256、错误签名/过期/iss/aud/nonce/state、重放拒绝、无权限角色 403、注销失效、管理员/审批人隔离、存储与响应无 token/secret；`LoginView.test.ts` 4 项。 |
+| V22 投递健康与运维概览 | 通过 | `DeliveryStatusApiTest`：SIEM/告警成功/连续失败计数累加与清零、库与响应均无 URL/token/响应正文、概览按会话作用域并忽略 query 覆盖；`SchemaMigrationTest` V21→V22；`OperationsView.test.ts`、`KnowledgeBaseDetailView.test.ts` 新用例覆盖概览/401/409 保留输入。 |
+| 严格 CSP/sandbox 与可访问性 | 见下 | `embed-sdk` 41 项单测（含严格 CSP 策略、Marionette 客户端、键盘/焦点/Escape/IME/ARIA）与 `npm run typecheck` 通过；真实浏览器矩阵结果见下方 Full 行。 |
+| 双实例 + PG 16 + 10k 分块压测 | 见下 | `scripts/verify-load-benchmark.ps1` 生成本地脱敏基准报告（硬门禁：错误率 0、重复执行 0、越权命中 0）。 |
+| `verify-all.ps1 -Profile Full` | 见下 | `scripts/verify-all.ps1` 自测 4 项通过；Full 包含 PostgreSQL 16、全表备份恢复、PG `LISTEN/NOTIFY` 门控测试、严格 CSP 浏览器矩阵与 Firefox 可选路径。 |
+
+> 下表保留 v0.298 时代的历史验收记录与真实在线环境阻塞说明；其中“无 OIDC/严格 CSP/跨浏览器矩阵”等表述仅描述当时版本。
 
 ## 当前状态
 
