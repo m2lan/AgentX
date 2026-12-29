@@ -257,6 +257,20 @@ async function seedApproval(session) {
   return response.json();
 }
 
+async function seedExecution(session) {
+  const response = await fetch(`${baseUrl}/console/api/acceptance/executions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: session.cookie,
+      'X-AgentX-CSRF-Token': session.csrfToken,
+    },
+    body: JSON.stringify({ agentId }),
+  });
+  if (!response.ok) throw new Error(`execution seed failed (HTTP ${response.status})`);
+  return response.json();
+}
+
 async function assertNoBrowserStorage(page, label) {
   const storage = await page.evaluate(`({
     local: Object.keys(localStorage),
@@ -486,6 +500,29 @@ try {
   await page.waitFor(`document.querySelector('[data-testid="approval-notice"]')?.textContent.includes('已批准')`, 'approval approved');
   await page.waitForSelector('[data-testid="approvals-empty"]');
   passed.push('approval-approve-with-reason');
+
+  // 10a. Synthetic UNKNOWN_OUTCOME execution is visible and reconciled in the console.
+  const execution = await seedExecution(adminSession);
+  await page.click('[data-testid="tab-executions"]');
+  await page.waitForSelector(`[data-testid="execution-item-${execution.executionId}"]`);
+  const ledgerText = await page.text(`[data-testid="execution-item-${execution.executionId}"]`);
+  assert(ledgerText.includes('timeout') && ledgerText.includes(execution.executionId),
+    'execution ledger row missing failure class or id');
+  await page.click(`[data-testid="execution-resolve-${execution.executionId}"]`);
+  await page.waitForSelector('[data-testid="execution-resolve-dialog"]');
+  await page.setValue('[data-testid="execution-resolve-outcome"]', 'failed');
+  await page.setValue('[data-testid="execution-resolve-note"]',
+    'e2e checked upstream: no business record was written');
+  await page.click('[data-testid="execution-resolve-submit"]');
+  await page.waitFor(
+    `document.querySelector('[data-testid="execution-notice"]')?.textContent.includes('已记录核销结论')`,
+    'execution resolution notice',
+  );
+  await page.waitForSelector(`[data-testid="execution-resolution-${execution.executionId}"]`);
+  const resolutionText = await page.text(`[data-testid="execution-resolution-${execution.executionId}"]`);
+  assert(resolutionText.includes('no business record was written'),
+    'execution resolution note missing');
+  passed.push('execution-ledger-resolve');
 
   // 10b. Read-only admin operation log contains management actions and no sensitive text.
   await page.navigateHash('#/audit', '[data-testid="operation-log-page"]');

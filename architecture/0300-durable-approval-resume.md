@@ -99,6 +99,7 @@
 - 运行时：`AgentScopeRuntimeWriteToolTest`（超时/异常落 `UNKNOWN_OUTCOME` 且写工具调用次数为 1、重复审批不二次调用、durable 挂起不执行、恢复只执行 1 次）；`DurableApprovalRestartTest`（两个独立 Spring context/连接池共享数据库的重启、超时丢回执、两个 worker 并发领取，成功写入次数严格为 1）。
 - API：`ApprovalExecutionApiTest`（401/403/404/409、auditor 只读、四眼、分页/筛选、幂等核销、核销不增加尝试次数）；`ConsoleApiTest`（审批人 Cookie/CSRF 才能访问控制台台账，管理员会话 401）。
 - 前端：`ApprovalsView.test.ts`（执行页签筛选、`UNKNOWN_OUTCOME` 核销提交、冲突刷新、无原始参数展示）。
+- 真实控制台 E2E：`verify-console-acceptance.ps1` 通过验收专用种子接口创建 `UNKNOWN_OUTCOME`，在审批页执行台账中可见并完成核销留痕（`execution-ledger-resolve`），核销不调用写工具。
 
 ## 未完成/后续
 

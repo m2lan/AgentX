@@ -4,11 +4,17 @@ import com.agentx.platform.core.approval.ToolApproval;
 import com.agentx.platform.core.approval.ToolApprovalStatus;
 import com.agentx.platform.core.approval.ToolApprovalStore;
 import com.agentx.platform.core.auth.Principal;
+import com.agentx.platform.core.execution.WriteExecutionRecord;
+import com.agentx.platform.core.execution.WriteExecutionStatus;
+import com.agentx.platform.core.execution.WriteExecutionStore;
+import com.agentx.platform.core.tool.ToolFailureKind;
 import com.agentx.platform.core.run.AgentRun;
 import com.agentx.platform.core.run.RunService;
 import com.agentx.platform.core.session.SessionService;
 import com.agentx.platform.protocol.SeedApprovalRequest;
 import com.agentx.platform.protocol.SeedApprovalView;
+import com.agentx.platform.protocol.SeedExecutionRequest;
+import com.agentx.platform.protocol.SeedExecutionView;
 import com.agentx.platform.server.console.ConsoleSessionService;
 import com.agentx.platform.server.console.ConsoleSessionService.AdminSession;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,6 +49,7 @@ public class ConsoleAcceptanceController {
     private final SessionService sessionService;
     private final RunService runService;
     private final ToolApprovalStore approvals;
+    private final WriteExecutionStore executions;
     private final Clock clock;
 
     public ConsoleAcceptanceController(
@@ -50,12 +57,14 @@ public class ConsoleAcceptanceController {
         SessionService sessionService,
         RunService runService,
         ToolApprovalStore approvals,
+        WriteExecutionStore executions,
         Clock clock
     ) {
         this.sessions = sessions;
         this.sessionService = sessionService;
         this.runService = runService;
         this.approvals = approvals;
+        this.executions = executions;
         this.clock = clock;
     }
 
@@ -102,5 +111,39 @@ public class ConsoleAcceptanceController {
             null);
         approvals.createPending(pending, now);
         return new SeedApprovalView(running.runId(), approvalId, toolName);
+    }
+
+    /**
+     * Seeds one scoped UNKNOWN_OUTCOME execution for the browser reconciliation
+     * flow. It never invokes a write tool.
+     */
+    @PostMapping("/executions")
+    public SeedExecutionView seedExecution(
+        @RequestHeader(name = ConsoleSessionService.CSRF_HEADER, required = false) String csrf,
+        @RequestBody SeedExecutionRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        AdminSession session = sessions.requireAgentWrite(httpRequest, csrf, true);
+        if (request == null || request.agentId() == null || request.agentId().isBlank()) {
+            throw com.agentx.platform.core.error.PlatformException.invalid("agentId is required");
+        }
+        String agentId = request.agentId().trim();
+        Instant now = clock.instant();
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String executionId = "wxe_acceptance_" + suffix;
+        String approvalId = "apr_acceptance_" + suffix;
+        WriteExecutionRecord pending = WriteExecutionRecord.pending(
+            executionId, approvalId, "run_acceptance_" + suffix, "call_" + suffix,
+            "synthetic_write_note", session.tenantId(), session.workspaceId(), agentId,
+            "console-acceptance-owner", now);
+        if (!executions.begin(pending, now)) {
+            throw new IllegalStateException("Could not seed acceptance execution");
+        }
+        WriteExecutionRecord finished = executions.finish(
+            executionId, WriteExecutionStatus.UNKNOWN_OUTCOME, null,
+            ToolFailureKind.TIMEOUT, now);
+        return new SeedExecutionView(
+            finished.executionId(), finished.toolName(), "unknown_outcome",
+            finished.failureClass().name().toLowerCase());
     }
 }

@@ -71,7 +71,7 @@
 - **必补测试与退出证据**：
   - [x] API 集成测试：401/403/404/409、越权隔离、auditor 只读不可核销、四眼限制。（`ApprovalExecutionApiTest`、`ConsoleApiTest`）
   - [x] `ApprovalsView.test.ts`：覆盖执行列表筛选、`UNKNOWN_OUTCOME` 核销提交与冲突刷新。
-  - [x] 端到端截图或脚本断言：合成 `UNKNOWN_OUTCOME` 记录在审批页可见并可完成核销留痕。（`ApprovalExecutionApiTest` + `ApprovalsView.test.ts` + 控制台 E2E 的审批/审计回归）
+  - [x] 端到端截图或脚本断言：合成 `UNKNOWN_OUTCOME` 记录在审批页可见并可完成核销留痕。（`ApprovalExecutionApiTest`、`ApprovalsView.test.ts`、真实浏览器 E2E `execution-ledger-resolve`）
 
 ### AX-010C · 跨重启审批挂起与最小上下文恢复原型（2～3.5 人日）
 

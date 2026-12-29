@@ -728,7 +728,7 @@ agentx_metrics_generated_timestamp_seconds 1798185600.000
 
 Agent 生命周期：`AgentView`/`AgentSummaryView` 追加 `status`（`active`/`archived`）；`POST /console/api/agents/{agentId}/archive` 与 `/restore` 需要 Agent 写角色、CSRF/同源检查和二次确认，并写 `agent.archive`/`agent.restore` 审计。已归档 Agent 的新 Run 固定返回 `409 Agent is archived`；历史 Run、版本与审计仍可按原授权只读。详见 [ADR 0303](0303-policy-versioning-and-agent-lifecycle.md)。
 
-只有 `agentx.console.acceptance.enabled=true`（本地浏览器验收专用，默认 false）时才注册 `POST /console/api/acceptance/approvals`，仅用于创建“运行中 Run + PENDING 审批”的合成种子；它不执行写工具，不属于生产 API。`agentx.runtime=contract` 是同样的验收用确定性运行时，不是语言模型。
+只有 `agentx.console.acceptance.enabled=true`（本地浏览器验收专用，默认 false）时才注册 `POST /console/api/acceptance/approvals`（创建“运行中 Run + PENDING 审批”）与 `POST /console/api/acceptance/executions`（创建一条作用域内 `UNKNOWN_OUTCOME` 写执行台账种子）；两者都不执行写工具，不属于生产 API。`agentx.runtime=contract` 是同样的验收用确定性运行时，不是语言模型。
 
 ## 下一步协议扩展
 
