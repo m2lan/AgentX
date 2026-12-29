@@ -278,6 +278,7 @@ export interface KnowledgeBasePayload {
   maxChildChars: number;
   overlapChars: number;
   allowedRoles: string[];
+  expectedRevision?: number;
 }
 
 export interface KnowledgeDocument {

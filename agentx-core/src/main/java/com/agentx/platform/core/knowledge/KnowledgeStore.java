@@ -113,6 +113,18 @@ public interface KnowledgeStore {
      */
     void replaceChunks(String documentId, List<KnowledgeChunk> chunks);
 
+    /**
+     * Replaces a document's chunks in one transaction only while the caller
+     * still owns the active lease in INDEXING status. Returns false if the
+     * lease was lost or the document moved out of INDEXING.
+     */
+    boolean replaceChunksForWorker(
+        String documentId,
+        String workerId,
+        List<KnowledgeChunk> chunks,
+        Instant now
+    );
+
     Optional<KnowledgeChunk> findChunk(
         String tenantId,
         String workspaceId,

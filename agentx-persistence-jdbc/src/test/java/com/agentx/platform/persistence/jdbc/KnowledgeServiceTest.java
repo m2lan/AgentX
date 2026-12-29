@@ -192,6 +192,46 @@ class KnowledgeServiceTest {
             TENANT, WORKSPACE, List.of("missing-kb")));
     }
 
+    @Test
+    void updateBaseHonorsExpectedRevisionAndSearchRolesAreValidated() {
+        Harness harness = harness(new RoleCatalog(List.of("manager", "employee")));
+        KnowledgeBase created = harness.create("orders", List.of("employee"));
+
+        KnowledgeBase updated = harness.service.updateBase(
+            TENANT, WORKSPACE, created.kbId(), "orders v2", "updated",
+            KnowledgeChunkConfig.defaults(), List.of("manager"),
+            "contract-embedding", "admin", created.revision());
+        assertEquals(2L, updated.revision());
+        assertEquals("orders v2", updated.name());
+
+        PlatformException stale = assertThrows(PlatformException.class, () ->
+            harness.service.updateBase(
+                TENANT, WORKSPACE, created.kbId(), "stale write", "stale",
+                KnowledgeChunkConfig.defaults(), List.of("employee"),
+                "contract-embedding", "admin", 1L));
+        assertEquals(PlatformException.Code.CONFLICT, stale.code());
+
+        assertEquals(List.of("employee", "manager"),
+            harness.service.validateSearchRoles(List.of("manager", "employee", "manager")));
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class, () ->
+                harness.service.validateSearchRoles(List.of("   "))).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class, () ->
+                harness.service.validateSearchRoles(List.of("bad role!"))).code());
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class, () ->
+                harness.service.validateSearchRoles(List.of("unknown"))).code());
+        List<String> tooMany = new ArrayList<>();
+        for (int i = 0; i < KnowledgeService.MAX_ROLES + 1; i++) {
+            tooMany.add("role_" + i);
+        }
+        Harness openHarness = harness(new RoleCatalog(List.of()));
+        assertEquals(PlatformException.Code.INVALID_REQUEST,
+            assertThrows(PlatformException.class, () ->
+                openHarness.service.validateSearchRoles(tooMany)).code());
+    }
+
     private Harness harness(RoleCatalog roles) {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:knowledge_service_" + UUID.randomUUID().toString()

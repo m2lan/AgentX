@@ -224,9 +224,25 @@ public class KnowledgeIngestionWorker {
                     document.documentId());
                 return false;
             }
-            store.replaceChunks(document.documentId(), chunks);
+            if (!store.replaceChunksForWorker(
+                document.documentId(), workerId, chunks, clock.instant())) {
+                log.warn("Knowledge document {} lost its lease before writing chunks",
+                    document.documentId());
+                return false;
+            }
             if (indexer != null) {
-                indexer.indexDocument(base, document, chunks, clock.instant());
+                int indexed = indexer.indexDocument(
+                    base, document, chunks, clock.instant(), () -> {
+                        Instant renewAt = clock.instant();
+                        return store.renewDocumentLease(
+                            document.documentId(), workerId, renewAt,
+                            renewAt.plusMillis(leaseTtlMs));
+                    });
+                if (indexed < 0) {
+                    log.warn("Knowledge document {} lost its lease during indexing",
+                        document.documentId());
+                    return false;
+                }
             }
             boolean finished = store.finishDocument(
                 document.documentId(), workerId, clock.instant());

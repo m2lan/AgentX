@@ -1,6 +1,14 @@
 # AgentX Platform 版本记录
 
-这里归档 v0.12–v0.300 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+这里归档 v0.12–v0.301 已完成的里程碑。当前功能概览见 [README](README.md)，接口语义见 [API](architecture/API.md)，详细设计与边界见 [architecture](architecture/)。
+
+## 企业知识库、混合 Agentic RAG 与 OpenAI 兼容模型（v0.301，阶段五）
+
+- **AX-020 OpenAI 兼容模型、Embedding 与 Rerank**：`agentx-runtime-agentscope` 新增 `OpenAiCompatibleChatModel`（`provider=openai-compatible`），`agentx-knowledge` 新增有界 HTTP 客户端（禁重定向、8 MiB 上限、屏蔽上游错误正文）与 `EmbeddingClient`/`Reranker`（支持 `contract` 与 `openai-compatible`）；服务端 `ModelRegistry` 启动严格校验 `base-url` 与 API Key。
+- **AX-021 Durable 审批 TTL 过期与 checkpoint 清理**：新增 `ApprovalExpiryWorker`（严格门控于 `agentx.approval.durable-resume=true`，默认关闭，`agentx.approval.expiry-check-interval-ms` 默认 `5000`），按条件 UPDATE 过期超期 `PENDING` 审批并清理终态 Run 遗留的 `WAITING_APPROVAL` checkpoint。
+- **AX-022～AX-024 企业知识库、解析分块与混合检索**：新增独立纯 Java 模块 `agentx-knowledge` 与 schema V18–V19（知识库/文档/分块/角色归一化表/混合检索索引）；支持 PDF、DOCX、Markdown、TXT、CSV、JSON 六类格式解析（MIME+扩展名双重校验、大小/页数/行数/块数上限、ZIP 炸弹/XXE/加密 PDF 拒收）、父子结构化分块与租约式异步摄取；`JdbcKnowledgeSearchIndex` 将 `tenant_id`、`workspace_id`、`agentx_knowledge_base_role`、`kbIds`、`ACTIVE`/`READY`、父子 `enabled=TRUE`、`embedding_model/dimensions` 与 `content_sha256` 全部下推 SQL Pre-Filter，经 BM25 + 向量 + RRF + 可选 Rerank 输出父块上下文预算。
+- **AX-025～AX-028 Agent 绑定、引文与全量验收**：schema V20 持久化 Agent 知识库绑定并随发布版本固定；`knowledge_search` 只消费模型参数 `query`（忽略任何越界参数）并在访问策略封装后保留 `RetrievalCitationSource`；协议/SSE/持久化记录引用事件，`<agentx-chat>` 与控制台仅用 `textContent` 安全渲染；控制台提供知识库 CRUD、文档上传/重试/重索引、分块治理、检索测试与 Agent 绑定 UI；详见 [ADR 0304](architecture/0304-knowledge-base-and-hybrid-rag.md) 与 [v0.301-progress.md](docs/iterations/v0.301-progress.md)。
+- **v0.301 验收收口（P1/P2，2026-12-29）**：① 提升全部 9 个 Maven POM 至 `0.301.0-SNAPSHOT` 并同步 `README.md`、`CHANGELOG.md`、`architecture/CONFIGURATION.md` 与 `AGENTS.md`；② 修复 `KnowledgeBasesView.vue` “加载更多”未传 `nextCursor` 的分页重复拉取缺陷；③ 在 `AgentScopeRuntimeConfiguration` 中从 `hostTools` 过滤 `KnowledgeSearchToolProvider`，消除双倍注册；④ `KnowledgeBaseRequest` 与 `KnowledgeService.updateBase` 支持 `expectedRevision` 乐观锁（冲突 409）；⑤ 新增 `KnowledgeStore.replaceChunksForWorker` 条件租约围栏并在 `KnowledgeIndexer.indexDocument` 批量 Embedding 期间周期续租，防止慢远程向量化失租覆盖；⑥ `ConsoleKnowledgeController.searchTest` 经 `KnowledgeService.validateSearchRoles` 校验角色格式、数量（≤16）与 `RoleCatalog`。
 
 ## 写操作治理、多模型与企业权限（v0.300，阶段四 M1/M2）
 

@@ -1,8 +1,16 @@
 package com.agentx.platform.server.config;
 
+import com.agentx.platform.core.policy.ConnectorAccessPolicy;
+import com.agentx.platform.core.runtime.AgentRunConfiguration;
 import com.agentx.platform.core.runtime.AgentRuntime;
 import com.agentx.platform.core.approval.ToolApprovalGate;
 import com.agentx.platform.core.approval.ToolApprovalService;
+import com.agentx.platform.core.knowledge.search.KnowledgeSearchIndex;
+import com.agentx.platform.core.knowledge.search.KnowledgeSearchScope;
+import com.agentx.platform.core.model.ContractEmbeddingClient;
+import com.agentx.platform.knowledge.search.KnowledgeHybridSearcher;
+import com.agentx.platform.knowledge.search.KnowledgeSearchToolProvider;
+import com.agentx.platform.knowledge.search.KnowledgeTokenizer;
 import com.agentx.platform.core.tool.ReadOnlyToolProvider;
 import com.agentx.platform.core.tool.ReadOnlyTool;
 import com.agentx.platform.core.tool.ToolDescriptor;
@@ -213,6 +221,79 @@ class AgentScopeRuntimeConfigurationTest {
                 properties, new StandardEnvironment(),
                 "", "qwen-plus", "", 4, 1));
         assertTrue(unknown.getMessage().contains("Unsupported model provider"));
+    }
+
+    @Test
+    void excludesKnowledgeSearchToolProviderFromHostToolsToPreventDoubleRegistration() {
+        KnowledgeSearchIndex emptyIndex = new KnowledgeSearchIndex() {
+            @Override
+            public void replaceDocumentIndex(
+                String documentId,
+                List<com.agentx.platform.core.knowledge.search.KnowledgeChunkIndexEntry> entries
+            ) {
+            }
+
+            @Override
+            public void upsertChunkIndex(
+                com.agentx.platform.core.knowledge.search.KnowledgeChunkIndexEntry entry
+            ) {
+            }
+
+            @Override
+            public void deleteChunkIndex(
+                String tenantId,
+                String workspaceId,
+                String kbId,
+                String documentId,
+                String chunkId
+            ) {
+            }
+
+            @Override
+            public void deleteDocumentIndex(String documentId) {
+            }
+
+            @Override
+            public void updateChunkEnabled(
+                String tenantId,
+                String workspaceId,
+                String kbId,
+                String documentId,
+                String chunkId,
+                boolean enabled,
+                java.time.Instant now
+            ) {
+            }
+
+            @Override
+            public List<com.agentx.platform.core.knowledge.search.KnowledgeSearchCandidate>
+                findCandidates(
+                    KnowledgeSearchScope scope,
+                    String embeddingModel,
+                    int dimensions,
+                    int maxCandidates
+                ) {
+                return List.of();
+            }
+        };
+        KnowledgeSearchToolProvider knowledgeProvider = new KnowledgeSearchToolProvider(
+            new KnowledgeHybridSearcher(
+                emptyIndex, new ContractEmbeddingClient(), new KnowledgeTokenizer()));
+        ReadOnlyToolProvider runtimeTools =
+            AgentScopeRuntimeConfiguration.assembleRuntimeTools(
+                List.of(knowledgeProvider),
+                knowledgeProvider,
+                ConnectorAccessPolicy.allowAll());
+        RuntimeRequest request = new RuntimeRequest(
+            "run_kb", "sess_kb", "tenant-a", "workspace-1", "alice", "agent-1",
+            "hello", Map.of(), List.of(), java.util.Set.of(),
+            AgentRunConfiguration.of(
+                1, "prompt", "default", List.of("knowledge_search"),
+                List.of("kb_1"), 5, 0.0, 4_000));
+
+        assertEquals(List.of("knowledge_search"), runtimeTools.toolsFor(request).stream()
+            .map(tool -> tool.descriptor().name())
+            .toList());
     }
 
     private static AgentModelsProperties.ModelConfig modelConfig(

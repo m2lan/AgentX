@@ -393,6 +393,36 @@ public final class JdbcKnowledgeStore implements KnowledgeStore {
 
     @Override
     public void replaceChunks(String documentId, List<KnowledgeChunk> chunks) {
+        validateChunks(documentId, chunks);
+        transactions.executeWithoutResult(status -> insertChunks(documentId, chunks));
+    }
+
+    @Override
+    public boolean replaceChunksForWorker(
+        String documentId,
+        String workerId,
+        List<KnowledgeChunk> chunks,
+        Instant now
+    ) {
+        validateChunks(documentId, chunks);
+        Boolean replaced = transactions.execute(status -> {
+            int owned = jdbc.update(
+                """
+                    UPDATE agentx_knowledge_document
+                    SET updated_at = ?
+                    WHERE document_id = ? AND lease_owner = ? AND status = 'INDEXING'
+                    """,
+                JdbcValues.timestamp(now), documentId, workerId);
+            if (owned != 1) {
+                return false;
+            }
+            insertChunks(documentId, chunks);
+            return true;
+        });
+        return Boolean.TRUE.equals(replaced);
+    }
+
+    private static void validateChunks(String documentId, List<KnowledgeChunk> chunks) {
         Objects.requireNonNull(chunks, "chunks");
         for (KnowledgeChunk chunk : chunks) {
             if (!documentId.equals(chunk.documentId())) {
@@ -400,28 +430,29 @@ public final class JdbcKnowledgeStore implements KnowledgeStore {
                     "Chunk does not belong to the document being indexed");
             }
         }
-        transactions.executeWithoutResult(status -> {
+    }
+
+    private void insertChunks(String documentId, List<KnowledgeChunk> chunks) {
+        jdbc.update(
+            "DELETE FROM agentx_knowledge_chunk WHERE document_id = ?",
+            documentId);
+        for (KnowledgeChunk chunk : chunks) {
             jdbc.update(
-                "DELETE FROM agentx_knowledge_chunk WHERE document_id = ?",
-                documentId);
-            for (KnowledgeChunk chunk : chunks) {
-                jdbc.update(
-                    """
-                        INSERT INTO agentx_knowledge_chunk
-                            (chunk_id, tenant_id, workspace_id, kb_id, document_id,
-                             parent_chunk_id, chunk_index, heading_path, locator,
-                             content, token_estimate, enabled, content_sha256,
-                             created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                    chunk.chunkId(), chunk.tenantId(), chunk.workspaceId(),
-                    chunk.kbId(), chunk.documentId(), chunk.parentChunkId(),
-                    chunk.chunkIndex(), chunk.headingPath(), chunk.locator(),
-                    chunk.content(), chunk.tokenEstimate(), chunk.enabled(),
-                    chunk.contentSha256(), JdbcValues.timestamp(chunk.createdAt()),
-                    JdbcValues.timestamp(chunk.updatedAt()));
-            }
-        });
+                """
+                    INSERT INTO agentx_knowledge_chunk
+                        (chunk_id, tenant_id, workspace_id, kb_id, document_id,
+                         parent_chunk_id, chunk_index, heading_path, locator,
+                         content, token_estimate, enabled, content_sha256,
+                         created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                chunk.chunkId(), chunk.tenantId(), chunk.workspaceId(),
+                chunk.kbId(), chunk.documentId(), chunk.parentChunkId(),
+                chunk.chunkIndex(), chunk.headingPath(), chunk.locator(),
+                chunk.content(), chunk.tokenEstimate(), chunk.enabled(),
+                chunk.contentSha256(), JdbcValues.timestamp(chunk.createdAt()),
+                JdbcValues.timestamp(chunk.updatedAt()));
+        }
     }
 
     @Override

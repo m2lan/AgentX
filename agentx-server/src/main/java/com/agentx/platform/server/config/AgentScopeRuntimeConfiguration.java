@@ -59,20 +59,33 @@ public class AgentScopeRuntimeConfiguration {
         ModelRegistry registry = buildModelRegistry(
             modelProperties, environment, legacyApiKey, legacyModelName, legacyBaseUrl,
             legacyMaxIters, legacyMaxRetries);
-        ReadOnlyToolProvider hostTools = ManagedAgentReadOnlyTools.enforce(
-            PolicyEnforcedReadOnlyToolProvider.enforce(
-                combineTools(toolProviders), accessPolicy));
-        KnowledgeSearchToolProvider knowledge = knowledgeToolProvider.getIfAvailable();
-        ReadOnlyToolProvider runtimeTools = knowledge == null ? hostTools
-            : combineTools(List.of(
-                hostTools,
-                PolicyEnforcedReadOnlyToolProvider.enforce(knowledge, accessPolicy)));
+        ReadOnlyToolProvider runtimeTools = assembleRuntimeTools(
+            toolProviders, knowledgeToolProvider.getIfAvailable(), accessPolicy);
         return createRuntime(
             runtimeTools,
             PolicyEnforcedWriteToolProvider.enforce(
                 combineWriteTools(writeToolProviders), accessPolicy),
             approvalGate, executionLedger, durableResume, suspensionService,
             registry, systemPrompt);
+    }
+
+    static ReadOnlyToolProvider assembleRuntimeTools(
+        List<ReadOnlyToolProvider> toolProviders,
+        KnowledgeSearchToolProvider knowledge,
+        ConnectorAccessPolicy accessPolicy
+    ) {
+        List<ReadOnlyToolProvider> hostProviders = toolProviders == null
+            ? List.of()
+            : toolProviders.stream()
+                .filter(provider -> !(provider instanceof KnowledgeSearchToolProvider))
+                .toList();
+        ReadOnlyToolProvider hostTools = ManagedAgentReadOnlyTools.enforce(
+            PolicyEnforcedReadOnlyToolProvider.enforce(
+                combineTools(hostProviders), accessPolicy));
+        return knowledge == null ? hostTools
+            : combineTools(List.of(
+                hostTools,
+                PolicyEnforcedReadOnlyToolProvider.enforce(knowledge, accessPolicy)));
     }
 
     /**

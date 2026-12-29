@@ -187,6 +187,47 @@ class JdbcKnowledgeStoreTest {
         assertEquals(PlatformException.Code.CONFLICT, duplicate.code());
     }
 
+    @Test
+    void replaceChunksForWorkerFencesLeaseOwnerAndIndexingStatus() {
+        Env env = env(h2());
+        KnowledgeBase base = base("kb_fence", "orders", null);
+        env.store().insertBase(base);
+        KnowledgeDocument document = document(
+            "doc_fence", base, "content".getBytes(StandardCharsets.UTF_8),
+            DocumentStatus.PENDING);
+        env.store().insertDocument(document);
+        KnowledgeChunk original = chunk("chk_orig", base, document, 0, "original", true);
+        env.store().replaceChunks(document.documentId(), List.of(original));
+        KnowledgeChunk replacement = chunk("chk_new", base, document, 0, "new", true);
+
+        assertEquals(false, env.store().replaceChunksForWorker(
+            document.documentId(), "worker-a", List.of(replacement), NOW));
+
+        List<KnowledgeDocument> claimed = env.store().claimPendingDocuments(
+            "worker-a", NOW, NOW.plusSeconds(30), 10);
+        assertEquals(1, claimed.size());
+        assertEquals(false, env.store().replaceChunksForWorker(
+            document.documentId(), "worker-a", List.of(replacement), NOW));
+
+        assertEquals(true, env.store().transitionDocument(
+            document.documentId(), "worker-a",
+            DocumentStatus.PARSING, DocumentStatus.CHUNKING, NOW));
+        assertEquals(true, env.store().transitionDocument(
+            document.documentId(), "worker-a",
+            DocumentStatus.CHUNKING, DocumentStatus.INDEXING, NOW));
+        assertEquals(false, env.store().replaceChunksForWorker(
+            document.documentId(), "worker-b", List.of(replacement), NOW));
+        assertEquals(List.of("chk_orig"), env.store().listChunks(
+            "tenant-a", "workspace-1", "kb_fence", "doc_fence", null, null, 10)
+            .stream().map(KnowledgeChunk::chunkId).toList());
+
+        assertEquals(true, env.store().replaceChunksForWorker(
+            document.documentId(), "worker-a", List.of(replacement), NOW));
+        assertEquals(List.of("chk_new"), env.store().listChunks(
+            "tenant-a", "workspace-1", "kb_fence", "doc_fence", null, null, 10)
+            .stream().map(KnowledgeChunk::chunkId).toList());
+    }
+
     private Env env(DataSource dataSource) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         TransactionTemplate transactions =

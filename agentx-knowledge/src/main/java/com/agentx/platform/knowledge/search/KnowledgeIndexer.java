@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * Builds and refreshes vector/term indexes for child chunks. Parent chunks are
@@ -18,6 +19,8 @@ import java.util.Objects;
  * the hybrid engine backfills their content after retrieval.
  */
 public final class KnowledgeIndexer {
+
+    static final int EMBED_BATCH_SIZE = 32;
 
     private final KnowledgeSearchIndex index;
     private final EmbeddingClient embeddings;
@@ -42,23 +45,50 @@ public final class KnowledgeIndexer {
         List<KnowledgeChunk> chunks,
         Instant now
     ) {
+        return indexDocument(base, document, chunks, now, () -> true);
+    }
+
+    /**
+     * Replaces the whole document index with entries for enabled child chunks,
+     * invoking {@code renewLease} between embedding batches and before writing
+     * the index. Returns {@code -1} without mutating the index if the lease is
+     * lost.
+     */
+    public int indexDocument(
+        KnowledgeBase base,
+        KnowledgeDocument document,
+        List<KnowledgeChunk> chunks,
+        Instant now,
+        BooleanSupplier renewLease
+    ) {
+        Objects.requireNonNull(renewLease, "renewLease");
         List<KnowledgeChunk> children = chunks.stream()
             .filter(chunk -> chunk.parentChunkId() != null)
             .toList();
         if (children.isEmpty()) {
+            if (!renewLease.getAsBoolean()) {
+                return -1;
+            }
             index.deleteDocumentIndex(document.documentId());
             return 0;
         }
-        List<String> texts = children.stream().map(KnowledgeChunk::content).toList();
-        List<float[]> vectors = embeddings.embed(texts);
-        if (vectors.size() != children.size()) {
-            throw new IllegalStateException(
-                "Embedding provider returned a mismatched vector count");
-        }
         List<KnowledgeChunkIndexEntry> entries = new ArrayList<>(children.size());
-        for (int i = 0; i < children.size(); i++) {
-            KnowledgeChunk chunk = children.get(i);
-            entries.add(entry(chunk, normalized(vectors.get(i)), now));
+        for (int start = 0; start < children.size(); start += EMBED_BATCH_SIZE) {
+            int end = Math.min(children.size(), start + EMBED_BATCH_SIZE);
+            List<KnowledgeChunk> batch = children.subList(start, end);
+            List<String> texts = batch.stream().map(KnowledgeChunk::content).toList();
+            List<float[]> vectors = embeddings.embed(texts);
+            if (vectors.size() != batch.size()) {
+                throw new IllegalStateException(
+                    "Embedding provider returned a mismatched vector count");
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                KnowledgeChunk chunk = batch.get(i);
+                entries.add(entry(chunk, normalized(vectors.get(i)), now));
+            }
+            if (!renewLease.getAsBoolean()) {
+                return -1;
+            }
         }
         index.replaceDocumentIndex(document.documentId(), entries);
         return entries.size();

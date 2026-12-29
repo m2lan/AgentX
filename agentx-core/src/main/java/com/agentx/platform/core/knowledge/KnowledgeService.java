@@ -26,6 +26,7 @@ public final class KnowledgeService implements KnowledgeBindingValidator {
     public static final int MAX_PAGE_SIZE = 200;
     public static final int MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
     public static final int MAX_BINDINGS = 16;
+    public static final int MAX_ROLES = 16;
     private static final int MAX_FILENAME = 255;
     private static final int MAX_MIME = 128;
     private static final int MAX_CHUNK_CONTENT = 100_000;
@@ -113,11 +114,32 @@ public final class KnowledgeService implements KnowledgeBindingValidator {
         String embeddingModel,
         String actor
     ) {
+        return updateBase(tenantId, workspaceId, kbId, name, description,
+            chunkConfig, allowedRoles, embeddingModel, actor, null);
+    }
+
+    public KnowledgeBase updateBase(
+        String tenantId,
+        String workspaceId,
+        String kbId,
+        String name,
+        String description,
+        KnowledgeChunkConfig chunkConfig,
+        List<String> allowedRoles,
+        String embeddingModel,
+        String actor,
+        Long expectedRevision
+    ) {
         KnowledgeBase current = requireBase(tenantId, workspaceId, kbId);
+        if (expectedRevision != null && current.revision() != expectedRevision) {
+            throw conflict(
+                "Knowledge base was updated by another request; reload and retry");
+        }
         requireActor(actor);
         List<String> roles = normalizedRoles(allowedRoles);
         roleCatalog.requireAllowed(roles);
         Instant now = clock.instant();
+        long baseRevision = expectedRevision != null ? expectedRevision : current.revision();
         KnowledgeBase changed = new KnowledgeBase(
             current.tenantId(), current.workspaceId(), current.kbId(),
             name == null ? "" : name.strip(),
@@ -126,9 +148,19 @@ public final class KnowledgeService implements KnowledgeBindingValidator {
             chunkConfig == null ? KnowledgeChunkConfig.defaults() : chunkConfig,
             roles,
             embeddingModel,
-            current.revision() + 1,
+            baseRevision + 1,
             current.createdAt(), current.createdBy(), now, actor);
-        return store.updateBase(changed, current.revision());
+        return store.updateBase(changed, baseRevision);
+    }
+
+    public List<String> validateSearchRoles(List<String> roles) {
+        List<String> normalized = normalizedRoles(roles);
+        if (normalized.size() > MAX_ROLES) {
+            throw PlatformException.invalid(
+                "At most " + MAX_ROLES + " roles may be specified");
+        }
+        roleCatalog.requireAllowed(normalized);
+        return normalized;
     }
 
     public KnowledgeBase archive(

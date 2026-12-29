@@ -136,6 +136,28 @@ class ConsoleKnowledgeApiTest {
         assertEquals(200, search.statusCode(), search.body());
         assertTrue(json.readTree(search.body()).get("hits").isArray());
 
+        assertEquals(400, send("POST",
+            "/console/api/knowledge-bases/" + kbId + "/search-test",
+            cookie, csrf, "{\"query\":\"order status\",\"roles\":[\"   \"]}", baseUrl)
+            .statusCode());
+        assertEquals(400, send("POST",
+            "/console/api/knowledge-bases/" + kbId + "/search-test",
+            cookie, csrf, "{\"query\":\"order status\",\"roles\":[\"bad role!\"]}", baseUrl)
+            .statusCode());
+
+        long currentRevision = json.readTree(restored.body()).get("revision").asLong();
+        String updateBody = "{\"name\":\"Orders v2\",\"description\":\"Updated\","
+            + "\"maxParentChars\":1200,\"maxChildChars\":350,\"overlapChars\":40,"
+            + "\"allowedRoles\":[],\"expectedRevision\":" + currentRevision + "}";
+        HttpResponse<String> updated = send("PUT",
+            "/console/api/knowledge-bases/" + kbId,
+            cookie, csrf, updateBody, baseUrl);
+        assertEquals(200, updated.statusCode(), updated.body());
+        assertEquals(currentRevision + 1, json.readTree(updated.body()).get("revision").asLong());
+        assertEquals(409, send("PUT",
+            "/console/api/knowledge-bases/" + kbId,
+            cookie, csrf, updateBody, baseUrl).statusCode());
+
         AdminAuditService audit = context.getBean(AdminAuditService.class);
         var entries = audit.list(TENANT, WORKSPACE, 100, null).items();
         assertTrue(entries.stream().anyMatch(entry ->

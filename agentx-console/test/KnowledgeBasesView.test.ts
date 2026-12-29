@@ -71,4 +71,33 @@ describe('KnowledgeBasesView', () => {
     );
     expect(wrapper.find('[data-testid="knowledge-row-kb_1"]').exists()).toBe(true);
   });
+
+  it('passes nextCursor when loading more knowledge bases without duplicating rows', async () => {
+    api.listKnowledgeBases
+      .mockResolvedValueOnce({
+        items: [base({ kbId: 'kb_1', name: 'Orders' })],
+        nextCursor: 'cur_1',
+      })
+      .mockResolvedValueOnce({
+        items: [base({ kbId: 'kb_2', name: 'Policies' })],
+        nextCursor: null,
+      });
+
+    const wrapper = mount(KnowledgeBasesView, {
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    expect(api.listKnowledgeBases).toHaveBeenNthCalledWith(1, 100, undefined);
+    expect(wrapper.find('[data-testid="knowledge-more"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="knowledge-more"]').trigger('click');
+    await flushPromises();
+
+    expect(api.listKnowledgeBases).toHaveBeenNthCalledWith(2, 100, 'cur_1');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+    expect(wrapper.find('[data-testid="knowledge-row-kb_1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="knowledge-row-kb_2"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="knowledge-more"]').exists()).toBe(false);
+  });
 });

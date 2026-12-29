@@ -178,6 +178,51 @@ class KnowledgeIngestionWorkerTest {
         assertTrue(h.chunks(base, document).size() >= 2);
     }
 
+    @Test
+    void lostLeaseDuringEmbeddingAbortsWithoutWritingIndexOrFailingDocument() {
+        Harness h = harness();
+        KnowledgeBase base = h.createBase();
+        KnowledgeDocument document = h.upload(
+            base, "slow.md", "# Slow\n\nRemote embedding body");
+        com.agentx.platform.core.model.EmbeddingClient stealing =
+            new com.agentx.platform.core.model.EmbeddingClient() {
+                private final ContractEmbeddingClient delegate = new ContractEmbeddingClient();
+
+                @Override
+                public String model() {
+                    return delegate.model();
+                }
+
+                @Override
+                public int dimensions() {
+                    return delegate.dimensions();
+                }
+
+                @Override
+                public List<float[]> embed(List<String> texts) {
+                    h.jdbc.update(
+                        "UPDATE agentx_knowledge_document SET lease_owner = 'other-worker' "
+                            + "WHERE document_id = ?",
+                        document.documentId());
+                    return delegate.embed(texts);
+                }
+            };
+        KnowledgeIngestionWorker worker = new KnowledgeIngestionWorker(
+            h.store, new DefaultDocumentParser(), new ParentChildChunker(),
+            new KnowledgeIndexer(h.searchIndex, stealing, new KnowledgeTokenizer()),
+            KnowledgeParseLimits.defaults(), CLOCK,
+            20, 60_000, 10, "worker-slow");
+
+        assertEquals(0, worker.processAvailable());
+
+        KnowledgeDocument current = h.document(base, document);
+        assertEquals(DocumentStatus.INDEXING, current.status());
+        assertEquals("other-worker", current.leaseOwner());
+        assertEquals(0, h.jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_knowledge_chunk_index WHERE document_id = ?",
+            Integer.class, document.documentId()));
+    }
+
     private Harness harness() {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:knowledge_worker_" + UUID.randomUUID().toString()

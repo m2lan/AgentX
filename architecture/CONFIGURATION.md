@@ -1,4 +1,4 @@
-# AgentX Platform 配置与运维参考（v0.300）
+# AgentX Platform 配置与运维参考（v0.301）
 
 本文档收录自根目录 `README.md` 拆出的详细部署配置与运维说明。快速开始与当前能力概览见 [README](../README.md)，完整接口语义见 [API.md](API.md)，版本变更历史见 [CHANGELOG.md](../CHANGELOG.md)。
 
@@ -20,6 +20,7 @@
 14. [浏览器 CORS 与嵌入 SDK / Web Component / iframe](#14-浏览器-cors-与嵌入-sdk--web-component--iframe)
 15. [管理控制台（多账号、角色与持久会话）](#15-管理控制台多账号角色与持久会话)
 16. [数据库迁移与 PostgreSQL 备份/恢复演练](#16-数据库迁移与-postgresql-备份恢复演练)
+17. [企业知识库、Embedding / Rerank 与异步摄取](#17-企业知识库embedding--rerank-与异步摄取)
 
 ---
 
@@ -36,12 +37,12 @@ $env:AGENTX_AGENTSCOPE_MAX_ITERS = "4"
 $env:AGENTX_AGENTSCOPE_MAX_RETRIES = "1"
 ```
 
-v0.300 起支持服务端多模型注册表（当前仅支持 `provider=dashscope`）：
+v0.300+ 支持服务端多模型注册表（支持 `provider=dashscope` 与 `provider=openai-compatible`）：
 
 ```yaml
 agentx:
   agents:
-    model-refs: default,fast
+    model-refs: default,fast,gateway
     models:
       default:
         display-name: Default model
@@ -59,7 +60,18 @@ agentx:
         api-key-env: FAST_MODEL_API_KEY
         max-iters: 2
         max-retries: 1
+      gateway:
+        display-name: OpenAI compatible gateway
+        description: OpenAI, vLLM or Ollama compatible endpoint
+        provider: openai-compatible
+        model: gpt-4o-mini
+        base-url: https://api.example.com/v1
+        api-key-env: OPENAI_COMPAT_API_KEY
+        max-iters: 4
+        max-retries: 1
 ```
+
+- `openai-compatible` 适配器禁用 HTTP 重定向、限制响应体大小（2 MiB）并屏蔽上游错误正文；`base-url` 必填且仅服务端持有。
 
 - `model-refs` 与 `models` 启动时双向校验：缺引用、多出未声明引用、缺 API Key 或未知 provider 均 fail-fast。
 - 未在 `models` 中显式声明 `default` 时沿用 `agentx.agentscope.*` 旧配置兼容。
@@ -348,7 +360,7 @@ agentx:
 - `POST /v1/runs/{runId}/approvals/{approvalId}/{approve,reject}` 支持可选 `{"reason":"..."}`（≤500 字符，V12）；`GET .../votes` 查询投票历史（V10）；`GET /v1/approvals/pending` 提供跨 run 待办队列（keyset 游标 `X-AgentX-Approval-Next-Cursor`）。
 - `POST /v1/approvals/batch-decide` 支持 1–50 项非原子逐项决定，不放宽四眼/quorum。
 - **写执行台账与核销（V14，默认生效）**：`GET /v1/approvals/executions`（`approver`/`auditor`）、`POST /v1/approvals/executions/{executionId}/resolve`（仅 `approver`，核销 `UNKNOWN_OUTCOME`，绝不重调写工具）。
-- **跨重启审批恢复原型（V15，默认关闭）**：`agentx.approval.durable-resume=false`；开启前须确认外部审批超时策略（当前原型不含后台审批 TTL 过期调度）。详见 [ADR 0011](0011-write-tool-approvals.md)、[ADR 0014](0014-approval-events-and-argument-retention.md)、[ADR 0017](0017-independent-approver-role-and-four-eyes.md)、[ADR 0028](0028-batch-approval-decisions.md)、[ADR 0031](0031-approval-wait-worker-slot-release.md)、[ADR 0055](0055-multi-approver-quorum.md)、[ADR 0300](0300-durable-approval-resume.md)。
+- **跨重启审批恢复原型（V15，默认关闭）**：`agentx.approval.durable-resume=false`；开启后启用 `ApprovalExpiryWorker`（`agentx.approval.expiry-check-interval-ms`，默认 `5000`，最小 `50`）定期按条件 UPDATE 过期超期 `PENDING` 审批并清理终态 Run 遗留的 `WAITING_APPROVAL` checkpoint。详见 [ADR 0011](0011-write-tool-approvals.md)、[ADR 0014](0014-approval-events-and-argument-retention.md)、[ADR 0017](0017-independent-approver-role-and-four-eyes.md)、[ADR 0028](0028-batch-approval-decisions.md)、[ADR 0031](0031-approval-wait-worker-slot-release.md)、[ADR 0055](0055-multi-approver-quorum.md)、[ADR 0300](0300-durable-approval-resume.md)。
 
 ## 13. 签名密钥与 admin key 轮换
 
@@ -372,9 +384,48 @@ agentx:
 
 ## 16. 数据库迁移与 PostgreSQL 备份/恢复演练
 
-- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V17**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)。
+- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V20**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)。
 - 备份/恢复演练脚本（一次性 PostgreSQL 16 容器执行 `pg_dump -Fc` → `pg_restore` 并核对 schema 版本与全部表行数）：
 
 ```powershell
 ./scripts/verify-postgres-backup-restore.ps1
 ```
+
+## 17. 企业知识库、Embedding / Rerank 与异步摄取
+
+默认 `agentx.knowledge.enabled=false`。开启后启用 V18–V20 知识库、文档解析、父子分块、混合检索索引、Agent 绑定与控制台治理接口：
+
+```yaml
+agentx:
+  knowledge:
+    enabled: true
+    embedding:
+      provider: contract        # 生产使用 openai-compatible
+      model: contract-embedding
+      base-url: https://api.example.com/v1
+      api-key-env: EMBEDDING_API_KEY
+      dimensions: 128
+      timeout-ms: 30000
+    rerank:
+      enabled: false
+      provider: contract        # 可选 openai-compatible
+      model: contract-rerank
+      base-url: https://api.example.com/v1
+      api-key-env: RERANK_API_KEY
+      timeout-ms: 30000
+    ingestion:
+      enabled: true
+      batch-size: 4
+      poll-interval-ms: 500
+      lease-ttl-ms: 60000
+      max-file-bytes: 10485760
+      max-pages: 500
+      max-lines: 100000
+      max-chunks: 2000
+      max-zip-ratio-percent: 100
+      max-zip-uncompressed-bytes: 104857600
+      max-text-chars: 5000000
+```
+
+- 远程 Embedding / Rerank 客户端禁止 HTTP 重定向、限制响应体大小（8 MiB）且屏蔽上游错误正文；凭据仅服务端持有，绝不下发浏览器。
+- `ingestion` 支持 PDF/DOCX/MD/TXT/CSV/JSON 六类格式，解析与写入分块全程受租约围栏与批次续租保护，失败仅落固定错误码。详见 [ADR 0304](0304-knowledge-base-and-hybrid-rag.md)。

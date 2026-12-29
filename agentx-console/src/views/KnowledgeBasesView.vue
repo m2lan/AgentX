@@ -48,11 +48,15 @@ function describe(caught: unknown): string {
 }
 
 async function load(reset = false): Promise<void> {
+  const cursor = reset ? undefined : (nextCursor.value ?? undefined);
   loading.value = true;
   error.value = '';
-  if (reset) items.value = [];
+  if (reset) {
+    items.value = [];
+    nextCursor.value = null;
+  }
   try {
-    const page = await listKnowledgeBases(100);
+    const page = await listKnowledgeBases(100, cursor);
     items.value = reset ? page.items : [...items.value, ...page.items];
     nextCursor.value = page.nextCursor;
   } catch (caught) {

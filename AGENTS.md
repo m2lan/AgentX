@@ -8,6 +8,7 @@
 
 - `agentx-protocol`：公共 wire contract，无 Spring、模型 SDK 或运行时依赖。
 - `agentx-core`：领域、应用服务、端口。不得依赖 HTTP、Spring、AgentScope 或模型客户端。
+- `agentx-knowledge`：纯 Java 知识库文档解析、父子分块、混合检索与 `knowledge_search` 工具；只依赖协议/核心、Jackson、PDFBox 与 POI，严禁依赖 Spring 或 AgentScope。
 - `agentx-server`：HTTP 适配器、认证/会话与装配；业务规则不要写进 Controller。
 - `agentx-persistence-jdbc`：数据库适配器；状态迁移与事件的原子性在此模块内完成，不要拆回服务层各自写库。
 - `agentx-runtime-agentscope`：只把 AgentScope 事件适配成 `AgentRuntime`/`RuntimeOutput`。AgentScope、Spring 类型不得进入核心或协议；每轮运行创建新 `ReActAgent`，不要跨租户或跨 run 共享携带会话状态的 Agent 实例。
@@ -50,7 +51,7 @@
 - 批量审批 `POST /v1/approvals/batch-decide`（1–50 项）逐项复用单条审批权限与条件状态迁移，非原子且不得放宽四眼/quorum。
 - 写执行台账（V14）必须先以唯一 `approval_id` 条件占据 `EXECUTING` 才能调用写工具；`UNKNOWN_OUTCOME` 只能人工核销，永远不得自动重试或回到 `EXECUTING`。台账不存参数、header、凭据、上游错误或回执正文。
 - 审批决定与写执行状态解耦；`SUCCEEDED`/`FAILED`/`UNKNOWN_OUTCOME` 由台账记录，核销只改结论与留痕，绝不再次调用写工具；查询/核销只限同作用域的 `approver`/`auditor`，`auditor` 只读，四眼模式下发起人不可核销。
-- 默认审批等待仍是阻塞轮询，只通过 `ToolApprovalWaitListener` 释放/重获 `WorkerSlots` permit，保持 `RUNNING` 并续租；`agentx.approval.durable-resume=true` 启用 V15 最小 checkpoint 原型：Run 保持 `RUNNING` + checkpoint，审批后由带 lease 条件的 worker 只续执行已批准写步骤，不重放整轮 ReAct。持久化上下文只允许结构化定位元数据与安全摘要，禁止 ThinkingBlock、参数、凭据、长 token 或框架对象。
+- 默认审批等待仍是阻塞轮询，只通过 `ToolApprovalWaitListener` 释放/重获 `WorkerSlots` permit，保持 `RUNNING` 并续租；`agentx.approval.durable-resume=true` 启用 V15 最小 checkpoint 原型与 `ApprovalExpiryWorker`（TTL 过期与孤立 checkpoint 清理），Run 保持 `RUNNING` + checkpoint，审批后由带 lease 条件的 worker 只续执行已批准写步骤，不重放整轮 ReAct。持久化上下文只允许结构化定位元数据与安全摘要，禁止 ThinkingBlock、参数、凭据、长 token 或框架对象。
 
 ### 5. 配额、成本、审计、SIEM 与告警
 - 运行限流、token 配额（V6）与成本配额（V7）只按服务端解析主体和 epoch 对齐固定窗口在数据库跨实例原子累计；支持按主体 `overrides[]`；`model.usage`/`model.cost` 仅记录数值与模型标识，不存 prompt/参数/结果。
@@ -74,8 +75,14 @@
 - 管理角色为 `platform_admin`/`workspace_admin`/`auditor`/`approver`（管理员配置中的 `approver` 仅是主体标记，不改变独立审批 Cookie/凭据边界）；旧单管理员缺省为 `platform_admin`。Agent 写操作需 `platform_admin` 或 `workspace_admin`，策略变更仅 `platform_admin`，审计员只读；前端隐藏按钮只是 UX，服务端必须按角色和 tenant/workspace 双重校验，越权 403、跨作用域 404。
 - V16 `agentx_console_admin_audit` 只记录管理员/审批人、时间、tenant/workspace、固定动作、目标 ID 与结果；登录/登出及创建/草稿/发布/恢复/策略变更/核销接入审计，不得写入密码、Cookie、CSRF、API Key、提示词或请求正文。操作日志只读并走 keyset 分页。
 - 调试 token 与审批人 token 均为短时 embed token（TTL 30–3600s 可配），只在前端组件内存中保存并在临近过期或 401 时自动续签；禁止写入 localStorage/sessionStorage；切换标签页或卸载组件时必须清理活跃 SSE 连接；所有模型/审批参数文本禁止当作 HTML 渲染。
-- `AgentScopeRuntime` 通过 `ModelRegistry` 按 pinned `modelRef` 真实路由；`agentx.agents.model-refs` 与 `agentx.agents.models.<ref>` 必须在启动时完整一致，缺 Key/未知 provider/缺引用均 fail-fast；未托管 Run 只用 `default`，缺失引用固定失败且禁止回退。provider 端点、base URL 与 API Key 绝不下发浏览器；`model.usage`/`model.cost` 记实际模型名。
+- `AgentScopeRuntime` 通过 `ModelRegistry` 按 pinned `modelRef` 真实路由（支持 `dashscope` 与 `openai-compatible`；后者禁重定向、限响应体并屏蔽上游错误正文）；`agentx.agents.model-refs` 与 `agentx.agents.models.<ref>` 必须在启动时完整一致，缺 Key/未知 provider/缺引用均 fail-fast；未托管 Run 只用 `default`，缺失引用固定失败且禁止回退。provider 端点、base URL 与 API Key 绝不下发浏览器；`model.usage`/`model.cost` 记实际模型名。
 - `agentx.runtime=contract` 与 `agentx.console.acceptance.enabled=true` 仅供本地验收，不是语言模型或生产接口。
+
+### 8. 企业知识库与混合 Agentic RAG（v0.301，V18–V20）
+- 检索隔离必须在单条 SQL Pre-Filter 中完成：`tenant_id`、`workspace_id`、`agentx_knowledge_base_role` 精确匹配、`kbIds`、`ACTIVE` 知识库、`READY` 文档、父子分块均 `enabled=TRUE`、`embedding_model/dimensions` 与 `content_sha256`；越权或禁用分块绝不进入 BM25/向量/RRF/Rerank。
+- `knowledge_search` 只读取模型参数 `query`（忽略任何模型传入的 tenant/workspace/kbIds/roles）；`KnowledgeSearchToolProvider` 须从 `hostTools` 中排除以防双倍注册；策略包装必须保留 `RetrievalCitationSource`。
+- 解析器须校验扩展名+MIME 匹配、大小/页数/行数/块数上限及 ZIP 炸弹/XXE/加密 PDF；失败仅存固定错误码，文档/分块正文绝不进入日志、审计或错误列。远程 Embedding/Rerank 客户端禁重定向、有界响应且屏蔽上游错误正文。
+- 摄取 Worker 写分块必须使用带租约围栏的 `replaceChunksForWorker`，并在批量 Embedding 期间续租；知识库更新支持 `expectedRevision` 乐观锁（冲突 409）；`search-test` 角色经 `RoleCatalog` 校验；引用文本在控制台与 `<agentx-chat>` 中仅用 `textContent` 渲染。
 
 ## 验证命令
 

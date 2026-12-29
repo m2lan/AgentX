@@ -147,7 +147,7 @@ public class ConsoleKnowledgeController {
             body.description() == null ? current.description() : body.description(),
             chunkConfig(body, current),
             body.allowedRoles() == null ? current.allowedRoles() : body.allowedRoles(),
-            embeddings.model(), session.username());
+            embeddings.model(), session.username(), body.expectedRevision());
         recordAudit(session, AdminAuditActions.KB_UPDATE, kbId);
         return baseView(updated);
     }
@@ -328,7 +328,7 @@ public class ConsoleKnowledgeController {
                 defaults.rrfK(), defaults.maxCandidates(), defaults.maxRerankCandidates());
             Set<String> roles = body.roles() == null || body.roles().isEmpty()
                 ? new LinkedHashSet<>(session.roles())
-                : new LinkedHashSet<>(body.roles());
+                : new LinkedHashSet<>(knowledge.validateSearchRoles(body.roles()));
             KnowledgeSearchResult result = searcher.search(
                 new KnowledgeSearchScope(
                     session.tenantId(), session.workspaceId(), roles, Set.of(kbId)),

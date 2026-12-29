@@ -2,7 +2,7 @@
 
 一个从零搭建的、可嵌入任意系统、通过连接器接入业务系统的独立 Agent 平台（Java 17 · Spring Boot 4.1 · AgentScope 2.0.5）。它不依赖工作区中的 ERP 模块、`agent-standalone` 或 Spring AI 运行时，遵循**服务优先、同一内核、自托管与托管同源**原则。
 
-> 当前版本：**`0.300.0-SNAPSHOT`**（schema **V17**）。阶段一（统一验收）、阶段三（Agent 配置与控制台 MVP）及阶段四核心（写执行台账与人工核销、跨重启审批恢复原型、多模型路由、多账号角色/持久会话/管理审计、策略版本化与 Agent 生命周期）已交付并通过 Full 验收；真实业务试点（`wl95`）待外部环境就绪。
+> 当前版本：**`0.301.0-SNAPSHOT`**（schema **V20**）。阶段一（统一验收）、阶段三（Agent 配置与控制台 MVP）、阶段四核心（写执行台账与人工核销、跨重启审批恢复原型、多模型路由、多账号角色/持久会话/管理审计、策略版本化与 Agent 生命周期）及阶段五（OpenAI 兼容模型、Durable 审批 TTL 过期调度、企业知识库与混合 Agentic RAG）已交付并通过 Full 验收；真实业务试点（`wl95`）待外部环境就绪。
 
 [路线图](docs/ROADMAP.md) · [下一轮任务清单](docs/NEXT_ITERATION.md) · [配置与运维参考](architecture/CONFIGURATION.md) · [公共 API](architecture/API.md) · [版本记录](CHANGELOG.md) · [开发约束](AGENTS.md)
 
@@ -12,7 +12,8 @@
 - **写操作审批与执行台账**：写工具强制经过审批门禁，支持独立审批人（四眼）、多人投票门槛（V10）、决定理由（V12）、跨 run 待办队列与批量决定；V14 写执行台账将审批与执行解耦（`approval_id` 唯一占用 `EXECUTING`，未知结果落 `UNKNOWN_OUTCOME` 禁止盲重试），支持受限对账查询与人工核销；V15 提供可选的跨重启审批恢复原型（默认关闭）。
 - **连接器与凭据**：配置驱动 HTTP 只读（GET）/写连接器、受控 OpenAPI 3.0/3.1 JSON 导入、受控 Streamable HTTP MCP 客户端（白名单与手动/定时刷新）；支持宿主 `DelegatedCredentialProvider`、OAuth client-credentials（共享身份）及按用户 OAuth 授权码 + PKCE(S256) 加密连接（V8）。
 - **权限、配额、成本与观测**：embed token 签名密钥轮换、admin key 轮换、可选角色目录、连接器角色门与分层访问策略（静态基线 + V17 动态版本快照，只收窄不放宽）；跨实例原子限流/token/成本配额（V6/V7）与按主体覆盖；工具调用生命周期审计、CSV/JSONL 导出与 SIEM webhook（手动/V9 调度）；即时运维指标、Prometheus 抓取、阈值告警 webhook 与成本汇总对账脚本。
-- **多模型与管理控制台**：服务端多模型注册表与按发布版本 `modelRef` 真实路由；V13 托管 Agent 草稿/不可变发布版本与 Run 版本固定；独立 `agentx-console/`（Vue 3 + TypeScript + Vite，默认关闭），支持多账号/多角色、V16 持久会话（`sha256` 摘要存储，多实例共享）、脱敏管理操作审计、策略版本与 Agent 归档/恢复、调试对话及独立审批核销页面。
+- **多模型与管理控制台**：服务端多模型注册表（`dashscope` 与 `openai-compatible`）与按发布版本 `modelRef` 真实路由；V13 托管 Agent 草稿/不可变发布版本与 Run 版本固定；独立 `agentx-console/`（Vue 3 + TypeScript + Vite，默认关闭），支持多账号/多角色、V16 持久会话（`sha256` 摘要存储，多实例共享）、脱敏管理操作审计、策略版本、Agent 归档/恢复、知识库治理/检索测试/绑定、调试对话及独立审批核销页面。
+- **企业知识库与混合 Agentic RAG**：独立纯 Java 模块 `agentx-knowledge`（默认 `agentx.knowledge.enabled=false`）与 V18–V20 schema；支持 PDF/DOCX/MD/TXT/CSV/JSON 六类格式受控解析、父子结构化分块与租约式异步摄取；SQL Pre-Filter 强制执行租户/工作区/角色/`kbIds`/`ACTIVE`/`READY`/父子启用态隔离，经 BM25 + 向量 + RRF + 可选 Rerank 输出带预算父块上下文；以内置只读工具 `knowledge_search` 接入托管 Agent 并输出可核查引用事件（前端 `textContent` 安全渲染）。
 - **嵌入体验**：零运行时依赖的浏览器 ES module SDK、`<agentx-chat>` Web Component（light/dark/auto 主题、会话续接、AbortSignal、键盘/IME 保护与基础可访问性语义）及 `agentx-frame.html` / `attachAgentXFrame` iframe helper。
 - **统一验收体系**：`scripts/verify-all.ps1 -Profile Local|Full` 单次打包并校验 JAR SHA-256，串起 Maven 默认测试、SDK/控制台检查、Node 宿主、PostgreSQL 16 实库、官方 MCP SDK 对端、管理观测、Edge/Chrome 矩阵与真实浏览器控制台 E2E，生成脱敏 JSON/Markdown 报告。
 
@@ -22,12 +23,12 @@
 
 以下能力刻意未在本基线实现，勿误用为生产承诺：
 
-- **Durable 审批恢复默认关闭**：`agentx.approval.durable-resume=false`；当前原型不含后台审批 TTL 过期调度，启用前须补齐或确认外部超时策略，且恢复路径只续执行已批准写步骤并返回固定安全摘要（不重放整轮 ReAct）。
-- **多模型仅支持 `dashscope`**：密钥通过服务端 `api-key-env` 提供，无按租户密钥隔离、A/B 分流或模型评测。
+- **Durable 审批恢复默认关闭**：`agentx.approval.durable-resume=false`；启用后配套 `ApprovalExpiryWorker` 执行 TTL 过期与孤立 checkpoint 清理（`agentx.approval.expiry-check-interval-ms`），恢复路径仍只续执行已批准写步骤并返回固定安全摘要（不重放整轮 ReAct）。
+- **多模型支持 `dashscope` 与 `openai-compatible`**：密钥通过服务端 `api-key-env` 提供，无按租户密钥隔离、A/B 分流或模型评测。
 - **无 OIDC/SSO 与在线用户管理**：控制台管理员与独立审批人仍来自部署配置，登录失败限流计数器在单实例内存。
 - **真实外部试点待启动**：`AX-004`/`AX-009`（`wl95` 测试接口、最小权限账号、委派方案与真实模型 Key）待外部条件就绪；官方 MCP SDK 验收为本地回环对端。
-- **数据与迁移**：默认 SQLite 仅用于本地开发，生产应使用 PostgreSQL；迁移仅支持向前（V1–V17）与 SHA-256 校验，无 down migration；事件分发仍为数据库轮询。
-- **暂不纳入范围**：RAG/知识库与长期记忆、顺序多级审批链与自动补偿、完整计费/账单结算、多 Agent 编排、Firefox/Safari 全矩阵及严格 iframe sandbox/CSP 审计。
+- **数据与迁移**：默认 SQLite 仅用于本地开发，生产应使用 PostgreSQL；迁移仅支持向前（V1–V20）与 SHA-256 校验，无 down migration；事件分发仍为数据库轮询。
+- **暂不纳入范围**：跨会话长期记忆、OCR/多模态解析与 pgvector 原生 ANN 索引、顺序多级审批链与自动补偿、完整计费/账单结算、多 Agent 编排、Firefox/Safari 全矩阵及严格 iframe sandbox/CSP 审计。
 
 ## 目录与模块依赖
 
@@ -35,7 +36,8 @@
 agentx-platform/
 ├── agentx-protocol/            公共 wire contract；无框架依赖
 ├── agentx-core/                领域模型、应用服务与端口；零 Spring/HTTP 依赖
-├── agentx-persistence-jdbc/    JDBC 适配器、事务化 RunStore 与 V1–V17 迁移
+├── agentx-knowledge/           纯 Java 文档解析、父子分块、混合检索与知识库工具
+├── agentx-persistence-jdbc/    JDBC 适配器、事务化 RunStore 与 V1–V20 迁移
 ├── agentx-connector-http/      配置驱动 HTTP 与 OpenAPI 只读/写连接器
 ├── agentx-connector-mcp/       受控 Streamable HTTP MCP 客户端
 ├── agentx-runtime-agentscope/  AgentScope Java 适配器与 ModelRegistry
@@ -65,7 +67,7 @@ $env:AGENTX_SIGNING_SECRET = "<random-secret-at-least-32-bytes>"
 $env:AGENTX_ADMIN_KEY = "<random-admin-key-at-least-24-chars>"
 
 mvn -pl agentx-server -am package -DskipTests
-java -jar agentx-server\target\agentx-server-0.300.0-SNAPSHOT.jar
+java -jar agentx-server\target\agentx-server-0.301.0-SNAPSHOT.jar
 ```
 
 切换到 PostgreSQL（生产目标）只需设置：
