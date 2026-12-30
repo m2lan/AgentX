@@ -152,6 +152,29 @@ class KnowledgeHybridSearcherTest {
         assertTrue(merged.contextChars() <= 1000);
     }
 
+    @Test
+    void queryAwareIndexReceivesTokensAndVectorBeforeScoring() {
+        KnowledgeSearchCandidate candidate = candidate(
+            "chk_1", "doc_1", "alpha beta", Map.of("alpha", 2, "beta", 1),
+            3, new float[]{1, 0}, "parent-1");
+        QueryAwareIndex index = new QueryAwareIndex(List.of(candidate));
+        KnowledgeHybridSearcher searcher = new KnowledgeHybridSearcher(
+            index, new FixedEmbedding(new float[]{1, 0}), TOKENIZER);
+        KnowledgeSearchOptions options = new KnowledgeSearchOptions(
+            5, 0.0, 1000, 60, 321, 50);
+
+        KnowledgeSearchResult result = searcher.search(
+            SCOPE, "alpha alpha beta", options);
+
+        assertEquals(1, result.hits().size());
+        assertEquals(1, index.queryAwareCalls);
+        assertEquals(0, index.legacyCalls);
+        assertEquals(List.of("alpha", "beta"), index.queryTerms);
+        assertEquals(2, index.queryVector.length);
+        assertEquals(321, index.vectorTopK);
+        assertEquals(321, index.lexicalTopK);
+    }
+
     private static KnowledgeSearchCandidate candidate(
         String chunkId,
         String documentId,
@@ -264,6 +287,80 @@ class KnowledgeHybridSearcherTest {
         @Override
         public List<float[]> embed(List<String> texts) {
             return texts.stream().map(text -> vector.clone()).toList();
+        }
+    }
+
+    private static final class QueryAwareIndex implements KnowledgeSearchIndex {
+
+        private final List<KnowledgeSearchCandidate> candidates;
+        private int queryAwareCalls;
+        private int legacyCalls;
+        private List<String> queryTerms = List.of();
+        private float[] queryVector = new float[0];
+        private int vectorTopK;
+        private int lexicalTopK;
+
+        private QueryAwareIndex(List<KnowledgeSearchCandidate> candidates) {
+            this.candidates = candidates;
+        }
+
+        @Override
+        public List<KnowledgeSearchCandidate> findCandidates(
+            KnowledgeSearchScope scope,
+            String embeddingModel,
+            int dimensions,
+            float[] queryVector,
+            List<String> queryTerms,
+            int vectorTopK,
+            int lexicalTopK
+        ) {
+            queryAwareCalls++;
+            this.queryVector = queryVector.clone();
+            this.queryTerms = List.copyOf(queryTerms);
+            this.vectorTopK = vectorTopK;
+            this.lexicalTopK = lexicalTopK;
+            return candidates;
+        }
+
+        @Override
+        public List<KnowledgeSearchCandidate> findCandidates(
+            KnowledgeSearchScope scope,
+            String embeddingModel,
+            int dimensions,
+            int limit
+        ) {
+            legacyCalls++;
+            return candidates;
+        }
+
+        @Override
+        public void replaceDocumentIndex(
+            String documentId, List<KnowledgeChunkIndexEntry> entries) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void upsertChunkIndex(KnowledgeChunkIndexEntry entry) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deleteDocumentIndex(String documentId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deleteChunkIndex(
+            String tenantId, String workspaceId, String kbId,
+            String documentId, String chunkId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void updateChunkEnabled(
+            String tenantId, String workspaceId, String kbId,
+            String documentId, String chunkId, boolean enabled, Instant now) {
+            throw new UnsupportedOperationException();
         }
     }
 }

@@ -53,6 +53,14 @@ class KnowledgeSearchIsolationTest {
         assertEquals(1, env.index().findCandidates(
             authorized, EMBEDDING_MODEL, 8, 100).size(),
             engine + " authorized baseline");
+        assertEquals(1, env.index().findCandidates(
+            authorized, EMBEDDING_MODEL, 8, new float[]{1, 0, 0, 0, 0, 0, 0, 0},
+            List.of("alpha"), 5_000, 5_000).size(),
+            engine + " query-aware default falls back to the full candidate set");
+        assertEquals("alpha keyword", env.jdbc().queryForObject(
+            "SELECT search_tokens FROM agentx_knowledge_chunk_index "
+                + "WHERE chunk_id = 'chk_child'", String.class),
+            engine + " search tokens persisted from term counts");
 
         assertEquals(0, env.index().findCandidates(
             new KnowledgeSearchScope("tenant-b", WORKSPACE,

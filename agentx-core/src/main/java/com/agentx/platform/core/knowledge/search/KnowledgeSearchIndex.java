@@ -40,4 +40,30 @@ public interface KnowledgeSearchIndex {
         int dimensions,
         int limit
     );
+
+    /**
+     * Query-aware candidate recall. Indexes that can push vector and lexical
+     * Top-K selection into their storage (for example PostgreSQL pgvector +
+     * tsvector) return the authorized union of both routes. The hybrid engine
+     * remains responsible for BM25/vector scoring, RRF fusion, reranking and
+     * parent-context budgeting.
+     *
+     * <p>The default keeps the historical full candidate-set behavior for
+     * jdbc/SQLite/H2: it delegates to {@link #findCandidates(KnowledgeSearchScope,
+     * String, int, int)} with the larger Top-K bound, so a caller passing
+     * {@code maxCandidates} for both routes observes exactly the same result
+     * set as before.</p>
+     */
+    default List<KnowledgeSearchCandidate> findCandidates(
+        KnowledgeSearchScope scope,
+        String embeddingModel,
+        int dimensions,
+        float[] queryVector,
+        List<String> queryTerms,
+        int vectorTopK,
+        int lexicalTopK
+    ) {
+        return findCandidates(
+            scope, embeddingModel, dimensions, Math.max(vectorTopK, lexicalTopK));
+    }
 }

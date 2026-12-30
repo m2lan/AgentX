@@ -2,6 +2,8 @@ package com.agentx.platform.server.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.Locale;
+
 /**
  * Server-only knowledge configuration. Provider endpoints, API keys and raw
  * model credentials never appear in console APIs or knowledge tables.
@@ -13,6 +15,7 @@ public class KnowledgeProperties {
     private final Embedding embedding = new Embedding();
     private final Rerank rerank = new Rerank();
     private final Ingestion ingestion = new Ingestion();
+    private final Index index = new Index();
 
     public boolean isEnabled() {
         return enabled;
@@ -32,6 +35,10 @@ public class KnowledgeProperties {
 
     public Ingestion getIngestion() {
         return ingestion;
+    }
+
+    public Index getIndex() {
+        return index;
     }
 
     public static class Embedding {
@@ -268,6 +275,113 @@ public class KnowledgeProperties {
 
         public void setMaxTextChars(int maxTextChars) {
             this.maxTextChars = maxTextChars;
+        }
+    }
+
+    /**
+     * Retrieval index selection and pgvector tuning. Default {@code jdbc}
+     * preserves the historical cross-dialect candidate scan; {@code pgvector}
+     * requires PostgreSQL with the vector extension and fails startup when
+     * unavailable.
+     */
+    public static class Index {
+
+        private String mode = "jdbc";
+        private int dimensions = 0;
+        private int hnswM = 16;
+        private int hnswEfConstruction = 64;
+        private int efSearch = 100;
+        private boolean iterativeScan = true;
+        private int maxScanTuples = 20_000;
+        private boolean exactFallback = true;
+
+        public String getMode() {
+            return mode;
+        }
+
+        public void setMode(String mode) {
+            String normalized = mode == null ? null : mode.strip().toLowerCase(Locale.ROOT);
+            if (!"jdbc".equals(normalized) && !"pgvector".equals(normalized)) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.mode must be jdbc or pgvector");
+            }
+            this.mode = normalized;
+        }
+
+        public int getDimensions() {
+            return dimensions;
+        }
+
+        public void setDimensions(int dimensions) {
+            if (dimensions < 0 || dimensions > 4096) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.dimensions must be between 0 and 4096");
+            }
+            this.dimensions = dimensions;
+        }
+
+        public int getHnswM() {
+            return hnswM;
+        }
+
+        public void setHnswM(int hnswM) {
+            if (hnswM < 2 || hnswM > 100) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.hnsw-m must be between 2 and 100");
+            }
+            this.hnswM = hnswM;
+        }
+
+        public int getHnswEfConstruction() {
+            return hnswEfConstruction;
+        }
+
+        public void setHnswEfConstruction(int hnswEfConstruction) {
+            if (hnswEfConstruction < 4 || hnswEfConstruction > 1000) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.hnsw-ef-construction must be between 4 and 1000");
+            }
+            this.hnswEfConstruction = hnswEfConstruction;
+        }
+
+        public int getEfSearch() {
+            return efSearch;
+        }
+
+        public void setEfSearch(int efSearch) {
+            if (efSearch < 1 || efSearch > 1000) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.ef-search must be between 1 and 1000");
+            }
+            this.efSearch = efSearch;
+        }
+
+        public boolean isIterativeScan() {
+            return iterativeScan;
+        }
+
+        public void setIterativeScan(boolean iterativeScan) {
+            this.iterativeScan = iterativeScan;
+        }
+
+        public int getMaxScanTuples() {
+            return maxScanTuples;
+        }
+
+        public void setMaxScanTuples(int maxScanTuples) {
+            if (maxScanTuples < 1) {
+                throw new IllegalArgumentException(
+                    "agentx.knowledge.index.max-scan-tuples must be positive");
+            }
+            this.maxScanTuples = maxScanTuples;
+        }
+
+        public boolean isExactFallback() {
+            return exactFallback;
+        }
+
+        public void setExactFallback(boolean exactFallback) {
+            this.exactFallback = exactFallback;
         }
     }
 }

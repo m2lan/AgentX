@@ -4,6 +4,8 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -11,6 +13,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
@@ -110,6 +113,7 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_knowledge_chunk_index"));
         assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "embedding_json"));
         assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "term_counts_json"));
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "search_tokens"));
         assertTrue(columnExists(env.jdbc(), "agentx_agent_definition", "knowledge_config_json"));
         assertTrue(columnExists(env.jdbc(), "agentx_agent_version", "knowledge_config_json"));
         assertTrue(columnExists(env.jdbc(), "agentx_write_execution", "idempotency_key"));
@@ -129,6 +133,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
         dropManagedAgentSchema(env.jdbc());
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 5 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -151,6 +156,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
         dropManagedAgentSchema(env.jdbc());
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 8 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -167,6 +173,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_tool_approval_vote");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         dropManagedAgentSchema(env.jdbc());
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 9 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -180,7 +187,7 @@ class SchemaMigrationTest {
     void recordsMigrationChecksumsAndRefusesModifiedHistory() {
         Env env = env("checksums");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
-        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, (int) env.jdbc().queryForObject(
+        assertEquals(migrationResourceCount(), (int) env.jdbc().queryForObject(
             "SELECT COUNT(*) FROM agentx_schema_migration_history", Integer.class));
         String original = env.jdbc().queryForObject(
             "SELECT checksum FROM agentx_schema_migration_history WHERE version = 1",
@@ -215,7 +222,7 @@ class SchemaMigrationTest {
         assertEquals(original, env.jdbc().queryForObject(
             "SELECT checksum FROM agentx_schema_migration_history WHERE version = 1",
             String.class));
-        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, (int) env.jdbc().queryForObject(
+        assertEquals(migrationResourceCount(), (int) env.jdbc().queryForObject(
             "SELECT COUNT(*) FROM agentx_schema_migration_history", Integer.class));
     }
 
@@ -226,6 +233,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("ALTER TABLE agentx_tool_approval DROP COLUMN decision_reason");
         env.jdbc().execute("ALTER TABLE agentx_tool_approval_vote DROP COLUMN reason");
         dropManagedAgentSchema(env.jdbc());
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 11 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -241,6 +249,7 @@ class SchemaMigrationTest {
         Env env = env("v12-upgrade");
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         dropManagedAgentSchema(env.jdbc());
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 12 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -260,6 +269,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_write_execution");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 14");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 13 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -279,6 +289,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_approval_checkpoint");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 15");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 14 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -299,6 +310,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_console_admin_audit");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 16");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 15 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -320,6 +332,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_connector_access_policy");
         env.jdbc().execute("ALTER TABLE agentx_agent_definition DROP COLUMN status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 17");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 16 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -340,6 +353,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_knowledge_document");
         env.jdbc().execute("DROP TABLE agentx_knowledge_base");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 18");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 17 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -365,6 +379,7 @@ class SchemaMigrationTest {
         env.jdbc().execute("DROP TABLE agentx_knowledge_chunk_index");
         env.jdbc().execute("DROP TABLE agentx_knowledge_base_role");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 19");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 18 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -387,6 +402,7 @@ class SchemaMigrationTest {
         env.jdbc().execute(
             "ALTER TABLE agentx_agent_version DROP COLUMN knowledge_config_json");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 20");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 19 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -405,6 +421,7 @@ class SchemaMigrationTest {
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_console_login_rate_limit");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 21");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 20 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -424,6 +441,7 @@ class SchemaMigrationTest {
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
         env.jdbc().execute("DROP TABLE agentx_delivery_status");
         env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 22");
+        dropSearchTokensForReapply(env.jdbc());
         env.jdbc().update("UPDATE agentx_schema_version SET version = 21 WHERE id = 1");
 
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
@@ -437,6 +455,38 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_status"));
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "consecutive_failures"));
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_error_code"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV23SchemaByAddingKnowledgeSearchTokensColumn() {
+        Env env = env("v23-search-tokens-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute(
+            """
+                INSERT INTO agentx_knowledge_chunk_index
+                    (chunk_id, tenant_id, workspace_id, kb_id, document_id, enabled,
+                     embedding_model, dimensions, embedding_json, token_count,
+                     term_counts_json, content_sha256, indexed_at, updated_at)
+                VALUES ('chk_v24', 'tenant-a', 'workspace-1', 'kb_1', 'doc_1', TRUE,
+                        'contract-embedding', 2, '[1.0,0.0]', 2,
+                        '{"alpha":1,"beta":1}', 'sha-v24', 1, 1)
+                """);
+        env.jdbc().execute(
+            "ALTER TABLE agentx_knowledge_chunk_index DROP COLUMN search_tokens");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 24");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 23 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(columnExists(env.jdbc(), "agentx_knowledge_chunk_index", "search_tokens"));
+        assertEquals(1, env.jdbc().queryForObject(
+            "SELECT COUNT(*) FROM agentx_knowledge_chunk_index WHERE chunk_id = 'chk_v24'",
+            Integer.class));
+        assertNull(env.jdbc().queryForObject(
+            "SELECT search_tokens FROM agentx_knowledge_chunk_index WHERE chunk_id = 'chk_v24'",
+            String.class));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }
@@ -595,6 +645,29 @@ class SchemaMigrationTest {
         if (columnExists(jdbc, "agentx_agent_version", "knowledge_config_json")) {
             jdbc.execute(
                 "ALTER TABLE agentx_agent_version DROP COLUMN knowledge_config_json");
+        }
+    }
+
+    /**
+     * V24 is a plain cross-dialect ADD COLUMN and is intentionally not
+     * idempotent. Older upgrade tests reset only the version row, so before
+     * replaying forward migrations they must return the knowledge index to the
+     * pre-V24 shape (V23 will later be the OIDC transaction migration).
+     */
+    private static void dropSearchTokensForReapply(JdbcTemplate jdbc) {
+        if (columnExists(jdbc, "agentx_knowledge_chunk_index", "search_tokens")) {
+            jdbc.execute(
+                "ALTER TABLE agentx_knowledge_chunk_index DROP COLUMN search_tokens");
+        }
+    }
+
+    private static int migrationResourceCount() {
+        try {
+            Resource[] resources = new PathMatchingResourcePatternResolver()
+                .getResources("classpath:db/migration/V*__*.sql");
+            return resources.length;
+        } catch (IOException failure) {
+            throw new AssertionError(failure);
         }
     }
 
