@@ -423,18 +423,31 @@ async function commandKnowledge(payload) {
         },
         payload.requestTimeoutMs || 60000
       );
+      const hitList = response.body && Array.isArray(response.body.hits)
+        ? response.body.hits : [];
       const hits = response.body && Array.isArray(response.body.hits)
         ? response.body.hits.length : null;
+      const chunkIds = hitList
+        .map((hit) => (hit && typeof hit.chunkId === 'string' ? hit.chunkId : null))
+        .filter((value) => value !== null);
+      const documentIds = hitList
+        .map((hit) => (hit && typeof hit.documentId === 'string' ? hit.documentId : null))
+        .filter((value) => value !== null);
       return {
         index: i,
         status: response.status,
         latencyMs: performance.now() - t0,
         hits,
+        chunkIds,
+        documentIds,
         contextChars: response.body && typeof response.body.contextChars === 'number'
           ? response.body.contextChars : null
       };
     } catch {
-      return { index: i, status: 0, latencyMs: performance.now() - t0, hits: null, contextChars: null };
+      return {
+        index: i, status: 0, latencyMs: performance.now() - t0,
+        hits: null, chunkIds: [], documentIds: [], contextChars: null
+      };
     }
   });
   if (sampler) clearInterval(sampler);

@@ -6,7 +6,8 @@
     knowledge base.
 
 .DESCRIPTION
-    Starts a disposable PostgreSQL 16 (postgres:16-alpine) container and two
+    Starts a disposable PostgreSQL 16 container (postgres:16-alpine, or
+    pgvector/pgvector:pg16 when -IndexMode pgvector) and two
     agentx-server instances with agentx.runtime=contract and the contract
     embedding provider, so no external model calls or fees occur. It measures:
       1. concurrent run enqueue/execution across two workers with lease evidence,
@@ -14,10 +15,17 @@
       3. concurrent approval decisions (approve/reject conflicts, 409 handling
          and the write-execution at-most-once ledger invariant),
       4. 10,000+ searchable child-chunk hybrid retrieval latency, JVM heap peak
-         and the pure-JDBC pre-filter candidate-capacity boundary.
+         and the pure-JDBC pre-filter candidate-capacity boundary,
+      5. a deterministic tail-target recall probe: known target documents are
+         planted with unique marker tokens, the target chunk whose chunk_id
+         rank is beyond maxCandidates (5000) is selected from SQL after
+         ingestion, and both modes are compared on candidate coverage and
+         tail-target recall.
 
     Hard gates are errorRate == 0, duplicateExecutions == 0 and
-    unauthorizedHits == 0. Latency figures are reported as baselines, not hard
+    unauthorizedHits == 0. In -IndexMode pgvector, tail-target recall and
+    candidate coverage must both be 100%. The jdbc mode reports its lower
+    baseline without failing the run. Latency figures are reported as baselines, not hard
     assertions. A sanitized benchmark.md and benchmark.json are written under
     target/verification/<run>/ (no tokens, passwords, prompts or raw model text).
 
@@ -38,17 +46,26 @@
     pwsh -NoProfile -File scripts/verify-load-benchmark.ps1
 
 .EXAMPLE
+    pwsh -NoProfile -File scripts/verify-load-benchmark.ps1 -IndexMode pgvector
+
+.EXAMPLE
+    pwsh -NoProfile -File scripts/verify-load-benchmark.ps1 -IndexMode pgvector -KnowledgeDocuments 32
+
+.EXAMPLE
     pwsh -NoProfile -File scripts/verify-load-benchmark.ps1 -ServerJar agentx-server/target/agentx-server-0.301.0-SNAPSHOT.jar
 #>
 [CmdletBinding()]
 param(
     [string]$ServerJar = '',
-    [string]$PostgresImage = 'postgres:16-alpine',
+    [ValidateSet('jdbc', 'pgvector')]
+    [string]$IndexMode = 'jdbc',
+    [string]$PostgresImage = '',
     [int]$RunCount = 48,
     [int]$RunConcurrency = 16,
     [int]$SseCount = 8,
     [int]$ApprovalCount = 12,
     [int]$KnowledgeDocuments = 7,
+    [int]$KnowledgeTailTargetDocuments = 12,
     [int]$KnowledgeQueryCount = 30,
     [int]$KnowledgeConcurrency = 4,
     [int]$IngestionTimeoutSeconds = 240,
@@ -57,6 +74,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($PostgresImage)) {
+    $PostgresImage = if ($IndexMode -eq 'pgvector') {
+        'pgvector/pgvector:pg16'
+    } else {
+        'postgres:16-alpine'
+    }
+}
+if ($KnowledgeDocuments -lt 1) { throw '-KnowledgeDocuments must be positive' }
+if ($KnowledgeTailTargetDocuments -lt 1) { throw '-KnowledgeTailTargetDocuments must be positive' }
 $scriptStart = Get-Date
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $helperPath = Join-Path $PSScriptRoot 'verify-load-benchmark-helper.mjs'
@@ -543,6 +569,14 @@ try {
         AGENTX_KNOWLEDGE_EMBEDDING_MODEL            = 'contract-embedding'
         AGENTX_KNOWLEDGE_EMBEDDING_DIMENSIONS       = '128'
         AGENTX_KNOWLEDGE_RERANK_ENABLED             = 'false'
+        AGENTX_KNOWLEDGE_INDEX_MODE                 = $IndexMode
+        AGENTX_KNOWLEDGE_INDEX_DIMENSIONS           = '128'
+        AGENTX_KNOWLEDGE_INDEX_HNSW_M               = '16'
+        AGENTX_KNOWLEDGE_INDEX_HNSW_EF_CONSTRUCTION = '64'
+        AGENTX_KNOWLEDGE_INDEX_EF_SEARCH            = '100'
+        AGENTX_KNOWLEDGE_INDEX_ITERATIVE_SCAN       = 'true'
+        AGENTX_KNOWLEDGE_INDEX_MAX_SCAN_TUPLES      = '20000'
+        AGENTX_KNOWLEDGE_INDEX_EXACT_FALLBACK       = 'true'
     }
     $envNames = @($envValues.Keys)
     foreach ($name in $envNames) {
@@ -1032,6 +1066,8 @@ WHERE a.run_id IN ($idList)
         throw 'unexpected embedding model name returned by the knowledge API'
     }
     $embeddingDimensions = 128
+    $defaultMaxCandidates = 5000
+    $publicRoles = "b.allowed_roles_json = '[]'"
 
     $privateKbBody = @{
         name = 'bench-private-kb'; description = 'synthetic role-isolation probe corpus'
@@ -1053,6 +1089,21 @@ WHERE a.run_id IN ($idList)
             content  = New-SyntheticText -DocumentIndex $documentIndex -Length $corpusLength
         }
     }
+    # Deterministic tail-target documents: each marker is a unique lowercase
+    # token and each document stays under maxChildChars so it yields exactly
+    # one searchable child chunk. The chunk_id rank is determined from SQL
+    # after ingestion (chunk ids are content-derived hashes).
+    $tailMarkers = @()
+    for ($targetIndex = 0; $targetIndex -lt $KnowledgeTailTargetDocuments; $targetIndex++) {
+        $marker = 'axbenchmarker{0:d2}' -f $targetIndex
+        $tailMarkers += $marker
+        $targetContent = (($marker + ' ') * 14).Trim()
+        $mainDocuments += @{
+            filename = "bench-tail-target-$targetIndex.txt"
+            content  = $targetContent
+        }
+    }
+    $mainDocumentCount = $KnowledgeDocuments + $KnowledgeTailTargetDocuments
     $ingestStarted = Get-Date
     $uploadMain = Invoke-BenchHelper -Command upload -TimeoutMs 180000 -Payload @{
         baseUrl     = $script:baseA
@@ -1062,7 +1113,7 @@ WHERE a.run_id IN ($idList)
         documents   = $mainDocuments
         concurrency = 2
     }
-    $opsCount += $KnowledgeDocuments
+    $opsCount += $mainDocumentCount
     $uploadMainFailures = @($uploadMain.results | Where-Object { $_.status -ne 201 }).Count
     $errorCount += $uploadMainFailures
     $privateText = "private needle confidentialneedle marker ledger alpha beta gamma delta token. " * 80
@@ -1105,7 +1156,7 @@ SELECT
                 $readyPrivate = [int]$p[4]; $childPrivate = [long]$p[5]; $indexPrivate = [long]$p[6]
             }
         }
-        if ($readyMain -eq $KnowledgeDocuments -and $childCount -ge 10000 -and $indexCount -eq $childCount -and
+        if ($readyMain -eq $mainDocumentCount -and $childCount -ge 10000 -and $indexCount -eq $childCount -and
             $readyPrivate -eq 1 -and $childPrivate -gt 0 -and $indexPrivate -eq $childPrivate) {
             $ingestionComplete = $true
             break
@@ -1209,6 +1260,162 @@ SELECT
         [math]::Max([double]($heapPeakAMb ?? 0), [double]($heapPeakBMb ?? 0))
     } else { $null }
 
+    # ------------------------------------- deterministic tail-target recall probe
+    # Chunk ids are content-derived hashes, so the rank of a planted target is
+    # only known after ingestion. Select the highest-ranked target chunk for
+    # each unique marker and keep only those beyond the jdbc maxCandidates
+    # boundary (5000). The probe then queries the target marker through the
+    # public search path and mirrors the candidate SQL to measure whether the
+    # tail target can enter the candidate pool at all.
+    $tailTargets = @()
+    foreach ($marker in $tailMarkers) {
+        $rankRows = @(Invoke-BenchSql -Sql @"
+SELECT c.document_id || '|' || c.chunk_id || '|' || r.rn
+FROM agentx_knowledge_chunk c
+JOIN (
+    SELECT i.chunk_id, ROW_NUMBER() OVER (ORDER BY i.chunk_id) AS rn
+    FROM agentx_knowledge_chunk_index i
+    WHERE i.kb_id = '$mainKbId'
+) r ON r.chunk_id = c.chunk_id
+WHERE c.kb_id = '$mainKbId' AND c.parent_chunk_id IS NOT NULL
+  AND c.enabled = TRUE AND c.content LIKE '%$marker%'
+ORDER BY r.rn DESC LIMIT 1
+"@)
+        if ($rankRows.Count -eq 0) { continue }
+        $parts = ([string]$rankRows[0]) -split '\|'
+        if ($parts.Count -lt 3) { continue }
+        $rank = [long]$parts[2]
+        if ($rank -le $defaultMaxCandidates) { continue }
+        $tailTargets += [pscustomobject]@{
+            marker             = $marker
+            documentId         = [string]$parts[0]
+            chunkId            = [string]$parts[1]
+            rank               = $rank
+            candidateRetrieved = $false
+            hitRetrieved       = $false
+        }
+    }
+    if ($tailTargets.Count -eq 0) {
+        $errorCount += 1
+        $invariantViolations += 1
+    }
+    $tailPublicFilter = Get-CandidateFilterSql -TenantId $tenant -WorkspaceId $workspace -KbId $mainKbId -EmbeddingModel $embeddingModel -Dimensions $embeddingDimensions -RolePredicate $publicRoles
+    foreach ($target in $tailTargets) {
+        $markerProbe = Invoke-BenchHelper -Command knowledge -TimeoutMs 60000 -Payload @{
+            bases = @($script:baseA); kbId = $mainKbId; cookie = $adminCookieHeader; csrf = $adminCsrf
+            queries = @($target.marker); count = 1; concurrency = 1; requestTimeoutMs = 30000
+        }
+        $opsCount += 1
+        $markerCall = @($markerProbe.calls)[0]
+        if ($null -eq $markerCall -or $markerCall.status -ne 200) {
+            $errorCount += 1
+        } elseif (@($markerCall.chunkIds) -contains $target.chunkId) {
+            $target.hitRetrieved = $true
+        }
+        if ($IndexMode -eq 'pgvector') {
+            $candidateSql = @"
+SELECT COUNT(*) FROM (
+    $candidateSelect
+    $tailPublicFilter
+      AND to_tsvector('simple', COALESCE(i.search_tokens, '')) @@ plainto_tsquery('simple', '$($target.marker)')
+    ORDER BY ts_rank_cd(to_tsvector('simple', COALESCE(i.search_tokens, '')),
+                        plainto_tsquery('simple', '$($target.marker)')) DESC, i.chunk_id
+    LIMIT $defaultMaxCandidates
+) q WHERE q.chunk_id = '$($target.chunkId)'
+"@
+        } else {
+            $candidateSql = @"
+SELECT COUNT(*) FROM (
+    $candidateSelect
+    $tailPublicFilter
+    ORDER BY i.chunk_id LIMIT $defaultMaxCandidates
+) q WHERE q.chunk_id = '$($target.chunkId)'
+"@
+        }
+        $candidateCount = @(Invoke-BenchSql -Sql $candidateSql)
+        $opsCount += 1
+        if ($candidateCount.Count -gt 0 -and [long]$candidateCount[0] -ge 1) {
+            $target.candidateRetrieved = $true
+        }
+    }
+    $tailRecallRate = if ($tailTargets.Count -gt 0) {
+        [math]::Round(@($tailTargets | Where-Object { $_.hitRetrieved }).Count / [double]$tailTargets.Count, 4)
+    } else { 0.0 }
+    $tailCandidateCoverage = if ($tailTargets.Count -gt 0) {
+        [math]::Round(@($tailTargets | Where-Object { $_.candidateRetrieved }).Count / [double]$tailTargets.Count, 4)
+    } else { 0.0 }
+    $capacityCoverageRatio = if ($childCount -gt 0) {
+        [math]::Round([math]::Min([double]$defaultMaxCandidates, [double]$childCount) / [double]$childCount, 4)
+    } else { 0.0 }
+    $candidateCoverageRatio = if ($IndexMode -eq 'pgvector') {
+        $tailCandidateCoverage
+    } else {
+        $capacityCoverageRatio
+    }
+    $selectedTarget = if ($tailTargets.Count -gt 0) { $tailTargets[0] } else { $null }
+    $pgVectorVersion = $null
+    $pgVectorEmbeddingMatchesIndex = $null
+    $pgVectorSyncOk = $true
+    if ($IndexMode -eq 'pgvector') {
+        $extRows = @(Invoke-BenchSql -Sql "SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+        $pgVectorVersion = if ($extRows.Count -gt 0) { [string]$extRows[0] } else { 'missing' }
+        if ($pgVectorVersion -eq 'missing') {
+            $errorCount += 1
+            $invariantViolations += 1
+        }
+        $syncRows = @(Invoke-BenchSql -Sql "SELECT (SELECT COUNT(*) FROM agentx_knowledge_chunk_pgvector) || '|' || (SELECT COUNT(*) FROM agentx_knowledge_chunk_index)")
+        if ($syncRows.Count -gt 0) {
+            $syncParts = ([string]$syncRows[0]) -split '\|'
+            if ($syncParts.Count -ge 2) {
+                $pgVectorSyncOk = ([long]$syncParts[0] -eq [long]$syncParts[1])
+            } else { $pgVectorSyncOk = $false }
+        } else { $pgVectorSyncOk = $false }
+        if (-not $pgVectorSyncOk) {
+            $errorCount += 1
+            $invariantViolations += 1
+        }
+        if ($null -ne $selectedTarget) {
+            $embeddingRows = @(Invoke-BenchSql -Sql "SELECT embedding_json FROM agentx_knowledge_chunk_index WHERE chunk_id = '$($selectedTarget.chunkId)'")
+            if ($embeddingRows.Count -gt 0) {
+                $matchRows = @(Invoke-BenchSql -Sql @"
+SELECT COUNT(*) FROM agentx_knowledge_chunk_pgvector
+WHERE chunk_id = '$($selectedTarget.chunkId)'
+  AND (embedding <=> '$([string]$embeddingRows[0])'::vector) < 0.000001
+"@)
+                $pgVectorEmbeddingMatchesIndex = ($matchRows.Count -gt 0 -and [long]$matchRows[0] -ge 1)
+            } else { $pgVectorEmbeddingMatchesIndex = $false }
+        }
+    }
+    $tailTargetsReport = @($tailTargets | ForEach-Object {
+        [ordered]@{
+            marker             = $_.marker
+            documentId         = $_.documentId
+            chunkId            = $_.chunkId
+            rank               = $_.rank
+            candidateRetrieved = $_.candidateRetrieved
+            hitRetrieved       = $_.hitRetrieved
+        }
+    })
+    $tailProbe = [ordered]@{
+        enabled                        = $true
+        indexMode                      = $IndexMode
+        targetDocumentsPlanted         = $KnowledgeTailTargetDocuments
+        searchableChildChunks          = $childCount
+        selectionRule                  = "highest marker-matching chunk with chunk_id rank > $defaultMaxCandidates"
+        tailTargetCount                = $tailTargets.Count
+        tailTargetRecallRate           = $tailRecallRate
+        tailTargetCandidateCoverage    = $tailCandidateCoverage
+        candidateCoverageRatio         = $candidateCoverageRatio
+        capacityCoverageRatio          = $capacityCoverageRatio
+        selectedTargetDocumentId       = if ($null -ne $selectedTarget) { $selectedTarget.documentId } else { $null }
+        selectedTargetChunkId          = if ($null -ne $selectedTarget) { $selectedTarget.chunkId } else { $null }
+        selectedTargetRank             = if ($null -ne $selectedTarget) { $selectedTarget.rank } else { $null }
+        pgVectorExtensionVersion       = $pgVectorVersion
+        pgVectorEmbeddingMatchesIndex  = $pgVectorEmbeddingMatchesIndex
+        pgVectorTableRowCountMatchesIndex = if ($IndexMode -eq 'pgvector') { $pgVectorSyncOk } else { $null }
+        targets                        = $tailTargetsReport
+    }
+
     # ------------------------------------------- unauthorized access probes
     $unauthorizedProbeCalls = 0
     $roleDisallowedStatus = $null; $roleDisallowedHits = 0
@@ -1253,7 +1460,6 @@ SELECT
     if ($unknownCall.status -eq 200 -and $unknownKbHits -gt 0) { $errorCount += 1 }
 
     # direct SQL pre-filter isolation probes (same predicate as JdbcKnowledgeSearchIndex)
-    $publicRoles = "b.allowed_roles_json = '[]'"
     $privateRolesAllowed = "b.allowed_roles_json = '[]' OR EXISTS (SELECT 1 FROM agentx_knowledge_base_role br WHERE br.tenant_id = b.tenant_id AND br.workspace_id = b.workspace_id AND br.kb_id = b.kb_id AND br.role IN ('bench-reader'))"
     $privateRolesDisallowed = "b.allowed_roles_json = '[]' OR EXISTS (SELECT 1 FROM agentx_knowledge_base_role br WHERE br.tenant_id = b.tenant_id AND br.workspace_id = b.workspace_id AND br.kb_id = b.kb_id AND br.role IN ('platform_admin'))"
     $sqlProbeWrongTenant = Get-CandidateCount -FilterSql (Get-CandidateFilterSql -TenantId 'tenant-other-bench' -WorkspaceId $workspace -KbId $mainKbId -EmbeddingModel $embeddingModel -Dimensions $embeddingDimensions -RolePredicate $publicRoles) -SelectSql $candidateSelect
@@ -1296,7 +1502,6 @@ SELECT
         }
     }
     $opsCount += $capacityLimits.Count * 3
-    $defaultMaxCandidates = 5000
     $coverage = if ($childCount -gt 0) {
         [math]::Round([math]::Min([double]$defaultMaxCandidates, [double]$childCount) / [double]$childCount, 4)
     } else { $null }
@@ -1318,6 +1523,7 @@ SELECT
     # -------------------------------------------------------------- reporting
     $knowledgePhase = [ordered]@{
         ingestion           = $ingestionStats
+        indexMode           = $IndexMode
         embedding           = [ordered]@{ provider = 'contract'; model = $embeddingModel; dimensions = $embeddingDimensions }
         rerankEnabled       = $false
         searches            = [ordered]@{
@@ -1339,6 +1545,7 @@ SELECT
             maxObservedUsedMb     = $heapPeakMaxMb
             sampling              = if ($jcmdPath) { 'jcmd GC.heap_info sampled during the search phase' } else { 'unavailable (jcmd not found)' }
         }
+        tailTargetProbe     = $tailProbe
         roleIsolationProbes = $roleProbe
         preFilterCapacity   = $capacity
     }
@@ -1346,7 +1553,14 @@ SELECT
     $gateErrorPassed = ($errorCount -eq 0)
     $gateDuplicatePassed = ($duplicateExecutions -eq 0)
     $gateUnauthorizedPassed = ($unauthorizedHits -eq 0)
-    $allGatesPassed = $gateErrorPassed -and $gateDuplicatePassed -and $gateUnauthorizedPassed
+    $gateTailRecallPassed = if ($IndexMode -eq 'pgvector') {
+        $tailRecallRate -ge 1.0 -and $tailCandidateCoverage -ge 1.0
+    } else { $true }
+    $gateCoveragePassed = if ($IndexMode -eq 'pgvector') {
+        $candidateCoverageRatio -ge 1.0
+    } else { $true }
+    $allGatesPassed = $gateErrorPassed -and $gateDuplicatePassed -and
+        $gateUnauthorizedPassed -and $gateTailRecallPassed -and $gateCoveragePassed
     $errorRate = if ($opsCount -gt 0) {
         [math]::Round([math]::Min(1.0, $errorCount / [double]$opsCount), 6)
     } else { 0.0 }
@@ -1361,13 +1575,24 @@ SELECT
         unauthorizedHits = [ordered]@{
             value = $unauthorizedHits; threshold = 0; passed = $gateUnauthorizedPassed
         }
+        tailTargetRecall = [ordered]@{
+            value = $tailRecallRate; threshold = 1.0
+            required = ($IndexMode -eq 'pgvector'); passed = $gateTailRecallPassed
+        }
+        candidateCoverage = [ordered]@{
+            value = $candidateCoverageRatio; threshold = 1.0
+            required = ($IndexMode -eq 'pgvector'); passed = $gateCoveragePassed
+        }
     }
     $invariants = [ordered]@{
         dualWorkerObserved            = $dualWorkerObserved
         approvalDecisionEventsPerApprovalOk = $approvalDecisionEventsOk
         writeExecutionAtMostOnce      = ($writeExecutionDuplicateApprovals -eq 0)
         knowledgeChildChunksAtLeast10k = ($childCount -ge 10000)
+        knowledgeTailTargetsFound     = ($tailTargets.Count -gt 0)
         ingestionComplete             = $ingestionComplete
+        pgVectorTableRowCountMatchesIndex = if ($IndexMode -eq 'pgvector') { $pgVectorSyncOk } else { $null }
+        pgVectorEmbeddingMatchesIndex = if ($IndexMode -eq 'pgvector') { $pgVectorEmbeddingMatchesIndex } else { $null }
         sseStreamsComplete            = ($sseStreamsComplete -eq $SseCount)
         invariantViolationCount       = $invariantViolations
     }
@@ -1383,6 +1608,7 @@ SELECT
         dockerServer      = $dockerVersion
         serverJar         = [ordered]@{ file = $jarItem.Name; sizeBytes = $jarItem.Length; sha256 = $jarSha256 }
         postgresImage     = $PostgresImage
+        knowledgeIndexMode = $IndexMode
         postgresShmSize   = '1g'
     }
     $config = [ordered]@{
@@ -1406,6 +1632,15 @@ SELECT
         knowledgeIngestionPollIntervalMs = 50
         knowledgeIngestionWorkers        = 2
         knowledgeChunkConfig             = [ordered]@{ maxParentChars = 1200; maxChildChars = 350; overlapChars = 40; maxChunksPerDocument = 2000 }
+        knowledgeIndexMode               = $IndexMode
+        knowledgeIndexDimensions         = 128
+        knowledgeIndexHnswM              = 16
+        knowledgeIndexHnswEfConstruction = 64
+        knowledgeIndexEfSearch           = 100
+        knowledgeIndexIterativeScan      = $true
+        knowledgeIndexMaxScanTuples      = 20000
+        knowledgeIndexExactFallback      = $true
+        knowledgeTailTargetDocuments     = $KnowledgeTailTargetDocuments
         postIngestionAnalyze             = $postIngestionAnalyze
         consoleAcceptanceEnabled         = $true
         secretHandling                   = 'synthetic per-run secrets generated in memory; never written to the report'
@@ -1446,6 +1681,8 @@ SELECT
     [void]$md.AppendLine("| errorRate | $errorRate ($errorCount/$opsCount) | 0 | $($gates.errorRate.passed) |")
     [void]$md.AppendLine("| duplicateExecutions | $duplicateExecutions | 0 | $($gates.duplicateExecutions.passed) |")
     [void]$md.AppendLine("| unauthorizedHits | $unauthorizedHits | 0 | $($gates.unauthorizedHits.passed) |")
+    [void]$md.AppendLine("| tailTargetRecall (pgvector gate) | $tailRecallRate ($(if ($IndexMode -eq 'pgvector') { 'required' } else { 'jdbc baseline; not required' })) | 1 | $($gates.tailTargetRecall.passed) |")
+    [void]$md.AppendLine("| candidateCoverage (pgvector gate) | $candidateCoverageRatio ($(if ($IndexMode -eq 'pgvector') { 'required' } else { 'jdbc baseline; not required' })) | 1 | $($gates.candidateCoverage.passed) |")
     [void]$md.AppendLine('')
     [void]$md.AppendLine('## Environment')
     [void]$md.AppendLine('')
@@ -1459,7 +1696,7 @@ SELECT
     [void]$md.AppendLine('- Runtime: `agentx.runtime=contract` (`ContractTestRuntime`), embedding: `ContractEmbeddingClient` (128 dimensions), rerank: disabled; zero external model calls or fees')
     [void]$md.AppendLine("- Servers: 2 instances; JVM ``$($config.jvmOptions)``; worker concurrency 4 per instance, poll 20 ms, lease TTL 15 s")
     [void]$md.AppendLine('- SSE: default DB polling at 100 ms, `agentx.events.pg-notify.enabled=false`')
-    [void]$md.AppendLine('- Knowledge: ingestion enabled on both instances; batch 4, poll 50 ms; chunk config 1200/350/40 with max 2000 chunks per document')
+    [void]$md.AppendLine("- Knowledge: index mode ``$($config.knowledgeIndexMode)`` (dimensions 128; HNSW m 16, ef_construction 64, ef_search 100; iterative scan on, max_scan_tuples 20000, exact fallback on); ingestion enabled on both instances; batch 4, poll 50 ms; chunk config 1200/350/40 with max 2000 chunks per document")
     [void]$md.AppendLine("- Post-ingestion planner normalization: explicit ``ANALYZE`` of the knowledge tables before search measurement ($postIngestionAnalyze)")
     [void]$md.AppendLine('- Approval seeding: `agentx.console.acceptance.enabled=true` (acceptance-only)')
     [void]$md.AppendLine('')
@@ -1518,10 +1755,11 @@ SELECT
     [void]$md.AppendLine('')
     [void]$md.AppendLine('> The contract runtime never invokes write tools. This phase uses the existing acceptance-only PENDING approval seed and public `/v1` decision APIs; it validates concurrent decision serialization, 409 conflict handling and the unique-approval write ledger invariant, not an end-to-end HTTP write.')
     [void]$md.AppendLine('')
-    [void]$md.AppendLine('## 4. 10,000+ child-chunk knowledge hybrid retrieval')
+    [void]$md.AppendLine("## 4. 10,000+ child-chunk knowledge hybrid retrieval (indexMode=$IndexMode)")
     [void]$md.AppendLine('')
     [void]$md.AppendLine('| Metric | Value |')
     [void]$md.AppendLine('| --- | --- |')
+    [void]$md.AppendLine("| Index mode | **$IndexMode** (rag index: $(if ($IndexMode -eq 'pgvector') { 'agentx_knowledge_chunk_pgvector + GIN search_tokens' } else { 'jdbc full candidate scan' })) |")
     [void]$md.AppendLine("| Documents uploaded / READY / failed | $($ingestionStats.documentsUploaded) / $($ingestionStats.documentsReady) / $($ingestionStats.documentsFailed) |")
     [void]$md.AppendLine("| Parent chunks / child chunks / total | $($ingestionStats.parentChunks) / $($ingestionStats.childChunks) / $($ingestionStats.totalChunks) |")
     [void]$md.AppendLine("| Searchable index rows | $($ingestionStats.searchableIndexRows) |")
@@ -1533,6 +1771,26 @@ SELECT
     [void]$md.AppendLine("| JVM max heap | $($knowledgePhase.heap.jvmMaxHeapMb) MB per instance |")
     [void]$md.AppendLine("| Observed heap peak instance A / B / max | $($knowledgePhase.heap.instanceAPeakUsedMb) / $($knowledgePhase.heap.instanceBPeakUsedMb) / $($knowledgePhase.heap.maxObservedUsedMb) MB |")
     [void]$md.AppendLine("| Heap sampling | $($knowledgePhase.heap.sampling) |")
+    [void]$md.AppendLine('')
+    [void]$md.AppendLine('### Tail-target recall probe (deterministic)')
+    [void]$md.AppendLine('')
+    [void]$md.AppendLine("- Planted target documents: **$KnowledgeTailTargetDocuments** (unique lowercase marker token each; one searchable child chunk per target document)")
+    [void]$md.AppendLine("- Selection rule: highest marker-matching chunk whose ``chunk_id`` rank is **> $defaultMaxCandidates** (the jdbc ``maxCandidates`` truncation boundary)")
+    [void]$md.AppendLine("- Searchable child chunks: **$childCount**; tail targets selected: **$($tailProbe.tailTargetCount)**")
+    [void]$md.AppendLine("- Tail-target recall rate: **$([math]::Round($tailRecallRate * 100, 1))%**; tail-target candidate coverage: **$([math]::Round($tailCandidateCoverage * 100, 1))%**")
+    [void]$md.AppendLine("- Mode candidate coverage ratio: **$([math]::Round($candidateCoverageRatio * 100, 1))%** (jdbc = min(maxCandidates, chunks)/chunks capacity coverage; pgvector = tail-target candidate coverage); capacity coverage for reference: **$([math]::Round($capacityCoverageRatio * 100, 1))%**")
+    if ($null -ne $selectedTarget) {
+        [void]$md.AppendLine("- Selected tail target: chunk ``$($selectedTarget.chunkId)``, document ``$($selectedTarget.documentId)``, chunk_id rank **$($selectedTarget.rank)**")
+    }
+    if ($IndexMode -eq 'pgvector') {
+        [void]$md.AppendLine("- pgvector checks: extension version ``$pgVectorVersion``; table row count matches index rows: **$pgVectorSyncOk**; selected target embedding row matches the index embedding: **$pgVectorEmbeddingMatchesIndex**")
+    }
+    [void]$md.AppendLine('')
+    [void]$md.AppendLine('| Marker | Document | Chunk | chunk_id rank | In candidate pool | In search hits |')
+    [void]$md.AppendLine('| --- | --- | --- | ---: | --- | --- |')
+    foreach ($targetRow in $tailProbe.targets) {
+        [void]$md.AppendLine("| $($targetRow.marker) | $($targetRow.documentId) | $($targetRow.chunkId) | $($targetRow.rank) | $($targetRow.candidateRetrieved) | $($targetRow.hitRetrieved) |")
+    }
     [void]$md.AppendLine('')
     [void]$md.AppendLine('### Pre-filter role/tenant isolation probes')
     [void]$md.AppendLine('')
@@ -1565,6 +1823,9 @@ SELECT
     [void]$md.AppendLine("| Approval decision events per approval OK | $($invariants.approvalDecisionEventsPerApprovalOk) |")
     [void]$md.AppendLine("| Write execution at most once | $($invariants.writeExecutionAtMostOnce) |")
     [void]$md.AppendLine("| Knowledge child chunks >= 10000 | $($invariants.knowledgeChildChunksAtLeast10k) |")
+    [void]$md.AppendLine("| Knowledge tail targets found | $($invariants.knowledgeTailTargetsFound) |")
+    [void]$md.AppendLine("| pgvector table row count matches index | $($invariants.pgVectorTableRowCountMatchesIndex) |")
+    [void]$md.AppendLine("| pgvector selected target embedding row matches index | $($invariants.pgVectorEmbeddingMatchesIndex) |")
     [void]$md.AppendLine("| Ingestion complete | $($invariants.ingestionComplete) |")
     [void]$md.AppendLine("| SSE streams complete | $($invariants.sseStreamsComplete) |")
     [void]$md.AppendLine("| Invariant violations | $($invariants.invariantViolationCount) |")
@@ -1572,8 +1833,9 @@ SELECT
     [void]$md.AppendLine('## Notes and caveats')
     [void]$md.AppendLine('')
     [void]$md.AppendLine('- Synthetic corpus, deterministic contract runtime and contract embedding client; no external model calls or fees.')
-    [void]$md.AppendLine('- Latency values are single-host baselines (including Docker Desktop networking/PostgreSQL on the same machine) and are not pass/fail thresholds. The hard gates are errorRate, duplicateExecutions and unauthorizedHits.')
-    [void]$md.AppendLine('- The pure JDBC candidate query is capped by `maxCandidates` and ordered by `chunk_id`, not relevance; see the capacity section above for the recall/scale implication.')
+    [void]$md.AppendLine('- Latency values are single-host baselines (including Docker Desktop networking/PostgreSQL on the same machine) and are not pass/fail thresholds. The hard gates are errorRate, duplicateExecutions and unauthorizedHits; pgvector mode additionally requires tail-target recall and candidate coverage to be 100%.')
+    [void]$md.AppendLine('- The pure JDBC candidate query is capped by `maxCandidates` and ordered by `chunk_id`, not relevance; see the tail-target probe and capacity sections above for the recall/scale implication.')
+    [void]$md.AppendLine('- In pgvector mode the candidate pool is the authorized union of vector Top-K (HNSW cosine) and lexical Top-K (GIN `search_tokens` / `plainto_tsquery`), still filtered by every security predicate in one SQL statement. The tail-target candidate probe mirrors the lexical route SQL for each unique marker, so it objectively shows whether a chunk beyond the jdbc truncation boundary can enter the candidate union.')
     [void]$md.AppendLine('- Without the explicit post-ingestion `ANALYZE`, auto-analyze may arrive after the first search wave; those first queries can then run with stale/missing planner statistics and show much higher latency and buffer-hit counts. The benchmark normalizes statistics so the measured baseline reflects steady-state retrieval, not post-bulk-load planner warm-up.')
     [void]$md.AppendLine('- Report sanitization: only aggregate metrics, synthetic configuration and host/build metadata are recorded; tokens, passwords, prompts, tool text and model output are excluded.')
     [void]$md.AppendLine('')
@@ -1604,8 +1866,8 @@ SELECT
     Set-Content -LiteralPath $mdPath -Value $mdText -Encoding utf8 -NoNewline
     Write-Host "Report: $mdPath"
     Write-Host "JSON:   $jsonPath"
-    Write-Host ("Gates: errorRate={0} ({1}/{2}) duplicateExecutions={3} unauthorizedHits={4} -> {5}" -f `
-        $errorRate, $errorCount, $opsCount, $duplicateExecutions, $unauthorizedHits, $(if ($allGatesPassed) { 'PASSED' } else { 'FAILED' }))
+    Write-Host ("Gates: errorRate={0} ({1}/{2}) duplicateExecutions={3} unauthorizedHits={4} tailRecall={5} candidateCoverage={6} -> {7}" -f `
+        $errorRate, $errorCount, $opsCount, $duplicateExecutions, $unauthorizedHits, $tailRecallRate, $candidateCoverageRatio, $(if ($allGatesPassed) { 'PASSED' } else { 'FAILED' }))
     $script:benchmarkPassed = $allGatesPassed
 } catch {
     $script:benchmarkPassed = $false

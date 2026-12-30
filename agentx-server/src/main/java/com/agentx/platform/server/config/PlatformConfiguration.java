@@ -30,6 +30,7 @@ import com.agentx.platform.core.audit.ToolCallAuditForwardService;
 import com.agentx.platform.core.audit.ToolCallAuditForwardStore;
 import com.agentx.platform.core.metrics.RuntimeMetricsStore;
 import com.agentx.platform.core.model.ModelCatalog;
+import com.agentx.platform.core.model.EmbeddingClient;
 import com.agentx.platform.core.quota.QuotaStore;
 import com.agentx.platform.core.quota.RunLimitPolicy;
 import com.agentx.platform.core.quota.RunQuotaService;
@@ -53,6 +54,9 @@ import com.agentx.platform.persistence.jdbc.JdbcToolApprovalStore;
 import com.agentx.platform.persistence.jdbc.JdbcWriteExecutionStore;
 import com.agentx.platform.persistence.jdbc.JdbcKnowledgeStore;
 import com.agentx.platform.persistence.jdbc.JdbcKnowledgeSearchIndex;
+import com.agentx.platform.persistence.jdbc.PgVectorIndexConfig;
+import com.agentx.platform.persistence.jdbc.PgVectorKnowledgeSearchIndex;
+import com.agentx.platform.persistence.jdbc.PgVectorSchemaInitializer;
 import com.agentx.platform.persistence.jdbc.JdbcApprovalCheckpointStore;
 import com.agentx.platform.server.worker.WorkerSlots;
 import com.agentx.platform.server.stream.PgRunEventListener;
@@ -60,6 +64,7 @@ import com.agentx.platform.server.stream.RunEventWakeup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,7 +85,8 @@ import java.time.Duration;
     ConnectorAccessPolicyProperties.class,
     ModelCostProperties.class,
     QuotaLimitOverridesProperties.class,
-    AgentModelsProperties.class
+    AgentModelsProperties.class,
+    KnowledgeProperties.class
 })
 public class PlatformConfiguration {
 
@@ -342,12 +348,36 @@ public class PlatformConfiguration {
     @Bean
     @DependsOn("schemaMigrator")
     KnowledgeSearchIndex knowledgeSearchIndex(
+        DataSource dataSource,
         JdbcTemplate jdbc,
         PlatformTransactionManager transactions,
-        ObjectMapper json
+        ObjectMapper json,
+        KnowledgeProperties properties,
+        ObjectProvider<EmbeddingClient> embeddingClients
     ) {
-        return new JdbcKnowledgeSearchIndex(
-            jdbc, new TransactionTemplate(transactions), json);
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        KnowledgeProperties.Index index = properties.getIndex();
+        if ("jdbc".equals(index.getMode())) {
+            return new JdbcKnowledgeSearchIndex(jdbc, template, json);
+        }
+        PgVectorIndexConfig config = new PgVectorIndexConfig(
+            index.getDimensions(),
+            index.getHnswM(),
+            index.getHnswEfConstruction(),
+            index.getEfSearch(),
+            index.isIterativeScan(),
+            index.getMaxScanTuples(),
+            index.isExactFallback());
+        PgVectorSchemaInitializer initializer = new PgVectorSchemaInitializer(
+            dataSource, jdbc, template, json, config);
+        EmbeddingClient embeddingClient = embeddingClients.getIfAvailable();
+        if (embeddingClient == null) {
+            throw new IllegalStateException(
+                "agentx.knowledge.index.mode=pgvector requires the knowledge embedding client");
+        }
+        boolean iterativeScan = initializer.initialize(embeddingClient.dimensions());
+        return new PgVectorKnowledgeSearchIndex(
+            jdbc, template, json, config, iterativeScan);
     }
 
     @Bean

@@ -68,13 +68,17 @@ public final class KnowledgeHybridSearcher {
         if (query == null || query.isBlank()) {
             return new KnowledgeSearchResult(List.of(), 0);
         }
+        List<String> queryTokens = tokenizer.tokens(query);
+        List<String> queryTermList = queryTokens.stream().distinct().toList();
+        Map<String, Integer> queryTerms = tokenizer.termCounts(query);
+        float[] queryVector = normalized(embeddings.embed(query));
         List<KnowledgeSearchCandidate> candidates = index.findCandidates(
-            scope, embeddings.model(), embeddings.dimensions(), options.maxCandidates());
+            scope, embeddings.model(), embeddings.dimensions(),
+            queryVector, queryTermList,
+            options.maxCandidates(), options.maxCandidates());
         if (candidates.isEmpty()) {
             return new KnowledgeSearchResult(List.of(), 0);
         }
-        Map<String, Integer> queryTerms = tokenizer.termCounts(query);
-        float[] queryVector = normalized(embeddings.embed(query));
         Map<String, Integer> documentFrequency = new HashMap<>();
         int totalLength = 0;
         for (KnowledgeSearchCandidate candidate : candidates) {

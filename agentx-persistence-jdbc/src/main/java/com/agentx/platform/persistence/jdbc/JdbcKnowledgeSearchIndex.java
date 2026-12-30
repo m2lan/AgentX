@@ -221,13 +221,15 @@ public final class JdbcKnowledgeSearchIndex implements KnowledgeSearchIndex {
                 INSERT INTO agentx_knowledge_chunk_index
                     (chunk_id, tenant_id, workspace_id, kb_id, document_id, enabled,
                      embedding_model, dimensions, embedding_json, token_count,
-                     term_counts_json, content_sha256, indexed_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     term_counts_json, search_tokens, content_sha256, indexed_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             entry.chunkId(), entry.tenantId(), entry.workspaceId(), entry.kbId(),
             entry.documentId(), entry.enabled(), entry.embeddingModel(),
             entry.dimensions(), writeJson(entry.embedding()), entry.tokenCount(),
-            writeJson(entry.termCounts()), entry.contentSha256(),
+            writeJson(entry.termCounts()),
+            KnowledgeSearchTokens.fromTermCounts(entry.termCounts()),
+            entry.contentSha256(),
             JdbcValues.timestamp(entry.indexedAt()),
             JdbcValues.timestamp(entry.indexedAt()));
     }
