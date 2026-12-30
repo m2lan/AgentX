@@ -1,4 +1,4 @@
-# AgentX Platform 配置与运维参考（v0.302）
+# AgentX Platform 配置与运维参考（v0.303）
 
 本文档收录自根目录 `README.md` 拆出的详细部署配置与运维说明。快速开始与当前能力概览见 [README](../README.md)，完整接口语义见 [API.md](API.md)，版本变更历史见 [CHANGELOG.md](../CHANGELOG.md)。
 
@@ -388,8 +388,8 @@ agentx:
 
 ## 16. 数据库迁移与 PostgreSQL 备份/恢复演练
 
-- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V22**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)。
-- 备份/恢复演练脚本（一次性 PostgreSQL 16 容器执行 `pg_dump -Fc` → `pg_restore`；从 `pg_tables` 动态发现全部 `public.agentx_*` 表，核对源/恢复库表集合、schema 版本与每表行数，并断言覆盖 V1–V22 必需的 28 张表）：
+- 启动由 `JdbcSchemaMigrator` 自动执行向前迁移（当前 schema **V24**），V11 `agentx_schema_migration_history` 校验规范化（LF）SHA-256，不匹配拒绝启动；无 down migration。V23 新增 `agentx_oidc_auth_state`（共享 OIDC 一次性事务），V24 为 `agentx_knowledge_chunk_index` 追加 `search_tokens` 并支持可选 `pgvector` 表。详见 [ADR 0010](0010-versioned-schema-migrations.md)、[ADR 0056](0056-migration-checksum-history.md)、[ADR 0306](0306-stateless-oidc-and-pgvector-hybrid-search.md)。
+- 备份/恢复演练脚本（一次性 PostgreSQL 16 容器执行 `pg_dump -Fc` → `pg_restore`；从 `pg_tables` 动态发现全部 `public.agentx_*` 表，核对源/恢复库表集合、schema 版本与每表行数，并断言覆盖 V1–V24 必需的 **29** 张核心表，含 `agentx_oidc_auth_state`）。`agentx_knowledge_chunk_pgvector` 只在 `agentx.knowledge.index.mode=pgvector` 时存在，属于可选表：发现查询会一并列出它，存在时其行数同样与恢复库核对，`jdbc` 模式下不存在不视为缺失。
 
 ```powershell
 ./scripts/verify-postgres-backup-restore.ps1
@@ -429,10 +429,22 @@ agentx:
       max-zip-ratio-percent: 100
       max-zip-uncompressed-bytes: 104857600
       max-text-chars: 5000000
+    index:
+      mode: jdbc              # 默认；可选 pgvector（仅 PostgreSQL + vector 扩展）
+      dimensions: 128         # pgvector 模式必填，且必须等于 Embedding 客户端维度
+      hnsw-m: 16              # 2..100
+      hnsw-ef-construction: 64 # 4..1000
+      ef-search: 100          # 1..1000
+      iterative-scan: true    # pgvector >= 0.8 时启用 relaxed_order 迭代扫描
+      max-scan-tuples: 20000  # 正整数
+      exact-fallback: true
 ```
 
 - 远程 Embedding / Rerank 客户端禁止 HTTP 重定向、限制响应体大小（8 MiB）且屏蔽上游错误正文；凭据仅服务端持有，绝不下发浏览器。
 - `ingestion` 支持 PDF/DOCX/MD/TXT/CSV/JSON 六类格式，解析与写入分块全程受租约围栏与批次续租保护，失败仅落固定错误码。详见 [ADR 0304](0304-knowledge-base-and-hybrid-rag.md)。
+- **检索索引模式（V24）**：`agentx.knowledge.index.mode` 默认 `jdbc`，保持原有跨方言候选扫描与 SQL Pre-Filter；`pgvector` 为显式可选模式。`agentx_knowledge_chunk_index.search_tokens` 是 V24 追加的跨库空格分词列（与 `KnowledgeTokenizer` 一致，覆盖中英文），写入与重索引同步回填，`jdbc` 模式不依赖它。
+- **`pgvector` 模式语义**：仅 PostgreSQL，启动时校验 `vector` 扩展可用、`index.dimensions` 为正且等于当前 Embedding 客户端维度、既有 `agentx_knowledge_chunk_pgvector.embedding` 列类型一致，任一不满足 fail-fast，绝不静默回退 `jdbc`。初始化创建 `agentx_knowledge_chunk_pgvector(chunk_id 主键, embedding vector(N) NOT NULL)`、HNSW 余弦索引（`m`/`ef_construction`）与 `to_tsvector('simple', COALESCE(search_tokens, ''))` 的 GIN 索引，并回填历史 `search_tokens`/向量行。
+- **预过滤与召回**：向量 Top-K（`<=>` 余弦）与全文 Top-K（`ts_rank_cd` + `@@`）各自在**单条 SQL** 中强制全部安全谓词（租户、工作区、角色表、`kbIds`、`ACTIVE` 知识库、`READY` 文档、父子启用、`embedding_model`、`dimensions`、`content_sha256`），只把候选并集交给 `KnowledgeHybridSearcher` 做 RRF/Rerank/父块预算。`iterative-scan`（pgvector 0.8+）配置 `hnsw.iterative_scan`/`max_scan_tuples`/`ef_search`；近似结果不足 Top-K 且 `exact-fallback=true` 时在事务内禁用索引扫描按精确余弦距离补齐。`to_tsvector` 只作用于 `search_tokens`，错误与日志不输出查询正文或分块内容。详见 [ADR 0306](0306-stateless-oidc-and-pgvector-hybrid-search.md)。
 
 ## 18. 生产部署：容器、双实例与反向代理
 
@@ -481,14 +493,19 @@ agentx:
 
 - 端点：`GET /console/api/auth/config`（公开，仅 `{localEnabled, oidcEnabled, oidcDisplayName}`）、`GET /console/api/auth/oidc/login`（302 到 IdP，Authorization Code + PKCE S256）、`GET /console/api/auth/oidc/callback`（校验 `state`/`nonce`/`code_verifier`、ID Token 签名与 claim 后签发 V16 会话 Cookie，302 到 `/console/`）。
 - ID Token 仅接受 `RS256`/`ES256`；`iss`/`aud`/`exp`/`iat`/`nbf`/`nonce`/`sub` 全部校验；discovery/JWKS/token 客户端禁重定向、连接/读取超时、响应体上限；JWKS 短时缓存，未知 `kid` 仅在 `jwks-min-refresh-seconds` 冷却后强制刷新一次。token 不落库、不写日志、不下发浏览器；上游错误正文不进入错误文案。
-- `state`/`nonce`/`code_verifier` 为服务端一次性内存事务，成功或重放均立即失效；多实例部署需粘滞会话或后续共享存储。OIDC 只建立 `ADMIN` 会话，不能访问审批人路由或签发 `approver` token。
+- **连接超时**：`agentx.console.oidc.connect-timeout-ms`（默认 3000）自 v0.303 起真正接到 HTTP 客户端的连接超时（此前误接到请求超时）；`request-timeout-ms`（默认 5000）独立控制请求超时，二者都不可绕过且响应体仍有 `max-response-bytes` 上限。对应环境变量 `AGENTX_CONSOLE_OIDC_CONNECT_TIMEOUT_MS`。
+- **共享一次性事务（V23）**：`state`/`nonce`/`code_verifier` 保存于 `agentx_oidc_auth_state`（`state_sha256` 主键；`state` 与浏览器绑定只存 SHA-256 摘要，表内不存明文 `state`、ID Token 或 Access Token），由 `OidcAuthStateStore` 抽象，生产为 `JdbcOidcAuthStateStore`。保存时执行有界过期清理与数量上限内的最旧记录驱逐；回调在任何上游网络调用前按条件 `DELETE` 原子消费，并发回调只成功一次、无 `SELECT ... FOR UPDATE`；过期或重放一律 `401`。多实例无需粘滞会话（实例 A 发起、实例 B 回调可成功）。
+- **Login-CSRF 绑定 Cookie**：登录端点下发 `agentx_oidc_binding`（`HttpOnly`、`SameSite=Lax`、`Path=/console/api/auth/oidc`，HTTPS/强制时 `Secure`，有效期等于 `state-ttl-seconds`）；回调要求 Cookie 值的 SHA-256 等于 `browser_binding_sha256`，缺失/错误即拒绝且不泄露上游信息，并在**每次回调结果**后下发 `Max-Age=0` 清除。`SameSite=Lax` 是为了让跨站 IdP 顶层 GET 回调携带 Cookie；Cookie 路径已限定在 OIDC 端点。
+- **`aud`/`azp`**：多受众 `aud` 数组要求 `azp` 存在且等于配置的 `client-id`（OIDC Core §3.1.3.7），缺失/不等即拒绝；单受众保持原有行为。OIDC 只建立 `ADMIN` 会话，不能访问审批人路由或签发 `approver` token。
 - 角色：`role-mappings` 的值或直接 claim 值必须属于 `platform_admin`/`workspace_admin`/`auditor`/`approver`；启动时校验映射值，登录时校验最终角色并通过非空 `RoleCatalog`（`agentx.security.allowed-roles`），不通过返回 `403`。
 - 运维概览：`GET /console/api/operations/overview`（所有已认证控制台管理员角色可读，`Cache-Control: no-store`）。返回数据库健康、当前会话 `(tenant_id, workspace_id)` 作用域内 Run/审批/知识库文档状态计数、Worker 租约（活跃/过期/排队，本实例并发）、当前告警评估、SIEM 游标是否存在/租约状态、`siem` 与全局 `alert_webhook` 最近投递健康、最近 24 小时成本汇总；不返回 API Key/端点 URL/提示词/参数/回复正文。查询参数不能覆盖作用域。
 - V22 `agentx_delivery_status`：主键 `(channel, tenant_id, workspace_id)`；`channel IN ('siem','alert_webhook')`、`last_status IN ('SUCCESS','FAILURE')`、`last_error_code` 仅允许 `HTTP_4XX`/`HTTP_5XX`/`TIMEOUT`/`NETWORK_ERROR`/`REDIRECT_BLOCKED`/`INTERNAL_ERROR`。SIEM 手动投递按 actor 作用域、调度按固定 schedule 作用域；告警 webhook 为全局通道，以固定 `*/*` 系统作用域记录并在概览标记 `systemScoped=true`。
 
 ## 20. PostgreSQL LISTEN/NOTIFY SSE 唤醒与嵌入严格 CSP
 
-- 可选低延迟唤醒：`agentx.events.pg-notify.enabled`（默认 `false`；环境变量 `AGENTX_EVENTS_PG_NOTIFY_ENABLED`）。开启且底层为 PostgreSQL 时，事件与 `SELECT pg_notify('agentx_run_event', '<run_id>')` 在同一事务中提交（仅传 `run_id`，不传事件正文/增量/提示词）；服务端单一专用 LISTEN 连接（守护线程、有界退避重连、重连后重新 LISTEN）通过进程内代际唤醒总线唤醒 SSE 泵。SSE 仍先读状态、再读持久事件，通知只作延迟提示；SQLite/H2、断连或监听失败自动回退既有轮询，零事件丢失。多实例间仅 PostgreSQL 事件提交产生跨进程通知；同进程其他 worker 的写入由进程内唤醒总线覆盖。
+- 可选低延迟唤醒：`agentx.events.pg-notify.enabled`（默认 `false`；环境变量 `AGENTX_EVENTS_PG_NOTIFY_ENABLED`）。开启且底层为 PostgreSQL 时，事件与 `SELECT pg_notify('agentx_run_event', '<run_id>')` 在同一事务中提交（仅传 `run_id`，不传事件正文/增量/提示词）；监听端自 v0.303 起使用**独立非池化直连**与专用守护线程，不长期借用业务 HikariCP 连接，停机先显式 `UNLISTEN` 再关闭连接，断连按有界退避重连并恢复 `LISTEN`，通过进程内代际唤醒总线唤醒 SSE 泵。SSE 仍先读状态、再读持久事件，通知只作延迟提示；SQLite/H2、断连或监听失败自动回退既有轮询，零事件丢失。多实例间仅 PostgreSQL 事件提交产生跨进程通知；同进程其他 worker 的写入由进程内唤醒总线覆盖。
 - 严格 CSP 与 iframe sandbox 嵌入：`embed-sdk/agentx-frame.html` 引用外部 `agentx-frame.css` 与模块 `agentx-frame-main.mjs`（hosting iframe 时必须一并提供这两个静态文件）；`<agentx-chat>` 使用 Constructable Stylesheets，不依赖内联 `<script>`/`<style>`、内联事件处理器或 `eval`。严格场景由验收静态服务器下发真实 `Content-Security-Policy`（无 `unsafe-inline`/`unsafe-eval`），iframe 使用 `sandbox="allow-scripts allow-same-origin allow-forms"`，宿主页与 iframe 分别断言 `securitypolicyviolation` 计数为 0。
-- 浏览器矩阵：`./scripts/verify-browser-embed-acceptance-matrix.ps1 -ServerJar <jar> [-EdgePath ... -ChromePath ...] [-FirefoxPath 'C:\Program Files\Mozilla Firefox\firefox.exe']`。Edge/Chrome 必须 `passed`；Firefox 缺失时明确输出 `blocked` 与安装/传参提示（不静默跳过），检测到但运行失败则 `failed` 并使矩阵非零退出；摘要写入 `target/browser-acceptance-matrix-summary.json`。
-- 双实例压测基准：`./scripts/verify-load-benchmark.ps1`（`agentx.runtime=contract` + `ContractEmbeddingClient` + PostgreSQL 16 容器 + 双实例 + 合成语料；10,000+ 子块混合检索、并发 Run/双 Worker 租约、SSE 延迟/DB 轮询 QPS、写审批并发与写台账至多一次）；报告写入 `target/verification/<run>/benchmark.md|json`，硬门禁错误率 0、重复执行 0、越权命中 0。
+- 浏览器矩阵：`./scripts/verify-browser-embed-acceptance-matrix.ps1 -ServerJar <jar> [-EdgePath ... -ChromePath ...] [-FirefoxPath 'C:\Program Files\Mozilla Firefox\firefox.exe'] [-UseDockerFirefox] [-FirefoxImage agentx-firefox-esr:bookworm]`。Edge/Chrome 必须 `passed`；Firefox 缺失且未请求 Docker 时明确输出 `blocked` 与安装/传参提示（不静默跳过），检测到但运行失败则 `failed` 并使矩阵非零退出。Firefox 解析优先级为显式 `-FirefoxPath` > `-UseDockerFirefox` > 本机自动发现 > `blocked`：显式 `-FirefoxPath` 缺失仍是 `blocked`，不会被 Docker 静默替换；开启 `-UseDockerFirefox` 但 Docker 引擎/镜像不可用为 `failed`。
+- Docker Firefox：`-UseDockerFirefox` 使用 `embed-sdk/acceptance/firefox/Dockerfile`（`debian:bookworm-slim` + `firefox-esr` + `socat`）构建的默认镜像；镜像缺失时脚本自动 `docker build`（首次需要网络访问 Debian 仓库），非默认 `-FirefoxImage` 要求本地已有或可从镜像仓库拉取。容器由 `verify-browser-embed-acceptance.ps1 -UseDockerFirefox`（或矩阵）通过 Node 验收器以 `docker run --rm` 启动：临时 profile 挂载到 `/profile`，随机宿主端口映射到容器 `2828` 的 socat，再转发到 Firefox `127.0.0.1:2829` 的 Marionette；`--add-host=host.docker.internal:host-gateway` 保证 Docker Desktop 与 Linux 引擎均能解析宿主。页面与 API 使用 `http://host.docker.internal:<port>`，CORS 同时允许 `127.0.0.1` 与该精确 origin，严格 CSP 的 `connect-src` 使用容器可见 API origin；宿主 token 签发仍走 `127.0.0.1`。Firefox 仍用 Marionette + 页面 DOM ARIA 断言（`a11ySemantics=true`；不冒充 CDP AX 树）。失败/超时也会在 `finally` 中 `docker rm -f` 并删除临时 profile；docker 参数/环境/镜像不含 admin key、token 或签名密钥。
+- 矩阵摘要写入 `target/browser-acceptance-matrix-summary.json`，每个浏览器包含 `mode`（`local`/`docker`）与 `image`，顶层含 `dockerFirefox`、`firefoxMode`、`firefoxImage`；`requiredBrowsers` 为 `edge`、`chrome`，当 Firefox 实际 `passed` 或请求 Docker Firefox 时追加 `firefox`。`verify-all.ps1 -Profile Full -UseDockerFirefox [-FirefoxImage ...]` 将开关透传给矩阵（无本机 Firefox 也可得到真实 `firefox=passed`）；未启用且无本机 Firefox 时 Firefox 仍是信息性 `blocked`，Edge/Chrome 保持必需。
+- 双实例压测基准：`./scripts/verify-load-benchmark.ps1 [-IndexMode jdbc|pgvector] [-PostgresImage <image>] [-KnowledgeDocuments <n>] [-KnowledgeTailTargetDocuments <n>]`（`agentx.runtime=contract` + `ContractEmbeddingClient` + PostgreSQL 16 容器 + 双实例 + 合成语料；默认 `jdbc`，`pgvector` 模式默认使用 `pgvector/pgvector:pg16` 镜像，可用 `-PostgresImage` 覆盖；`-KnowledgeDocuments` 控制语料规模（默认 7 文档、约 10k+ 子块），`-KnowledgeTailTargetDocuments` 控制植入的尾部目标文档数（默认 12）；10,000+ 子块混合检索、并发 Run/双 Worker 租约、SSE 延迟/DB 轮询 QPS、写审批并发与写台账至多一次）；`pgvector` 模式额外带 `chunk_id` 哈希排序 5000 之后的尾部目标召回探针，对比截断覆盖与 100% 尾部召回。报告写入 `target/verification/<run>/benchmark.md` 与 `benchmark.json`，硬门禁错误率 0、重复执行 0、越权命中 0、`pgvector` 尾部目标召回率 100%。

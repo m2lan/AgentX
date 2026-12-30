@@ -24,9 +24,12 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $sourceDb = 'agentx_test'
 $restoreDb = 'agentx_restore'
-# Every table created by V1-V22. The drill discovers the real list from
-# pg_tables and asserts this required set is covered, so a new migration can
-# never silently fall out of the backup/restore comparison again.
+# Every core table created by V1-V24 (29 tables). The drill discovers the real
+# list from pg_tables and asserts this required set is covered, so a new
+# migration can never silently fall out of the backup/restore comparison again.
+# agentx_knowledge_chunk_pgvector (V24, optional pgvector index mode) has no
+# rows in jdbc mode; when present it is discovered through the same agentx_*
+# query and its row count is compared alongside the core tables.
 $requiredTables = @(
     'agentx_schema_version',
     'agentx_schema_migration_history',
@@ -49,6 +52,7 @@ $requiredTables = @(
     'agentx_console_admin_audit',
     'agentx_console_login_rate_limit',
     'agentx_delivery_status',
+    'agentx_oidc_auth_state',
     'agentx_connector_access_policy',
     'agentx_connector_access_policy_version',
     'agentx_knowledge_base',
@@ -57,7 +61,7 @@ $requiredTables = @(
     'agentx_knowledge_base_role',
     'agentx_knowledge_chunk_index'
 )
-$minimumRequiredTables = 28
+$minimumRequiredTables = 29
 $started = $false
 $previousMavenArgs = $env:MAVEN_ARGS
 
@@ -151,12 +155,15 @@ try {
     }
     $missingRequired = @($requiredTables | Where-Object { $sourceTables -notcontains $_ })
     if ($missingRequired.Count -gt 0) {
-        throw "discovered tables do not cover V1-V22 schema; missing: $($missingRequired -join ', ')"
+        throw "discovered tables do not cover V1-V24 schema; missing: $($missingRequired -join ', ')"
     }
     if ($requiredTables.Count -lt $minimumRequiredTables) {
         throw "required table manifest is incomplete: $($requiredTables.Count) < $minimumRequiredTables"
     }
-    Write-Host "discovered agentx_* tables: $($sourceTables.Count) (required V1-V22 set: $($requiredTables.Count))"
+    Write-Host "discovered agentx_* tables: $($sourceTables.Count) (required V1-V24 set: $($requiredTables.Count))"
+    if ($sourceTables -contains 'agentx_knowledge_chunk_pgvector') {
+        Write-Host 'optional pgvector table present: agentx_knowledge_chunk_pgvector (row count compared after restore)'
+    }
 
     $sourceCounts = Get-TableCounts -Database $sourceDb -Tables $sourceTables
     $restoreCounts = Get-TableCounts -Database $restoreDb -Tables $restoreTables

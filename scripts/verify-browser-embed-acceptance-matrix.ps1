@@ -16,6 +16,14 @@ is found (with install/parameter hints), or `failed` when a detected/passed
 Firefox executable fails the acceptance. A blocked Firefox does not fail the
 matrix (verify-all treats it as informational); it is never silently skipped.
 A JSON summary is written to target\browser-acceptance-matrix-summary.json.
+
+Firefox precedence: an explicit -FirefoxPath always wins and a missing
+explicit path stays blocked (it is never silently replaced by Docker). Without
+-FirefoxPath, -UseDockerFirefox runs headless Firefox in a Docker container
+(default image agentx-firefox-esr:bookworm, built on first use from
+embed-sdk/acceptance/firefox/Dockerfile). Otherwise a locally installed
+Firefox is auto-discovered. The container reaches the host acceptance page and
+API through host.docker.internal, and its origin is added to CORS.
 #>
 [CmdletBinding()]
 param(
@@ -23,6 +31,8 @@ param(
     [string]$EdgePath = '',
     [string]$ChromePath = '',
     [string]$FirefoxPath = '',
+    [switch]$UseDockerFirefox,
+    [string]$FirefoxImage = 'agentx-firefox-esr:bookworm',
     [string]$Message = 'hello browser sdk',
     [string]$ExpectedReply = '',
     [int]$TimeoutSeconds = 90
@@ -104,7 +114,63 @@ if ($programFilesX86) { $chromeCandidates += (Join-Path $programFilesX86 'Google
 
 $edge = Resolve-RequiredBrowser -Explicit $EdgePath -Label 'Edge' -Option '-EdgePath' -Candidates $edgeCandidates
 $chrome = Resolve-RequiredBrowser -Explicit $ChromePath -Label 'Chrome' -Option '-ChromePath' -Candidates $chromeCandidates
-$firefox = Find-OptionalFirefox -Explicit $FirefoxPath
+
+# Firefox resolution precedence: explicit -FirefoxPath (never silently replaced
+# by Docker) > -UseDockerFirefox > locally installed Firefox > blocked.
+if (-not [string]::IsNullOrWhiteSpace($FirefoxPath)) {
+    $firefox = Find-OptionalFirefox -Explicit $FirefoxPath
+    $firefox | Add-Member -NotePropertyName Mode -NotePropertyValue 'local' -Force
+    $firefox | Add-Member -NotePropertyName Image -NotePropertyValue $null -Force
+    $firefox | Add-Member -NotePropertyName Problem -NotePropertyValue $null -Force
+} elseif ($UseDockerFirefox) {
+    $firefox = [pscustomobject]@{
+        Path = $null
+        Reason = $null
+        Hint = $null
+        Mode = 'docker'
+        Image = $FirefoxImage
+        Problem = $null
+    }
+    $dockerCommand = Get-Command docker -ErrorAction SilentlyContinue
+    if (-not $dockerCommand) {
+        $firefox.Problem = 'docker was not found; -UseDockerFirefox requires a Docker engine'
+    } else {
+        & docker info --format '{{.ServerVersion}}' *> $null
+        if ($LASTEXITCODE -ne 0) {
+            $firefox.Problem = 'Docker engine is not running; start Docker Desktop or omit -UseDockerFirefox'
+        }
+    }
+    if (-not $firefox.Problem) {
+        & docker image inspect $FirefoxImage *> $null
+        $imagePresent = $LASTEXITCODE -eq 0
+        if (-not $imagePresent) {
+            $buildLog = Join-Path $targetDir 'firefox-image-build.log'
+            $dockerfile = Join-Path $repoRoot 'embed-sdk\acceptance\firefox\Dockerfile'
+            if ($FirefoxImage -eq 'agentx-firefox-esr:bookworm') {
+                if (-not (Test-Path -LiteralPath $dockerfile -PathType Leaf)) {
+                    $firefox.Problem = "Firefox Dockerfile not found: $dockerfile"
+                } else {
+                    Write-Host "BROWSER MATRIX: building Firefox Docker image $FirefoxImage (first run)"
+                    & docker build -t $FirefoxImage -f $dockerfile (Split-Path -Parent $dockerfile) *> $buildLog
+                    if ($LASTEXITCODE -ne 0) {
+                        $firefox.Problem = "failed to build Firefox Docker image $FirefoxImage (see $buildLog)"
+                    }
+                }
+            } else {
+                Write-Host "BROWSER MATRIX: pulling Firefox Docker image $FirefoxImage"
+                & docker pull $FirefoxImage *> $buildLog
+                if ($LASTEXITCODE -ne 0) {
+                    $firefox.Problem = "Firefox image $FirefoxImage is not available locally and could not be pulled"
+                }
+            }
+        }
+    }
+} else {
+    $firefox = Find-OptionalFirefox -Explicit $FirefoxPath
+    $firefox | Add-Member -NotePropertyName Mode -NotePropertyValue 'local' -Force
+    $firefox | Add-Member -NotePropertyName Image -NotePropertyValue $null -Force
+    $firefox | Add-Member -NotePropertyName Problem -NotePropertyValue $null -Force
+}
 
 $common = @{
     ServerJar = $ServerJar
@@ -115,12 +181,27 @@ $common = @{
 $results = New-Object System.Collections.Generic.List[object]
 
 foreach ($browser in @(
-    @{ Name = 'edge'; Kind = 'chromium'; Path = $edge; Reason = $null; Hint = $null },
-    @{ Name = 'chrome'; Kind = 'chromium'; Path = $chrome; Reason = $null; Hint = $null },
-    @{ Name = 'firefox'; Kind = 'firefox'; Path = $firefox.Path; Reason = $firefox.Reason; Hint = $firefox.Hint }
+    @{ Name = 'edge'; Kind = 'chromium'; Path = $edge; Reason = $null; Hint = $null; Mode = 'local'; Image = $null; Problem = $null },
+    @{ Name = 'chrome'; Kind = 'chromium'; Path = $chrome; Reason = $null; Hint = $null; Mode = 'local'; Image = $null; Problem = $null },
+    @{ Name = 'firefox'; Kind = 'firefox'; Path = $firefox.Path; Reason = $firefox.Reason; Hint = $firefox.Hint; Mode = $firefox.Mode; Image = $firefox.Image; Problem = $firefox.Problem }
 )) {
     $log = Join-Path $targetDir "browser-acceptance-matrix-$($browser.Name).log"
-    if (-not $browser.Path) {
+    if ($browser.Problem) {
+        $results.Add([pscustomobject]@{
+            browser = $browser.Name
+            kind = $browser.Kind
+            status = 'failed'
+            reason = $browser.Problem
+            hint = $browser.Hint
+            executable = $null
+            log = $null
+            mode = $browser.Mode
+            image = $browser.Image
+        })
+        Write-Host "BROWSER MATRIX FAILED: $($browser.Name) - $($browser.Problem)"
+        continue
+    }
+    if ($browser.Mode -ne 'docker' -and -not $browser.Path) {
         $results.Add([pscustomobject]@{
             browser = $browser.Name
             kind = $browser.Kind
@@ -129,6 +210,8 @@ foreach ($browser in @(
             hint = $browser.Hint
             executable = $null
             log = $null
+            mode = $browser.Mode
+            image = $browser.Image
         })
         Write-Host "BROWSER MATRIX BLOCKED: $($browser.Name) - $($browser.Reason)"
         Write-Host "BROWSER MATRIX HINT: $($browser.Hint)"
@@ -139,7 +222,11 @@ foreach ($browser in @(
     $status = 'passed'
     $reason = $null
     try {
-        & $runner @common -BrowserPath $browser.Path -BrowserKind $browser.Kind *> $log
+        if ($browser.Mode -eq 'docker') {
+            & $runner @common -BrowserKind $browser.Kind -UseDockerFirefox -FirefoxImage $browser.Image *> $log
+        } else {
+            & $runner @common -BrowserPath $browser.Path -BrowserKind $browser.Kind *> $log
+        }
     } catch {
         $status = 'failed'
         $reason = $_.Exception.Message
@@ -172,14 +259,21 @@ foreach ($browser in @(
         status = $status
         reason = $reason
         hint = $null
-        executable = $browser.Path
+        executable = if ($browser.Mode -eq 'docker') { $null } else { $browser.Path }
         log = $log
+        mode = $browser.Mode
+        image = $browser.Image
     })
 }
 
 $failed = @($results | Where-Object { $_.status -eq 'failed' })
 $blocked = @($results | Where-Object { $_.status -eq 'blocked' })
 $exitCode = if ($failed.Count -gt 0) { 1 } else { 0 }
+$requiredBrowsers = @('edge', 'chrome')
+$firefoxResult = @($results | Where-Object { $_.browser -eq 'firefox' }) | Select-Object -First 1
+if ($firefoxResult -and ($firefoxResult.mode -eq 'docker' -or $firefoxResult.status -eq 'passed')) {
+    $requiredBrowsers += 'firefox'
+}
 $summaryPath = Join-Path $targetDir 'browser-acceptance-matrix-summary.json'
 $summary = [ordered]@{
     schema = 'agentx-browser-acceptance-matrix/v1'
@@ -191,7 +285,10 @@ $summary = [ordered]@{
         unsafeEval = $false
         expectedViolations = 0
     }
-    requiredBrowsers = @('edge', 'chrome')
+    requiredBrowsers = @($requiredBrowsers)
+    dockerFirefox = [bool]($firefox.Mode -eq 'docker')
+    firefoxMode = $firefox.Mode
+    firefoxImage = if ($firefox.Mode -eq 'docker') { $firefox.Image } else { $null }
     exitCode = $exitCode
     browsers = @($results | ForEach-Object {
         [ordered]@{
@@ -202,6 +299,8 @@ $summary = [ordered]@{
             hint = $_.hint
             executable = $_.executable
             log = $_.log
+            mode = $_.mode
+            image = $_.image
         }
     })
 }

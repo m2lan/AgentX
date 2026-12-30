@@ -20,7 +20,8 @@
       - PostgreSQL 16 acceptance (disposable Docker container or -PgJdbcUrl)
       - official MCP SDK local peer acceptance
       - admin observability acceptance
-      - real headless Edge/Chrome browser matrix
+      - real headless Edge/Chrome browser matrix (Firefox passed locally or via
+        -UseDockerFirefox; missing Firefox is reported as informative blocked)
       - console end-to-end acceptance when the console exists
 
     A missing dependency marks the run BLOCKED and exits non-zero (2). A failing
@@ -35,6 +36,9 @@
 
 .EXAMPLE
     ./scripts/verify-all.ps1 -Profile Full -EdgePath 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' -ChromePath 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+
+.EXAMPLE
+    ./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox
 #>
 [CmdletBinding()]
 param(
@@ -49,6 +53,11 @@ param(
     [string]$EdgePath = '',
     [string]$ChromePath = '',
     [string]$FirefoxPath = '',
+    # Full profile browser matrix: run Firefox in a Docker container when no
+    # explicit -FirefoxPath is supplied. -FirefoxImage overrides the default
+    # image (agentx-firefox-esr:bookworm).
+    [switch]$UseDockerFirefox,
+    [string]$FirefoxImage = '',
     # Optional targeting/testing seams. Defaults are the real checkout and scripts directory.
     [string]$RepositoryRoot = '',
     [string]$ScriptsRoot = '',
@@ -348,7 +357,8 @@ function Write-RunReport {
             browsers = [ordered]@{
                 edge = [bool]$context.EdgePath
                 chrome = [bool]$context.ChromePath
-                firefox = [bool]$context.FirefoxPath
+                firefox = [bool]$context.FirefoxPath -or ([bool]$UseDockerFirefox -and [string]::IsNullOrWhiteSpace($FirefoxPath))
+                firefoxDocker = [bool]$UseDockerFirefox -and [string]::IsNullOrWhiteSpace($FirefoxPath)
             }
             mavenSettingsProvided = [bool]$context.MavenSettingsPath
             mavenRepoLocalProvided = [bool]$context.MavenRepoLocalPath
@@ -574,6 +584,9 @@ try {
             if ([string]::IsNullOrWhiteSpace($PgJdbcUrl)) {
                 if (-not $dockerOk) { $issues.Add('Docker engine is not running (required for PostgreSQL 16 acceptance)') }
             }
+            if ($UseDockerFirefox -and [string]::IsNullOrWhiteSpace($FirefoxPath) -and -not $dockerOk) {
+                $issues.Add('Docker engine is not running (required for -UseDockerFirefox)')
+            }
 
             $edge = Resolve-Browser -Explicit $EdgePath -Candidates @(
                 (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
@@ -764,6 +777,12 @@ try {
         $matrixExtraArgs = @()
         if (-not [string]::IsNullOrWhiteSpace($FirefoxPath)) {
             $matrixExtraArgs += @('-FirefoxPath', $FirefoxPath)
+        }
+        if ($UseDockerFirefox) {
+            $matrixExtraArgs += '-UseDockerFirefox'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($FirefoxImage)) {
+            $matrixExtraArgs += @('-FirefoxImage', $FirefoxImage)
         }
         Add-JarScriptStep -Name 'browser-matrix' -ScriptFile (Join-Path $scriptsDir 'verify-browser-embed-acceptance-matrix.ps1') -Phase 'full' -UseBrowserPaths -ExtraArgs $matrixExtraArgs
         if ($hasConsole) {

@@ -16,9 +16,9 @@
 ## 2. 构建镜像
 
 ```powershell
-docker build -t agentx-server:0.302.0 .
+docker build -t agentx-server:0.303.0 .
 # 运行进程 UID 必须非 0
-docker run --rm --entrypoint id agentx-server:0.302.0 -u
+docker run --rm --entrypoint id agentx-server:0.303.0 -u
 ```
 
 > 运行镜像只包含 `/app/agentx-server.jar` 与 `/app/agentx-console/dist`，
