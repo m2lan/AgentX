@@ -2,6 +2,7 @@ package com.agentx.platform.server.stream;
 
 import com.agentx.platform.persistence.jdbc.JdbcPgRunEventNotifier;
 import com.agentx.platform.persistence.jdbc.JdbcPostgresSupport;
+import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
@@ -10,10 +11,12 @@ import javax.sql.DataSource;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,6 +35,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * doubling to {@value #MAX_BACKOFF_MS} ms), re-issuing {@code LISTEN} each time.
  * Notifications missed while disconnected are recovered by polling; the event
  * table remains the source of truth.</p>
+ *
+ * <p>For a {@link HikariDataSource} the listener opens an independent
+ * non-pooled JDBC connection from the configured URL/user/password/properties
+ * instead of holding a business-pool connection for its lifetime. Other
+ * datasources are used as a direct fallback and the connection is always
+ * returned/closed. Normal shutdown executes {@code UNLISTEN <channel>} on the
+ * active connection before closing it.</p>
  */
 public final class PgRunEventListener implements SmartLifecycle {
 
@@ -41,12 +51,14 @@ public final class PgRunEventListener implements SmartLifecycle {
 
     private static final long INITIAL_BACKOFF_MS = 200L;
     private static final long MAX_BACKOFF_MS = 5_000L;
+    private static final long STABLE_CONNECTION_NANOS = TimeUnit.SECONDS.toNanos(5L);
     private static final int NOTIFICATION_WAIT_MS = 500;
     private static final long KEEPALIVE_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(20L);
 
     private final DataSource dataSource;
     private final RunEventWakeup wakeup;
     private final boolean enabled;
+    private final ConnectionFactory connectionFactory;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean listening = new AtomicBoolean(false);
     private final AtomicLong notificationsReceived = new AtomicLong();
@@ -54,10 +66,30 @@ public final class PgRunEventListener implements SmartLifecycle {
     private final AtomicReference<Thread> listenerThread = new AtomicReference<>();
     private final AtomicReference<Connection> activeConnection = new AtomicReference<>();
 
+    @FunctionalInterface
+    interface ConnectionFactory {
+        Connection open() throws SQLException;
+    }
+
     public PgRunEventListener(DataSource dataSource, RunEventWakeup wakeup, boolean enabled) {
+        this(dataSource, wakeup, enabled, connectionFactory(dataSource));
+    }
+
+    /**
+     * Test seam: lets tests drive the listener with a fake PostgreSQL
+     * connection without a real pool or server.
+     */
+    PgRunEventListener(
+        DataSource dataSource,
+        RunEventWakeup wakeup,
+        boolean enabled,
+        ConnectionFactory connectionFactory
+    ) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
         this.wakeup = Objects.requireNonNull(wakeup, "wakeup");
         this.enabled = enabled;
+        this.connectionFactory =
+            Objects.requireNonNull(connectionFactory, "connectionFactory");
     }
 
     @Override
@@ -83,16 +115,21 @@ public final class PgRunEventListener implements SmartLifecycle {
     @Override
     public void stop() {
         running.set(false);
-        closeActiveConnection();
         Thread worker = listenerThread.getAndSet(null);
         if (worker != null) {
             worker.interrupt();
+        }
+        closeActiveConnection();
+        if (worker != null) {
             try {
                 worker.join(2_000L);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
         }
+        // A worker that lost the race with shutdown may have registered a new
+        // connection after the first close; release it as a final safety net.
+        closeActiveConnection();
         listening.set(false);
     }
 
@@ -144,11 +181,10 @@ public final class PgRunEventListener implements SmartLifecycle {
             Method getNotifications = pgConnectionType.getMethod("getNotifications", int.class);
             while (running.get()) {
                 Connection connection = null;
-                boolean connected = false;
+                long listenStartedAt = 0L;
                 try {
                     connection = openListenConnection();
-                    connected = true;
-                    backoffMs = INITIAL_BACKOFF_MS;
+                    listenStartedAt = System.nanoTime();
                     listen(connection, pgConnectionType, getNotifications);
                 } catch (InterruptedException stopped) {
                     Thread.currentThread().interrupt();
@@ -157,13 +193,18 @@ public final class PgRunEventListener implements SmartLifecycle {
                     if (!running.get()) {
                         break;
                     }
+                    if (listenStartedAt != 0L
+                        && System.nanoTime() - listenStartedAt >= STABLE_CONNECTION_NANOS) {
+                        backoffMs = INITIAL_BACKOFF_MS;
+                    }
                     reconnectAttempts.incrementAndGet();
                     log.warn("PostgreSQL LISTEN connection lost; SSE keeps polling and the listener "
                         + "will reconnect", failure);
                 } finally {
                     listening.set(false);
-                    activeConnection.compareAndSet(connection, null);
-                    closeQuietly(connection);
+                    if (connection != null) {
+                        releaseConnection(connection);
+                    }
                 }
                 if (!running.get()) {
                     break;
@@ -171,9 +212,7 @@ public final class PgRunEventListener implements SmartLifecycle {
                 if (!awaitBackoff(backoffMs)) {
                     break;
                 }
-                if (!connected) {
-                    backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2L);
-                }
+                backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2L);
             }
         } catch (ClassNotFoundException | NoSuchMethodException unsupported) {
             log.warn("PostgreSQL JDBC driver notification API is unavailable; SSE keeps polling");
@@ -190,7 +229,7 @@ public final class PgRunEventListener implements SmartLifecycle {
     }
 
     private Connection openListenConnection() throws SQLException {
-        Connection connection = dataSource.getConnection();
+        Connection connection = connectionFactory.open();
         try {
             connection.setAutoCommit(true);
             try (Statement statement = connection.createStatement()) {
@@ -280,7 +319,59 @@ public final class PgRunEventListener implements SmartLifecycle {
 
     private void closeActiveConnection() {
         Connection connection = activeConnection.getAndSet(null);
-        closeQuietly(connection);
+        if (connection != null) {
+            unlistenQuietly(connection);
+            closeQuietly(connection);
+        }
+    }
+
+    /**
+     * Closes a connection that the loop still owns. If {@code stop()} already
+     * claimed it, that caller owns UNLISTEN/close and this is a no-op.
+     */
+    private void releaseConnection(Connection connection) {
+        if (activeConnection.compareAndSet(connection, null)) {
+            unlistenQuietly(connection);
+            closeQuietly(connection);
+        }
+    }
+
+    private static void unlistenQuietly(Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("UNLISTEN " + CHANNEL);
+        } catch (SQLException | RuntimeException ignored) {
+            // Best effort: the server may already have dropped the connection.
+        }
+    }
+
+    /**
+     * Production listener connections bypass a Hikari business pool and use a
+     * plain driver connection built from the pool's configuration. Other
+     * datasources are borrowed only for this dedicated connection's lifetime
+     * and are returned on close.
+     */
+    static ConnectionFactory connectionFactory(DataSource dataSource) {
+        Objects.requireNonNull(dataSource, "dataSource");
+        if (dataSource instanceof HikariDataSource hikari
+            && hikari.getJdbcUrl() != null && !hikari.getJdbcUrl().isBlank()) {
+            return () -> openDirect(hikari);
+        }
+        return dataSource::getConnection;
+    }
+
+    private static Connection openDirect(HikariDataSource hikari) throws SQLException {
+        Properties properties = new Properties();
+        Properties configured = hikari.getDataSourceProperties();
+        if (configured != null) {
+            properties.putAll(configured);
+        }
+        if (hikari.getUsername() != null) {
+            properties.setProperty("user", hikari.getUsername());
+        }
+        if (hikari.getPassword() != null) {
+            properties.setProperty("password", hikari.getPassword());
+        }
+        return DriverManager.getConnection(hikari.getJdbcUrl(), properties);
     }
 
     private static void closeQuietly(Connection connection) {

@@ -574,3 +574,53 @@ PostgreSQL 实库验收测试（`PostgresJdbcAcceptanceTest` / `PostgresServerAp
 - 调试 token 必须是短时 embed token，作用域固定为会话租户/工作区及目标 Agent，外部用户为 `console-debug:<管理员用户名>`，不带审批/审计角色，只在页面内存中使用；Agent 未发布不得签发（409）。调试运行列表仍只允许该主体查看自己的 Run，不能跨管理员/租户读取。前端不得把模型文本当 HTML，不得在 localStorage/sessionStorage 保存管理员密钥或调试 token。
 - `agentx.runtime=contract` 是本地验收确定性替身，回复只含发布版本、提示词 SHA-256 前缀与授权链暴露的只读工具名，不是语言模型，不调用写工具；`agentx.console.acceptance.enabled` 默认 false，启用时仅注册一个需要管理员会话+CSRF 的验收种子接口，用于产生 RUNNING Run + PENDING 审批，不执行写工具，不属于生产功能。
 - 前端产物（`agentx-console/dist`）需在验收前由 `agentx-console` 的 `npm test` / `npm run typecheck` / `npm run build` 生成；`verify-all.ps1 -Profile Local` 已纳入这些步骤，Full 才纳入 `verify-console-acceptance.ps1`。不要把 `verify-all` 的阻塞伪报为成功：缺 Node 22、Docker、Edge/Chrome 时返回非零并在报告中标记 BLOCKED；子步骤失败必须停止并指明失败步骤。报告与脚本测试不得输出令牌、口令、提示词正文或原始工具参数。
+
+---
+
+## 附录：v0.302 版 AGENTS.md 早期核心边界细则（2026-12-30 无损迁移）
+
+以下为从根目录 `AGENTS.md` 第 1–6 节整体迁移的原始稳定细则，供核对历史与实现细节；[AGENTS.md](../AGENTS.md) 保留精简后的核心不变量摘要与当前版本约束。
+
+### 1. 身份、作用域与角色
+- 租户、工作区、用户、Agent 的归属以服务端解析出的主体为准，不信任请求体、查询参数或模型参数；未知或越界资源统一返回 `404`。
+- 公共响应只使用平台自己的类型；不暴露框架内部事件、异常栈或模型原始对象。
+- 不在源码、测试、日志、前端产物或默认配置中写入真实密钥。测试使用合成的非生产密钥。
+- embed token 支持签名 key id 轮换（`signing-secret` 唯一签发，`verification-keys` 仅验证旧 token）；admin key 亦支持 `admin-verification-keys` 仅验证。
+- 角色声明（`approver`、`auditor` 及连接器 `allowed-roles`）只能由宿主后端签发 embed token 时写入（最多 16 个，去重排序）；非空角色目录 `agentx.security.allowed-roles` 同时在启动时校验连接器与访问策略的静态 `allowed-roles` 及控制台审批人配置。
+- CORS 仅允许显式配置的精确 origin 白名单（默认关闭、禁止通配符），不允许 `X-AgentX-Admin-Key`，仅额外暴露分页游标响应头（`X-AgentX-Audit-Next-Cursor`、`X-AgentX-Approval-Next-Cursor`、`X-AgentX-Session-Next-Cursor`、`X-AgentX-Run-Next-Cursor`）。
+
+### 2. Run、租约、事件与 SSE
+- 运行前授权；启动 Run 只入队（同会话支持 `Idempotency-Key`），后台 worker 通过 `claimForExecution`/`executeClaimed` 执行，禁止在 Controller 或 SSE 线程直接调用 runtime。
+- 状态迁移必须经过 `RunStore` 并在同一事务内写对应事件；不要新增“先保存状态、稍后补事件”的路径。
+- 所有 worker 的 delta/终态写入必须带 worker ID 和生效租约条件；不要绕过 lease fencing 或自动重跑过期 run。
+- 不要假装流式；没有真实增量事件时，不把最终文本切片推送。SSE 只消费公共 `RunEvent` 与持久化事件，发送顺序是先读状态、再读事件。
+- 会话历史只取同一 session、当前 run 创建前已成功的 run 的用户输入和最终回复，经过 `ConversationHistoryPolicy` 预算裁剪；不得混入失败/取消/并发后续 run 或工具原始结果。
+- AgentScope 适配只把文本增量、工具生命周期（仅 `toolCallId`/`toolName` 和稳定状态）和 provider 报告的 `ModelUsage` 映射为平台事件；不得把 ThinkingBlock、原始 ToolUseBlock/参数、工具结果或异常对象发到公共 API。
+
+### 3. 连接器、OpenAPI、MCP、OAuth 与访问策略
+- 工具只能经 `ReadOnlyToolProvider` / `WriteToolProvider` 在认证后的 run 范围内授权；`ReadOnlyTool` 不得修改业务状态；工具参数、原始结果和异常不得写入公共事件、日志或错误文案。
+- HTTP/OpenAPI/MCP 工具均须显式声明 `allowed-tenants`，禁止全局可见性、跟随重定向、向模型回传上游错误正文。
+- OpenAPI 只读（`agentx.connectors.http.openapi`）仅导入显式 `allowed-operation-ids` 的 `GET` 标量参数；OpenAPI 写（`openapi-write`）独立导入 `POST`/`PUT`/`PATCH`/`DELETE` 与顶层标量 JSON 对象体；均只读本地 `classpath:`/`file:` JSON，忽略 spec security schemes，不接受外部/循环 `$ref`。
+- MCP 仅支持配置驱动的 Streamable HTTP 与显式白名单；刷新失败保留旧快照；按用户委派凭据（`credential-header` + `DelegatedCredentialProvider`）缺失/空/异常时返回固定 `No delegated credential available`，不回退静态 header。
+- OAuth client-credentials 为连接器共享身份（token 响应 64 KiB 有界流式读取），按用户授权码 + PKCE(S256) 为用户独立加密连接（schema V8）；两者 `allowed-tools` 互斥。共享 token 不是用户授权。
+- 连接器访问策略（`agentx.connectors.access-policy`）只在 allowlist/scope/role 之后收窄工具，`deny` 优先；在 `toolsFor` 与每次 `invoke` 前都检查（使用带 run 角色快照的 `ToolInvocationContext`），拒绝返回固定 `Tool access denied by policy`。策略不能替代审批。
+- V17 连接器策略按 tenant/workspace 版本化：草稿 revision 条件保存，发布/回滚只追加不可变版本；运行时为静态基线 + 当前发布版的分层门禁，两层都允许才允许，静态 DENY 永不突破，动态查询异常 fail-closed。策略模拟纯只读、不执行工具；策略变更仅 `platform_admin` 并写审计。
+
+### 4. 写操作审批与等待槽位
+- 写工具只能经 `WriteToolProvider` 进入 run，执行前必须通过 `ToolApprovalGate` 返回 `APPROVED`；拒绝、过期、取消或不可用均不得调用写工具。
+- 审批查询/决定只对 run owner 或同 tenant/workspace/agent 且带 `approver` 角色的主体开放；`require-independent-approver=true` 时 owner 即使带 `approver` 也禁止自批（403）；支持多人投票门槛（V10）与可选决定理由（V12）。
+- 批量审批 `POST /v1/approvals/batch-decide`（1–50 项）逐项复用单条审批权限与条件状态迁移，非原子且不得放宽四眼/quorum。
+- 写执行台账（V14）必须先以唯一 `approval_id` 条件占据 `EXECUTING` 才能调用写工具；`UNKNOWN_OUTCOME` 只能人工核销，永远不得自动重试或回到 `EXECUTING`。台账不存参数、header、凭据、上游错误或回执正文。
+- 审批决定与写执行状态解耦；`SUCCEEDED`/`FAILED`/`UNKNOWN_OUTCOME` 由台账记录，核销只改结论与留痕，绝不再次调用写工具；查询/核销只限同作用域的 `approver`/`auditor`，`auditor` 只读，四眼模式下发起人不可核销。
+- 默认审批等待仍是阻塞轮询，只通过 `ToolApprovalWaitListener` 释放/重获 `WorkerSlots` permit，保持 `RUNNING` 并续租；`agentx.approval.durable-resume=true` 启用 V15 最小 checkpoint 原型与 `ApprovalExpiryWorker`（TTL 过期与孤立 checkpoint 清理），Run 保持 `RUNNING` + checkpoint，审批后由带 lease 条件的 worker 只续执行已批准写步骤，不重放整轮 ReAct。持久化上下文只允许结构化定位元数据与安全摘要，禁止 ThinkingBlock、参数、凭据、长 token 或框架对象。
+
+### 5. 配额、成本、审计、SIEM 与告警
+- 运行限流、token 配额（V6）与成本配额（V7）只按服务端解析主体和 epoch 对齐固定窗口在数据库跨实例原子累计；支持按主体 `overrides[]`；`model.usage`/`model.cost` 仅记录数值与模型标识，不存 prompt/参数/结果。
+- 审计接口（`/v1/audit/tool-calls`、`/summary`、`/export`、`/deliver`）仅对带 `auditor` 角色的主体在 token 作用域内开放，只返回 7 个生命周期元数据字段；CSV 导出须中和公式注入。
+- SIEM 自动调度使用 V9 `agentx_audit_siem_cursor` 租约，至少一次投递；管理指标/Prometheus/告警均为即时快照，无历史时间序列存储。
+- 所有分页查询（会话、运行、审批待办、审计、Agent 列表）必须使用稳定全序与 keyset 游标，禁止 offset。
+
+### 6. 数据库与迁移
+- 本地默认 SQLite，H2 仅用于内存测试，生产目标 PostgreSQL；禁止恢复对 `SELECT ... FOR UPDATE` 的无条件依赖。
+- 数据库结构变更只能追加 `db/migration/V<n>__*.sql` 并在 `JdbcSchemaMigrator` 登记，绝不修改/重排已发布迁移；V11 校验脚本 SHA-256，不匹配拒绝启动。新迁移须同时验证全新库与最近旧 schema 升级。
+- V14 `agentx_write_execution` 与 V15 `agentx_approval_checkpoint` 是写治理的持久状态；迁移/领取/核销必须保持条件 UPDATE 与唯一审批围栏，新增测试需覆盖全新库与 V13→V14、V14→V15 升级。

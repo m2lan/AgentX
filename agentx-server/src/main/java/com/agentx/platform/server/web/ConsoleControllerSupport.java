@@ -28,4 +28,25 @@ final class ConsoleControllerSupport {
             .secure(secure)
             .build();
     }
+
+    /**
+     * Short-lived browser binding cookie for a pending OIDC authorization
+     * transaction. SameSite=Lax is required so the cookie is sent on the
+     * cross-site redirect back from the IdP; the path is limited to the OIDC
+     * endpoints and the cookie is always HttpOnly.
+     */
+    static ResponseCookie oidcBindingCookie(
+        String name,
+        String value,
+        Duration ttl,
+        boolean secure
+    ) {
+        return ResponseCookie.from(name, value)
+            .httpOnly(true)
+            .sameSite("Lax")
+            .path("/console/api/auth/oidc")
+            .maxAge(ttl)
+            .secure(secure)
+            .build();
+    }
 }

@@ -8,6 +8,7 @@ import com.agentx.platform.server.console.ConsoleIdentity;
 import com.agentx.platform.server.console.ConsoleSessionService;
 import com.agentx.platform.server.console.ConsoleSessionService.AdminSession;
 import com.agentx.platform.server.console.OidcConsoleAuthProvider;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.CacheControl;
@@ -18,8 +19,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.WebUtils;
 
 import java.net.URI;
+import java.time.Duration;
 
 /**
  * Public console login configuration plus the OIDC Authorization Code + PKCE
@@ -29,6 +32,8 @@ import java.net.URI;
 @RestController
 @RequestMapping("/console/api/auth")
 public class OidcConsoleAuthController {
+
+    static final String BINDING_COOKIE = "agentx_oidc_binding";
 
     private final ConsoleSessionService sessions;
     private final ConsoleProperties consoleProperties;
@@ -59,10 +64,15 @@ public class OidcConsoleAuthController {
     }
 
     @GetMapping("/oidc/login")
-    public ResponseEntity<Void> login() {
+    public ResponseEntity<Void> login(HttpServletRequest request) {
         requireConsoleEnabled();
         OidcConsoleAuthProvider.AuthorizationStart start = provider.beginAuthorization();
         return ResponseEntity.status(HttpStatus.FOUND)
+            .header(HttpHeaders.SET_COOKIE, ConsoleControllerSupport.oidcBindingCookie(
+                BINDING_COOKIE,
+                start.browserBinding(),
+                Duration.ofSeconds(oidcProperties.getStateTtlSeconds()),
+                sessions.cookieSecure(request)).toString())
             .location(start.authorizationUri())
             .cacheControl(CacheControl.noStore())
             .build();
@@ -76,19 +86,27 @@ public class OidcConsoleAuthController {
         HttpServletRequest request,
         HttpServletResponse response
     ) {
+        boolean secure = sessions.cookieSecure(request);
+        // Every callback outcome clears the one-time browser binding cookie.
+        response.addHeader(HttpHeaders.SET_COOKIE,
+            ConsoleControllerSupport.oidcBindingCookie(
+                BINDING_COOKIE, "", Duration.ZERO, secure).toString());
         requireConsoleEnabled();
+        Cookie bindingCookie = WebUtils.getCookie(request, BINDING_COOKIE);
+        String browserBinding = bindingCookie == null ? null : bindingCookie.getValue();
         if (error != null) {
-            provider.cancelAuthorization(state);
+            provider.cancelAuthorization(state, browserBinding);
             throw PlatformException.unauthenticated("OIDC login failed");
         }
-        ConsoleIdentity identity = provider.completeAuthorization(code, state);
+        ConsoleIdentity identity =
+            provider.completeAuthorization(code, state, browserBinding);
         AdminSession session = sessions.loginVerifiedAdmin(identity);
         response.addHeader(HttpHeaders.SET_COOKIE,
             ConsoleControllerSupport.cookie(
                 ConsoleSessionService.ADMIN_COOKIE,
                 session.id(),
                 sessions.adminSessionTtl(),
-                sessions.cookieSecure(request)).toString());
+                secure).toString());
         return ResponseEntity.status(HttpStatus.FOUND)
             .location(URI.create("/console/"))
             .cacheControl(CacheControl.noStore())

@@ -3,6 +3,9 @@ package com.agentx.platform.server.console;
 import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.console.ConsoleRoles;
 import com.agentx.platform.core.console.ConsoleSessionKind;
+import com.agentx.platform.core.console.InMemoryOidcAuthStateStore;
+import com.agentx.platform.core.console.OidcAuthState;
+import com.agentx.platform.core.console.OidcAuthStateStore;
 import com.agentx.platform.core.error.PlatformException;
 import com.agentx.platform.server.config.OidcConsoleProperties;
 import org.slf4j.Logger;
@@ -19,7 +22,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Iterator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,10 +34,12 @@ import java.util.regex.Pattern;
 
 /**
  * Standard OIDC console administrator login (Authorization Code + PKCE S256).
- * Pending state/nonce/code_verifier values are kept server-side, one-time and
- * bounded; verified ID Token claims are mapped to a {@link ConsoleIdentity}
- * of kind ADMIN only. Tokens never leave this class in logs, storage or
- * responses, and an OIDC admin session can never issue an approver token.
+ * Pending state/nonce/code_verifier values are kept server-side through the
+ * shared, one-time {@link OidcAuthStateStore}; state and browser binding are
+ * stored only as hashes. Verified ID Token claims are mapped to a
+ * {@link ConsoleIdentity} of kind ADMIN only. Tokens never leave this class
+ * in logs, storage or responses, and an OIDC admin session can never issue an
+ * approver token.
  */
 public final class OidcConsoleAuthProvider {
 
@@ -52,16 +57,30 @@ public final class OidcConsoleAuthProvider {
     private final RoleCatalog roleCatalog;
     private final Clock clock;
     private final OidcProviderClient client;
-    private final Map<String, PendingAuthorization> pending = new LinkedHashMap<>();
+    private final OidcAuthStateStore stateStore;
 
+    /**
+     * Convenience constructor for pure unit tests; the Spring configuration
+     * always injects the shared JDBC-backed store for production.
+     */
     public OidcConsoleAuthProvider(
         OidcConsoleProperties properties,
         RoleCatalog roleCatalog,
         Clock clock
     ) {
+        this(properties, roleCatalog, clock, new InMemoryOidcAuthStateStore());
+    }
+
+    public OidcConsoleAuthProvider(
+        OidcConsoleProperties properties,
+        RoleCatalog roleCatalog,
+        Clock clock,
+        OidcAuthStateStore stateStore
+    ) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.roleCatalog = roleCatalog;
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         if (properties.isEnabled()) {
             validateConfiguration();
             this.client = new OidcProviderClient(properties, clock);
@@ -80,7 +99,9 @@ public final class OidcConsoleAuthProvider {
 
     /**
      * Creates a bounded, one-time authorization transaction and returns the
-     * IdP authorization URL. Redirects go to the configured redirect URI.
+     * IdP authorization URL plus the raw one-time browser binding value that
+     * the controller puts into an HttpOnly cookie. Redirects go to the
+     * configured redirect URI.
      */
     public AuthorizationStart beginAuthorization() {
         requireEnabled();
@@ -88,22 +109,19 @@ public final class OidcConsoleAuthProvider {
         String state = randomToken();
         String nonce = randomToken();
         String codeVerifier = randomToken();
+        String browserBinding = randomToken();
         String codeChallenge = pkceChallenge(codeVerifier);
-        synchronized (pending) {
-            purgeExpiredLocked();
-            int bound = Math.max(1, properties.getMaxPendingStates());
-            while (pending.size() >= bound) {
-                Iterator<Map.Entry<String, PendingAuthorization>> iterator =
-                    pending.entrySet().iterator();
-                if (!iterator.hasNext()) {
-                    break;
-                }
-                iterator.next();
-                iterator.remove();
-            }
-            pending.put(state, new PendingAuthorization(
-                nonce, codeVerifier, properties.getRedirectUri(), clock.instant()));
-        }
+        Instant now = clock.instant();
+        stateStore.save(
+            new OidcAuthState(
+                sha256Hex(state),
+                nonce,
+                codeVerifier,
+                properties.getRedirectUri(),
+                sha256Hex(browserBinding),
+                now.plusSeconds(properties.getStateTtlSeconds())),
+            now,
+            properties.getMaxPendingStates());
         Map<String, String> query = new LinkedHashMap<>();
         query.put("response_type", "code");
         query.put("client_id", properties.getClientId());
@@ -114,19 +132,29 @@ public final class OidcConsoleAuthProvider {
         query.put("code_challenge", codeChallenge);
         query.put("code_challenge_method", "S256");
         return new AuthorizationStart(
-            appendQuery(discovery.authorizationEndpoint(), query));
+            appendQuery(discovery.authorizationEndpoint(), query), browserBinding);
     }
 
     /**
      * Completes the authorization transaction. The pending state is consumed
-     * before any network call, so replayed callbacks are always rejected.
+     * by its hash before any network call and before the browser binding is
+     * validated, so a replayed, expired or cross-site callback is always
+     * rejected and the state can never be reused.
      */
-    public ConsoleIdentity completeAuthorization(String code, String state) {
+    public ConsoleIdentity completeAuthorization(
+        String code,
+        String state,
+        String browserBinding
+    ) {
         requireEnabled();
-        PendingAuthorization authorization = removePending(state);
-        if (authorization == null
-            || !clock.instant().isBefore(authorization.createdAt().plusSeconds(
-                properties.getStateTtlSeconds()))) {
+        Instant now = clock.instant();
+        OidcAuthState authorization = state == null || state.isBlank()
+            ? null
+            : stateStore.consume(sha256Hex(state), now).orElse(null);
+        if (authorization == null || !authorization.expiresAt().isAfter(now)) {
+            throw PlatformException.unauthenticated(FAILED);
+        }
+        if (!bindingMatches(authorization.browserBindingSha256(), browserBinding)) {
             throw PlatformException.unauthenticated(FAILED);
         }
         if (code == null || code.isBlank()) {
@@ -140,21 +168,26 @@ public final class OidcConsoleAuthProvider {
         return mapIdentity(claims);
     }
 
-    /** Drops a pending transaction, e.g. when the IdP redirects with an error. */
-    public void cancelAuthorization(String state) {
-        removePending(state);
-    }
-
-    private PendingAuthorization removePending(String state) {
-        synchronized (pending) {
-            purgeExpiredLocked();
-            return state == null ? null : pending.remove(state);
+    /**
+     * Drops a pending transaction, e.g. when the IdP redirects with an error.
+     * The row is removed only when the browser binding matches; all other
+     * cases are silently ignored.
+     */
+    public void cancelAuthorization(String state, String browserBinding) {
+        if (state == null || state.isBlank()
+            || browserBinding == null || browserBinding.isBlank()) {
+            return;
         }
+        stateStore.cancel(sha256Hex(state), sha256Hex(browserBinding), clock.instant());
     }
 
-    private void purgeExpiredLocked() {
-        Instant cutoff = clock.instant().minusSeconds(properties.getStateTtlSeconds());
-        pending.values().removeIf(value -> !value.createdAt().isAfter(cutoff));
+    private static boolean bindingMatches(String expectedHash, String browserBinding) {
+        if (expectedHash == null || browserBinding == null || browserBinding.isBlank()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+            expectedHash.getBytes(StandardCharsets.US_ASCII),
+            sha256Hex(browserBinding).getBytes(StandardCharsets.US_ASCII));
     }
 
     private ConsoleIdentity mapIdentity(JsonNode claims) {
@@ -357,6 +390,16 @@ public final class OidcConsoleAuthProvider {
         }
     }
 
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("SHA-256 is unavailable", failure);
+        }
+    }
+
     private static URI appendQuery(URI endpoint, Map<String, String> query) {
         StringBuilder builder = new StringBuilder(endpoint.toString());
         builder.append(endpoint.getRawQuery() == null ? '?' : '&');
@@ -374,14 +417,6 @@ public final class OidcConsoleAuthProvider {
         return URI.create(builder.toString());
     }
 
-    public record AuthorizationStart(URI authorizationUri) {
-    }
-
-    private record PendingAuthorization(
-        String nonce,
-        String codeVerifier,
-        String redirectUri,
-        Instant createdAt
-    ) {
+    public record AuthorizationStart(URI authorizationUri, String browserBinding) {
     }
 }
