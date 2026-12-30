@@ -131,6 +131,8 @@ param(
     [string]$EdgePath = '',
     [string]$ChromePath = '',
     [string]$FirefoxPath = '',
+    [switch]$UseDockerFirefox,
+    [string]$FirefoxImage = '',
     [string]$JdbcUrl = '',
     [string]$DbUser = '',
     [string]$DbPassword = ''
@@ -146,6 +148,8 @@ if ($MavenRepoLocal) { $parts += "MavenRepoLocal=$MavenRepoLocal" }
 if ($EdgePath) { $parts += "EdgePath=$EdgePath" }
 if ($ChromePath) { $parts += "ChromePath=$ChromePath" }
 if ($FirefoxPath) { $parts += "FirefoxPath=$FirefoxPath" }
+if ($UseDockerFirefox) { $parts += 'UseDockerFirefox' }
+if ($FirefoxImage) { $parts += "FirefoxImage=$FirefoxImage" }
 if ($JdbcUrl) { $parts += "JdbcUrl=$JdbcUrl" }
 if ($DbUser) { $parts += "DbUser=$DbUser" }
 Add-Content -LiteralPath (Join-Path $logDir 'calls.log') -Value ($parts -join '|')
@@ -195,7 +199,9 @@ function Invoke-VerifyAllCase {
         [string]$LogSuffix = 'run',
         [string]$MavenSettings = '',
         [string]$MavenRepoLocal = '',
-        [string]$FirefoxPath = ''
+        [string]$FirefoxPath = '',
+        [switch]$UseDockerFirefox,
+        [string]$FirefoxImage = ''
     )
     $outLog = Join-Path $Project.Root "target\verify-all-$LogSuffix.out.log"
     $errLog = Join-Path $Project.Root "target\verify-all-$LogSuffix.err.log"
@@ -215,6 +221,8 @@ function Invoke-VerifyAllCase {
     if ($MavenSettings) { $arguments += @('-MavenSettings', $MavenSettings) }
     if ($MavenRepoLocal) { $arguments += @('-MavenRepoLocal', $MavenRepoLocal) }
     if ($FirefoxPath) { $arguments += @('-FirefoxPath', $FirefoxPath) }
+    if ($UseDockerFirefox) { $arguments += '-UseDockerFirefox' }
+    if ($FirefoxImage) { $arguments += @('-FirefoxImage', $FirefoxImage) }
     $process = Start-Process -FilePath $powerShell -ArgumentList $arguments `
         -WorkingDirectory $Project.Root -PassThru -Wait -WindowStyle Hidden `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog
@@ -379,6 +387,26 @@ try {
     if ($calls -notmatch ('verify-browser-embed-acceptance-matrix\.ps1\|ServerJar=.*\|FirefoxPath=' + [regex]::Escape($firefox))) {
         throw 'browser matrix step did not receive the optional Firefox path'
     }
+
+    # 5. Full wiring for Docker Firefox: switches reach the matrix, no FirefoxPath.
+    $dockerProject = New-CaseRoot 'full-docker-firefox'
+    $dockerProject = New-FakeProject -Root $dockerProject
+    $dockerFull = Invoke-VerifyAllCase -Project $dockerProject -Profile 'Full' -LogSuffix 'docker-firefox' `
+        -UseDockerFirefox -FirefoxImage 'agentx-firefox-esr:test'
+    if ($dockerFull.ExitCode -ne 0) { throw "Full Docker Firefox run exited $($dockerFull.ExitCode): $($dockerFull.StdOut) $($dockerFull.StdErr)" }
+    if ($dockerFull.Report.status -ne 'passed') { throw "Full Docker Firefox report status was $($dockerFull.Report.status)" }
+    if ($dockerFull.Report.environment.browsers.firefox -ne $true) {
+        throw 'Docker Firefox was not reflected as an available Firefox browser'
+    }
+    if ($dockerFull.Report.environment.browsers.firefoxDocker -ne $true) {
+        throw 'Docker Firefox flag was not reflected in the environment report'
+    }
+    $dockerCalls = Get-Content -LiteralPath (Join-Path $dockerProject.Root 'target\calls.log') -Raw
+    if ($dockerCalls -notmatch 'verify-browser-embed-acceptance-matrix\.ps1\|ServerJar=.*\|UseDockerFirefox\|FirefoxImage=agentx-firefox-esr:test') {
+        throw 'browser matrix step did not receive the Docker Firefox switches'
+    }
+    Assert-ReportSafe -Result $dockerFull
+    $passed.Add('full-docker-firefox-wiring')
     if ($calls -notmatch ('verify-postgres-backup-restore\.ps1\|MavenSettings=' + [regex]::Escape($settings) + '\|MavenRepoLocal=')) {
         throw 'backup/restore step did not receive Maven settings and local repository'
     }

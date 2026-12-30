@@ -17,6 +17,11 @@
  *
  * Environment:
  *   AGENTX_BASE_URL / AGENTX_ACCEPTANCE_ADMIN_KEY
+ *   AGENTX_BROWSER_BASE_URL (API base URL the browser can reach; defaults to
+ *     AGENTX_BASE_URL; the Docker Firefox path sets this to host.docker.internal)
+ *   AGENTX_BROWSER_IN_CONTAINER (1 runs Firefox via `docker run` with the
+ *     throwaway profile bind-mounted and Marionette published on a host port)
+ *   AGENTX_BROWSER_IMAGE (Firefox image used when AGENTX_BROWSER_IN_CONTAINER=1)
  *   AGENTX_ACCEPTANCE_MESSAGE / AGENTX_EXPECTED_REPLY
  *   AGENTX_BROWSER_PORT / AGENTX_BROWSER_PATH
  *   AGENTX_BROWSER_KIND (chromium|firefox; auto-detected from the executable)
@@ -31,24 +36,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { buildStrictCsp } from './csp-policy.mjs';
 import { createMarionetteClient, unwrapWebDriverValue } from './marionette.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sdkRoot = path.resolve(here, '..');
-const baseUrl = process.env.AGENTX_BASE_URL;
+const hostBaseUrl = process.env.AGENTX_BASE_URL;
+const browserBaseUrl = process.env.AGENTX_BROWSER_BASE_URL || hostBaseUrl;
 const adminKey = process.env.AGENTX_ACCEPTANCE_ADMIN_KEY;
 const message = process.env.AGENTX_ACCEPTANCE_MESSAGE || 'hello browser sdk';
 const expectedReply = process.env.AGENTX_EXPECTED_REPLY || `AgentX echo: ${message}`;
 const browserPath = process.env.AGENTX_BROWSER_PATH;
 const browserPort = Number(process.env.AGENTX_BROWSER_PORT);
 const timeoutMs = Number(process.env.AGENTX_BROWSER_TIMEOUT_MS || 90_000);
+const containerMode = process.env.AGENTX_BROWSER_IN_CONTAINER === '1';
+const browserImage = (process.env.AGENTX_BROWSER_IMAGE || '').trim();
+const browserRunId = (process.env.AGENTX_BROWSER_RUN_ID || '').trim();
 const browserKind = (process.env.AGENTX_BROWSER_KIND || '').trim().toLowerCase()
   || (/firefox/i.test(path.basename(browserPath || '')) ? 'firefox' : 'chromium');
 const scenarios = (process.env.AGENTX_BROWSER_SCENARIOS || 'baseline,strict-csp')
   .split(',').map((value) => value.trim()).filter(Boolean);
 
-if (!baseUrl || !adminKey) {
+if (!hostBaseUrl || !browserBaseUrl || !adminKey) {
   throw new Error('AGENTX_BASE_URL and AGENTX_ACCEPTANCE_ADMIN_KEY are required');
 }
 if (!browserPath) throw new Error('AGENTX_BROWSER_PATH is required');
@@ -57,6 +67,17 @@ if (!Number.isInteger(browserPort) || browserPort < 1 || browserPort > 65535) {
 }
 if (!['chromium', 'firefox'].includes(browserKind)) {
   throw new Error('AGENTX_BROWSER_KIND must be chromium or firefox');
+}
+if (containerMode && browserKind !== 'firefox') {
+  throw new Error('AGENTX_BROWSER_IN_CONTAINER is supported for Firefox only');
+}
+if (containerMode && !browserImage) {
+  throw new Error('AGENTX_BROWSER_IMAGE is required when AGENTX_BROWSER_IN_CONTAINER=1');
+}
+try {
+  new URL(browserBaseUrl);
+} catch {
+  throw new Error('AGENTX_BROWSER_BASE_URL must be an absolute URL');
 }
 if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
   throw new Error('AGENTX_BROWSER_TIMEOUT_MS must be at least 1000');
@@ -69,11 +90,11 @@ for (const scenario of scenarios) {
 if (scenarios.length === 0) throw new Error('no browser acceptance scenarios configured');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const apiOrigin = new URL(baseUrl).origin;
+const apiOrigin = new URL(browserBaseUrl).origin;
 const strictCsp = buildStrictCsp(apiOrigin);
 let strictCspActive = false;
 
-const tokenResponse = await fetch(`${baseUrl.replace(/\/+$/, '')}/v1/embed-tokens`, {
+const tokenResponse = await fetch(`${hostBaseUrl.replace(/\/+$/, '')}/v1/embed-tokens`, {
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
@@ -133,12 +154,14 @@ const staticServer = http.createServer(async (request, response) => {
 });
 await new Promise((resolve, reject) => {
   staticServer.once('error', reject);
-  staticServer.listen(browserPort, '127.0.0.1', resolve);
+  // A containerized Firefox reaches the static origin through host.docker.internal,
+  // so the harness must accept connections on the host interface in that mode.
+  staticServer.listen(browserPort, containerMode ? '0.0.0.0' : '127.0.0.1', resolve);
 });
 
-const origin = `http://127.0.0.1:${browserPort}`;
+const origin = `http://${containerMode ? 'host.docker.internal' : '127.0.0.1'}:${browserPort}`;
 const fragment = new URLSearchParams({
-  baseUrl,
+  baseUrl: browserBaseUrl,
   token: issued.token,
   message,
   expectedReply,
@@ -328,6 +351,16 @@ async function getFreePort() {
   return port;
 }
 
+// The docker CLI only forwards environment variables named with `-e` into the
+// container, but do not even hand acceptance secrets to the CLI process.
+function dockerEnvironment() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('AGENTX_')) delete env[key];
+  }
+  return env;
+}
+
 async function connectMarionette(port, deadline, browser) {
   while (Date.now() < deadline) {
     if (browser && browser.exitCode !== null) {
@@ -370,39 +403,98 @@ async function runFirefoxScenario(pageUrl) {
   let browser = null;
   let socket = null;
   let marionette = null;
+  const containerName = `agentx-firefox-${randomUUID().slice(0, 12)}`;
   const deadline = Date.now() + timeoutMs;
   try {
-    const marionettePort = await getFreePort();
+    // In container mode Firefox listens on a fixed loopback port inside the
+    // container and socat relays the published port to it (see the Dockerfile).
+    const marionettePort = containerMode ? 2829 : await getFreePort();
     const prefs = [
       `user_pref("marionette.port", ${marionettePort});`,
       'user_pref("browser.shell.checkDefaultBrowser", false);',
       'user_pref("browser.startup.homepage_override.mstone", "ignore");',
       'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
       'user_pref("app.update.enabled", false);',
+      'user_pref("network.proxy.type", 0);',
       '',
     ].join('\n');
     await writeFile(path.join(profile, 'user.js'), prefs, 'utf8');
-    const args = [
-      '-headless',
-      '-marionette',
-      '-no-remote',
-      '-profile', profile,
-      ...(process.platform === 'win32' ? ['-foreground'] : []),
-      'about:blank',
-    ];
-    browser = spawn(browserPath, args, { windowsHide: true, stdio: 'ignore' });
+    let marionetteHostPort = marionettePort;
+    if (containerMode) {
+      marionetteHostPort = await getFreePort();
+      const args = [
+        'run',
+        '--rm',
+        '--name', containerName,
+        ...(browserRunId ? ['--label', `agentx.browser.run=${browserRunId}`] : []),
+        // Resolves to the host from the container on Docker Desktop and on
+        // Linux engines (host-gateway), where the name is not defined by default.
+        '--add-host=host.docker.internal:host-gateway',
+        '--shm-size=256m',
+        '-e', 'HOME=/tmp',
+        '-e', 'MOZ_DISABLE_CONTENT_SANDBOX=1',
+        '-e', 'MOZ_DISABLE_GMP_SANDBOX=1',
+        '-v', `${profile}:/profile`,
+        '-p', `127.0.0.1:${marionetteHostPort}:2828`,
+        browserImage,
+        '-headless',
+        '-marionette',
+        '-no-remote',
+        '-profile', '/profile',
+        'about:blank',
+      ];
+      browser = spawn('docker', args, {
+        windowsHide: true,
+        stdio: 'ignore',
+        env: dockerEnvironment(),
+      });
+    } else {
+      const args = [
+        '-headless',
+        '-marionette',
+        '-no-remote',
+        '-profile', profile,
+        ...(process.platform === 'win32' ? ['-foreground'] : []),
+        'about:blank',
+      ];
+      browser = spawn(browserPath, args, { windowsHide: true, stdio: 'ignore' });
+    }
     browser.on('error', () => {});
-    socket = await connectMarionette(marionettePort, deadline, browser);
-    marionette = createMarionetteClient(socket);
+    // The socat relay in the container accepts a TCP connection before Firefox
+    // itself listens on its loopback Marionette port, then closes the relayed
+    // connection. Retry the connection and handshake until Firefox answers.
+    let handshakeFailure = null;
+    while (Date.now() < deadline) {
+      if (browser.exitCode !== null) {
+        throw new Error(`Firefox exited before the Marionette handshake (code ${browser.exitCode})`);
+      }
+      let candidateSocket = null;
+      try {
+        candidateSocket = await connectMarionette(marionetteHostPort, deadline, browser);
+        const candidate = createMarionetteClient(candidateSocket);
+        await withTimeout(
+          candidate.handshake,
+          Math.max(1, Math.min(deadline - Date.now(), 5000)),
+          'Firefox Marionette handshake timed out',
+        );
+        socket = candidateSocket;
+        marionette = candidate;
+        break;
+      } catch (error) {
+        handshakeFailure = error;
+        if (candidateSocket) {
+          try { candidateSocket.destroy(); } catch { /* ignore */ }
+        }
+        if (Date.now() < deadline) await sleep(200);
+      }
+    }
+    if (!marionette) {
+      throw handshakeFailure || new Error('Firefox Marionette handshake did not complete');
+    }
     const send = (name, parameters) => withTimeout(
       marionette.send(name, parameters),
       Math.max(1, deadline - Date.now()),
       `Firefox Marionette ${name} timed out`,
-    );
-    await withTimeout(
-      marionette.handshake,
-      Math.max(1, deadline - Date.now()),
-      'Firefox Marionette handshake timed out',
     );
     await send('WebDriver:NewSession', {});
     await send('WebDriver:Navigate', { url: pageUrl });
@@ -445,7 +537,18 @@ async function runFirefoxScenario(pageUrl) {
     if (socket) {
       try { socket.destroy(); } catch { /* ignore */ }
     }
-    if (browser && browser.exitCode === null) {
+    if (containerMode) {
+      // Killing the docker CLI does not stop the container reliably; remove it
+      // explicitly so a failed or timed-out run cannot leave Firefox running.
+      await removeFirefoxContainer(containerName);
+      if (browser && browser.exitCode === null) {
+        await Promise.race([
+          new Promise((resolve) => browser.once('close', resolve)),
+          sleep(2000),
+        ]);
+        if (browser.exitCode === null) browser.kill();
+      }
+    } else if (browser && browser.exitCode === null) {
       await Promise.race([
         new Promise((resolve) => browser.once('close', resolve)),
         sleep(2500),
@@ -453,6 +556,24 @@ async function runFirefoxScenario(pageUrl) {
       if (browser.exitCode === null) browser.kill();
     }
     await cleanupProfile(profile);
+  }
+}
+
+async function removeFirefoxContainer(name) {
+  try {
+    const child = spawn('docker', ['rm', '-f', name], {
+      windowsHide: true,
+      stdio: 'ignore',
+      env: dockerEnvironment(),
+    });
+    child.on('error', () => {});
+    await Promise.race([
+      new Promise((resolve) => child.once('close', resolve)),
+      sleep(5000),
+    ]);
+    if (child.exitCode === null) child.kill();
+  } catch {
+    // Container cleanup is best-effort; the container name is unique per run.
   }
 }
 
@@ -494,6 +615,10 @@ try {
   console.log(`browser=${process.platform === 'win32' ? 'headless-windows' : 'headless'}`);
   console.log(`browserName=${process.env.AGENTX_BROWSER_NAME || 'unknown'}`);
   console.log(`browserKind=${browserKind}`);
+  if (containerMode) {
+    console.log('browserContainer=docker');
+    console.log(`browserImage=${browserImage}`);
+  }
   console.log(`scenarios=${scenarios.join(',')}`);
   console.log(`BROWSER SDK ACCEPTANCE SCENARIOS PASSED: ${scenarios.join(', ')}`);
 } catch (error) {

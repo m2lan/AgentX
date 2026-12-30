@@ -17,12 +17,20 @@ page served with a real Content-Security-Policy response header (no
 unsafe-inline/unsafe-eval) plus a sandboxed iframe. Both scenarios assert
 zero securitypolicyviolation events in the host page and iframe.
 The token is passed in a URL fragment, cleared by the page, and never printed.
+
+With -UseDockerFirefox the Firefox run happens in a headless Firefox container
+(default image agentx-firefox-esr:bookworm) instead of a local executable. The
+throwaway profile is bind-mounted, Marionette is published on a random host
+port, and the browser uses http://host.docker.internal for the acceptance page
+and API; CORS allows that origin alongside the host loopback origin.
 #>
 [CmdletBinding()]
 param(
     [string]$ServerJar = '',
     [string]$BrowserPath = '',
     [string]$BrowserKind = '',
+    [switch]$UseDockerFirefox,
+    [string]$FirefoxImage = 'agentx-firefox-esr:bookworm',
     [string]$Message = 'hello browser sdk',
     [string]$ExpectedReply = '',
     [int]$TimeoutSeconds = 90
@@ -47,7 +55,19 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 if ([string]::IsNullOrWhiteSpace($ExpectedReply)) {
     $ExpectedReply = "AgentX echo: $Message"
 }
-if (-not $BrowserPath) {
+if ($UseDockerFirefox) {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw 'docker is required for -UseDockerFirefox.'
+    }
+    if ([string]::IsNullOrWhiteSpace($FirefoxImage)) {
+        throw '-FirefoxImage must not be empty when -UseDockerFirefox is used.'
+    }
+    if ([string]::IsNullOrWhiteSpace($BrowserKind)) { $BrowserKind = 'firefox' }
+    if ($BrowserKind -ne 'firefox') {
+        throw "-UseDockerFirefox only supports -BrowserKind firefox, got '$BrowserKind'."
+    }
+    $BrowserPath = 'firefox-esr'
+} elseif (-not $BrowserPath) {
     $programFiles = [Environment]::GetEnvironmentVariable('ProgramFiles')
     $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
     $candidates = @(
@@ -58,7 +78,7 @@ if (-not $BrowserPath) {
     )
     $BrowserPath = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
-if (-not $BrowserPath -or -not (Test-Path $BrowserPath)) {
+if (-not $UseDockerFirefox -and (-not $BrowserPath -or -not (Test-Path $BrowserPath))) {
     throw 'No browser executable found; pass -BrowserPath to an Edge/Chrome/Firefox executable.'
 }
 if ([string]::IsNullOrWhiteSpace($BrowserKind)) {
@@ -80,6 +100,7 @@ function Get-LoopbackPort {
 
 $port = Get-LoopbackPort
 $browserPort = Get-LoopbackPort
+$browserRunId = [guid]::NewGuid().ToString('N')
 $outLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.server.out.log'
 $errLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.server.err.log'
 $hostLog = Join-Path $repoRoot 'target\browser-sdk-acceptance.node.log'
@@ -99,13 +120,26 @@ $env:AGENTX_ADMIN_KEY = $adminKey
 $env:AGENTX_WORKER_POLL_INTERVAL_MS = '20'
 $env:AGENTX_DB_URL = 'jdbc:sqlite:' + ($db -replace '\\', '/')
 $env:AGENTX_BASE_URL = "http://127.0.0.1:$port"
-$env:AGENTX_CORS_ALLOWED_ORIGINS = "http://127.0.0.1:$browserPort"
+$corsOrigins = @("http://127.0.0.1:$browserPort")
+if ($UseDockerFirefox) {
+    $corsOrigins += "http://host.docker.internal:$browserPort"
+    $env:AGENTX_BROWSER_IN_CONTAINER = '1'
+    $env:AGENTX_BROWSER_IMAGE = $FirefoxImage
+    $env:AGENTX_BROWSER_BASE_URL = "http://host.docker.internal:$port"
+    $env:AGENTX_BROWSER_RUN_ID = $browserRunId
+} else {
+    Remove-Item Env:AGENTX_BROWSER_IN_CONTAINER -ErrorAction SilentlyContinue
+    Remove-Item Env:AGENTX_BROWSER_IMAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:AGENTX_BROWSER_BASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:AGENTX_BROWSER_RUN_ID -ErrorAction SilentlyContinue
+}
+$env:AGENTX_CORS_ALLOWED_ORIGINS = $corsOrigins -join ','
 $env:AGENTX_ACCEPTANCE_ADMIN_KEY = $adminKey
 $env:AGENTX_ACCEPTANCE_MESSAGE = $Message
 $env:AGENTX_EXPECTED_REPLY = $ExpectedReply
 $env:AGENTX_BROWSER_PORT = "$browserPort"
 $env:AGENTX_BROWSER_PATH = $BrowserPath
-$env:AGENTX_BROWSER_NAME = [System.IO.Path]::GetFileNameWithoutExtension($BrowserPath)
+$env:AGENTX_BROWSER_NAME = if ($UseDockerFirefox) { 'firefox-esr' } else { [System.IO.Path]::GetFileNameWithoutExtension($BrowserPath) }
 $env:AGENTX_BROWSER_KIND = $BrowserKind
 $env:AGENTX_BROWSER_SCENARIOS = 'baseline,strict-csp'
 $env:AGENTX_BROWSER_TIMEOUT_MS = '90000'
@@ -157,5 +191,17 @@ try {
     foreach ($suffix in @('', '-shm', '-wal')) {
         $dbFile = "$db$suffix"
         if (Test-Path $dbFile) { Remove-Item -LiteralPath $dbFile -Force -ErrorAction SilentlyContinue }
+    }
+    if ($UseDockerFirefox) {
+        # The Node harness removes its container on success, failure and its own
+        # timeout. This second pass also covers an interrupted Node process.
+        try {
+            $leftovers = @(& docker ps -aq --filter "label=agentx.browser.run=$browserRunId" 2>$null)
+            foreach ($leftover in $leftovers) {
+                if ($leftover) { & docker rm -f $leftover *> $null }
+            }
+        } catch {
+            # Best effort; the container is also started with --rm.
+        }
     }
 }

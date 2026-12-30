@@ -1,8 +1,68 @@
-# 验收运行手册与当前状态（v0.302）
+# 验收运行手册与当前状态（v0.303）
 
 - 日期：2026-12-29（历史记录保留原日期）
 - 范围：真实 AgentScope 模型、真实 MCP 服务器、真实业务系统连接器的在线验收；以及可重复的本地自动化基线。
 - 结论：**本地自动化、回环 HTTP smoke、官方 MCP SDK 本地协议验收、按用户 OAuth 授权码本地流程、真实 AgentScope 在线模型 qwen-plus 验收、真实模型经 AgentScope 调用官方 SDK 本地 MCP 只读工具的工具链，以及 Docker PostgreSQL 16 实库全套验收均已跑通；真实外部 MCP 服务器与真实业务系统验收仍未完成，阻塞原因见下表。** 本文件记录如何解除阻塞并复跑，不把 Echo、回环 fake、本地 SDK 对端或 loopback OAuth provider 描述为真实外部业务系统/真实互联网 OAuth 提供商。
+
+## v0.303 验收状态（2026-12-30）
+
+本轮 M0（AX-037/038）、M1（AX-039/040）与 M3（AX-041/042）并行交付；M3 的 Firefox Docker 验收、
+版本/文档与备份清单已在本工作树完成，M0/M1 的最终证据在合并后由 `verify-all.ps1 -Profile Full`
+与下列专项命令收口。各节历史记录中的版本号（如 `0.302.0-SNAPSHOT`、`v0.302`）保留为当时的
+验收事实，不代表当前版本。
+
+| 验收项 | 状态 | 证据/命令 |
+|---|---|---|
+| Docker Firefox 跨引擎矩阵（AX-041） | 通过（本工作树） | 无本机 Firefox 的 Windows 环境执行 `pwsh -NoProfile -File scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox`，exit 0；输出 `BROWSER MATRIX STATUS: edge=passed chrome=passed firefox=passed`、`BROWSER MATRIX ACCEPTANCE PASSED: edge, chrome, firefox`。Edge/Chrome 本机运行，Firefox 在 `agentx-firefox-esr:bookworm` 容器运行（`browserContainer=docker`、`browserImage=agentx-firefox-esr:bookworm`）；每浏览器覆盖 `baseline`、`strict-csp`，`cspHeaderStrict=true`（strict-csp）、`cspViolations=0`、`a11ySemantics=true`，Firefox 注明 `axTreeSemanticsNote=Firefox run uses DOM ARIA assertions; CDP AX tree is Chromium-only`。摘要 `target/browser-acceptance-matrix-summary.json`：`requiredBrowsers=[edge,chrome,firefox]`、`dockerFirefox=true`、`firefoxMode=docker`、`browsers[firefox].status=passed`、`exitCode=0`；日志 `target/browser-acceptance-matrix-{edge,chrome,firefox}.log`。 |
+| 合并 OIDC/Login-CSRF 与无粘滞跨实例（AX-037） | 待 M0 合并后 Full 收口 | `./scripts/verify-docker-compose.ps1`（实例 A 发起 `/console/api/auth/oidc/login`，实例 B 处理回调成功建会话，无粘滞会话）；`OidcConsoleAuthTest`、`JdbcOidcAuthStateStoreTest`、`SchemaMigrationTest`（V22→V23）作为单测证据。 |
+| PG `LISTEN` 连接治理（AX-038） | 待 M0 合并后 Full 收口 | `PgRunEventListenerTest`/`PgNotifyEventWakeupTest`：业务 HikariCP 活跃借出数不因 `LISTEN` 增加、停机 `UNLISTEN` 后关闭、断连重连恢复；`agentx.events.pg-notify.enabled` 默认 false。 |
+| `search_tokens` 与 `pgvector`/`tsvector`（AX-039） | 待 M1 合并后 Full 收口 | `SchemaMigrationTest`（V23→V24）、受 `AGENTX_PG_TEST_URL` 与 `pgvector` 扩展门控的 `PgVectorKnowledgeSearchIndexTest`（隔离零泄露、中英文全文、>5000 子块尾部 100% 召回、重索引同步、fail-fast）。 |
+| `jdbc` vs `pgvector` 基准（AX-040） | 待 M1 合并后运行 | `./scripts/verify-load-benchmark.ps1 -IndexMode pgvector`（`pgvector/pgvector:pg16`，10k+ 语料尾部目标召回探针），硬门禁 `errorRate=0`、`duplicateExecutions=0`、`unauthorizedHits=0`、`pgvector` 尾部召回率 100%；报告 `target/verification/<run>/benchmark.md` 与 `benchmark.json`。 |
+| V1–V24 全表备份恢复（AX-042） | 脚本已更新；待合并后运行 | `./scripts/verify-postgres-backup-restore.ps1`：从 `pg_tables` 动态发现 `agentx_*`，断言 V1–V24 **29** 张核心表（含 V23 `agentx_oidc_auth_state`）、schema 版本一致与每表行数一致；`agentx_knowledge_chunk_pgvector` 为可选表，存在时（`pgvector` 模式）同样核对行数。 |
+| 版本、横幅与文档（AX-042） | 通过（本工作树） | 9 个 Maven POM 均为 `0.303.0-SNAPSHOT`；控制台横幅 `v0.303 · 无状态 OIDC`；新增 [ADR 0306](0306-stateless-oidc-and-pgvector-hybrid-search.md)；`README.md`/`CHANGELOG.md`/`architecture/CONFIGURATION.md` 已同步；`verify-all.tests.ps1` **5** 项通过（含 `-UseDockerFirefox`/`-FirefoxImage` 透传）；控制台 Vitest **47/47**、typecheck、build 通过；`embed-sdk` 单测与 typecheck 通过。 |
+
+### v0.303 新增/更新验收命令
+
+```powershell
+# 1) 无粘滞跨双实例 OIDC（M0 合入后；使用随机合成密钥，末尾 down -v 清理）
+./scripts/verify-docker-compose.ps1
+
+# 2) V1–V24 备份/恢复（含 V23 共享 OIDC 表；pgvector 模式下可选表一并核对）
+./scripts/verify-postgres-backup-restore.ps1
+
+# 3) 10k→更大语料 jdbc vs pgvector 对比压测（pgvector 模式拉取 pgvector/pgvector:pg16；
+#    -KnowledgeDocuments / -KnowledgeTailTargetDocuments 控制语料规模与尾部目标）
+./scripts/verify-load-benchmark.ps1 -IndexMode pgvector
+
+# 4) 真实无头 Firefox 容器验收（Edge/Chrome 仍必需；缺 Firefox 且未启用时显式 blocked）
+./scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox
+#    可选自定义镜像（需兼容 Dockerfile 入口参数）
+./scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox -FirefoxImage agentx-firefox-esr:bookworm
+
+# 5) Full 全量门禁并透传 Docker Firefox
+./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox
+./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox -FirefoxImage agentx-firefox-esr:bookworm
+```
+
+- Docker Firefox 的默认镜像在缺失时由矩阵脚本从 `embed-sdk/acceptance/firefox/Dockerfile`
+  自动构建（`debian:bookworm-slim` + `firefox-esr` + `socat`；首次需要网络访问 Debian 仓库）；
+  非默认 `-FirefoxImage` 需本地已有或可拉取。容器以 `docker run --rm` 启动，临时 profile
+  bind mount 到 `/profile`，随机宿主端口映射到容器 `2828`，socat 转发到 Firefox
+  `127.0.0.1:2829` 的 Marionette；`--add-host=host.docker.internal:host-gateway` 使宿主机在
+  Docker Desktop 与 Linux 引擎上均可从容器访问。失败/超时也会在 `finally` 中
+  `docker rm -f` 并删除临时 profile；参数/环境/镜像不含 admin key、token 或签名密钥。
+- 显式 `-FirefoxPath` 始终优先：路径缺失仍报告 `blocked`，**不会**被 `-UseDockerFirefox`
+  静默替换；未启用 `-UseDockerFirefox` 且未检测到本机 Firefox 时同样显式 `blocked`（信息性，
+  不阻塞矩阵），不会静默跳过。开启 `-UseDockerFirefox` 但 Docker 引擎/镜像不可用是 `failed`
+  并使矩阵非零退出。
+- 矩阵摘要的 `requiredBrowsers` 为 `edge`、`chrome`，当 Firefox 实际 `passed` 或请求了 Docker
+  Firefox 时追加 `firefox`；摘要还包含每个浏览器的 `mode`/`image` 与顶层
+  `dockerFirefox`/`firefoxMode`/`firefoxImage`。
+- 备份恢复清单升级到 V1–V24 的 29 张核心表（新增 `agentx_oidc_auth_state`）；
+  `agentx_knowledge_chunk_pgvector` 只在 `agentx.knowledge.index.mode=pgvector` 时存在，
+  由同一 `agentx_*` 发现查询动态纳入并核对行数，`jdbc` 模式下不视为缺失。
+- `verify-all.ps1` 的 Full 已透传 `-UseDockerFirefox`/`-FirefoxImage`；`verify-all.tests.ps1`
+  覆盖 Docker Firefox 接线与报告 `environment.browsers.firefoxDocker=true`。
 
 ## v0.302 验收状态（2026-12-29）
 
@@ -14,7 +74,7 @@
 | OIDC/SSO | 通过（回环 IdP） | `OidcConsoleAuthTest` 11 项：RS256/ES256、PKCE S256、错误签名/过期/iss/aud/nonce/state、重放拒绝、无权限角色 403、注销失效、管理员/审批人隔离、存储与响应无 token/secret；`LoginView.test.ts` 4 项。 |
 | V22 投递健康与运维概览 | 通过 | `DeliveryStatusApiTest`：SIEM/告警成功/连续失败计数累加与清零、库与响应均无 URL/token/响应正文、概览按会话作用域并忽略 query 覆盖；`SchemaMigrationTest` V21→V22；`OperationsView.test.ts`、`KnowledgeBaseDetailView.test.ts` 新用例覆盖概览/401/409 保留输入。 |
 | 严格 CSP/sandbox 与可访问性 | 通过（Firefox 显式 blocked） | `embed-sdk` 41 项单测（含严格 CSP 策略、Marionette 客户端、键盘/焦点/Escape/IME/ARIA）与 `npm run typecheck` 通过；真实浏览器矩阵 Edge/Chrome 均 `passed`（每浏览器运行 `baseline,strict-csp`，响应头无 `unsafe-inline`/`unsafe-eval`，宿主与 iframe `securitypolicyviolation` 均为 0；输出 `axTreeSemantics=true`/`a11ySemantics=true`）；本机未安装 Firefox，矩阵显式输出 `blocked` 与安装/`-FirefoxPath` 提示，`target/browser-acceptance-matrix-summary.json` 留档。 |
-| 双实例 + PG 16 + 10k 分块压测 | 通过 | `scripts/verify-load-benchmark.ps1`（`agentx-server-0.302.0-SNAPSHOT.jar`）：硬门禁 errorRate **0 (0/180)**、duplicateExecutions **0**、unauthorizedHits **0**；Run 并发 48/48 成功、双 Worker 观测 2 个租约持有者且 0 重复执行；SSE 首事件 p50/p95/p99 **48/53/53 ms**、终态 **55/100/100 ms**、事件表轮询基线 **126.55 QPS**；审批并发 36×200 + 12×409、写台账 0 行且 `UNIQUE(approval_id)` 存在；7 文档 11,200 子块（14,000 总分块）混合检索 p50/p95/p99 **796/1365/1453 ms**、JVM 峰值堆 254.6 MB；报告 `target/verification/20261229T110229Z-ac82daf9/benchmark.md|json`。已确认 `maxCandidates=5000` 仅覆盖 11,200 子块的 44.6%，作为后续 `pgvector`/`tsvector` 评估依据。 |
+| 双实例 + PG 16 + 10k 分块压测 | 通过 | `scripts/verify-load-benchmark.ps1`（`agentx-server-0.302.0-SNAPSHOT.jar`）：硬门禁 errorRate **0 (0/180)**、duplicateExecutions **0**、unauthorizedHits **0**；Run 并发 48/48 成功、双 Worker 观测 2 个租约持有者且 0 重复执行；SSE 首事件 p50/p95/p99 **48/53/53 ms**、终态 **55/100/100 ms**、事件表轮询基线 **126.55 QPS**；审批并发 36×200 + 12×409、写台账 0 行且 `UNIQUE(approval_id)` 存在；7 文档 11,200 子块（14,000 总分块）混合检索 p50/p95/p99 **796/1365/1453 ms**、JVM 峰值堆 254.6 MB；报告 `target/verification/20261229T110229Z-ac82daf9/benchmark.md` 与 `benchmark.json`。已确认 `maxCandidates=5000` 仅覆盖 11,200 子块的 44.6%，作为后续 `pgvector`/`tsvector` 评估依据。 |
 | `verify-all.ps1 -Profile Full` | 通过 | `0a80119` 上 `scripts/verify-all.ps1 -Profile Full` **14/14 步骤通过（exit 0，`workspaceDirty=false`）**：报告 `target/verification/20261229-110830-301adac1/summary.md`；Maven 500 项（PG 实库全量 500/500，含 `PgNotifyEventWakeupTest`/`PostgresRunEventNotifierTest`）、控制台 Vitest 47/47、`embed-sdk` 41/41、PG 16 实库、28 张表备份恢复、MCP SDK、管理观测、含严格 CSP 的浏览器矩阵、控制台 E2E 全部通过。`verify-all.tests.ps1` 4 项自测通过（含 `backup-restore` 与 `-FirefoxPath` 接线）。 |
 
 > 下表保留 v0.298 时代的历史验收记录与真实在线环境阻塞说明；其中“无 OIDC/严格 CSP/跨浏览器矩阵”等表述仅描述当时版本。

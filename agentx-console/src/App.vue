@@ -109,7 +109,7 @@ async function signOutApprover(): Promise<void> {
           data-testid="nav-approvals"
         >审批</router-link>
       </nav>
-      <div class="sidebar-footer">v0.302 · 生产交付</div>
+      <div class="sidebar-footer">v0.303 · 无状态 OIDC</div>
     </aside>
     <div class="workspace">
       <header class="topbar">
