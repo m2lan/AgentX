@@ -1,5 +1,6 @@
 package com.agentx.platform.server.stream;
 
+import com.zaxxer.hikari.HikariDataSource;
 import com.agentx.platform.core.run.RunStore;
 import com.agentx.platform.server.AgentxPlatformApplication;
 import org.junit.jupiter.api.AfterAll;
@@ -115,8 +116,11 @@ class PgNotifyEventWakeupTest {
         RunStore runs = context.getBean(RunStore.class);
         JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
         PgRunEventListener listener = context.getBean(PgRunEventListener.class);
+        HikariDataSource hikari = context.getBean(HikariDataSource.class);
         assertTrue(listener.isEnabled());
         await(listener::isListening, 10_000L, "dedicated LISTEN connection did not start");
+        await(() -> hikari.getHikariPoolMXBean().getActiveConnections() == 0, 3_000L,
+            "the dedicated LISTEN connection must not hold a Hikari business-pool connection");
 
         try (SseStream sse = new SseStream(
             base + "/v1/runs/" + runId + "/events/stream?after=0", token)) {
@@ -141,6 +145,14 @@ class PgNotifyEventWakeupTest {
             // 2. Listener stopped: SSE must fall back to polling and lose nothing.
             listener.stop();
             assertFalse(listener.isListening(), "listener must close its dedicated connection");
+            await(() -> jdbc.queryForList(
+                    "SELECT pid FROM pg_stat_activity "
+                        + "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                        + "AND query LIKE 'LISTEN agentx_run_event%'",
+                    Integer.class).isEmpty(),
+                5_000L, "normal stop must close and UNLISTEN the dedicated connection");
+            await(() -> hikari.getHikariPoolMXBean().getActiveConnections() == 0, 3_000L,
+                "stopping the listener must not leave a pool connection borrowed");
             long stoppedNotifications = listener.notificationsReceived();
             long downStarted = System.nanoTime();
             runs.appendMessageDelta(runId, WORKER, "while-listener-down-1", Instant.now());

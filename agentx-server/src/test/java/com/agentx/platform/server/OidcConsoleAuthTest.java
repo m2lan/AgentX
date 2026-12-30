@@ -2,7 +2,12 @@ package com.agentx.platform.server;
 
 import com.agentx.platform.core.auth.RoleCatalog;
 import com.agentx.platform.core.console.ConsoleRoles;
+import com.agentx.platform.core.console.InMemoryOidcAuthStateStore;
+import com.agentx.platform.core.console.OidcAuthStateStore;
+import com.agentx.platform.core.error.PlatformException;
+import com.agentx.platform.persistence.jdbc.JdbcOidcAuthStateStore;
 import com.agentx.platform.server.config.OidcConsoleProperties;
+import com.agentx.platform.server.console.ConsoleIdentity;
 import com.agentx.platform.server.console.OidcConsoleAuthProvider;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -27,6 +32,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -35,11 +42,14 @@ import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +84,7 @@ class OidcConsoleAuthTest {
     private static final String USERNAME = "oidc-admin@example.test";
     private static final String TENANT = "tenant-oidc";
     private static final String WORKSPACE = "workspace-oidc";
+    private static final String BINDING_COOKIE = "agentx_oidc_binding";
 
     private static IdP idp;
     private static ConfigurableApplicationContext context;
@@ -162,10 +173,10 @@ class OidcConsoleAuthTest {
 
         String code = idp.issueCode(flow.codeChallenge, flow.nonce, validClaims(),
             rsaKey, "rsa-1", "RS256");
-        HttpResponse<String> callback = callback(code, flow.state);
+        HttpResponse<String> callback = callback(code, flow.state, flow.binding);
         assertEquals(302, callback.statusCode(), callback.body());
         assertEquals("/console/", callback.headers().firstValue("Location").orElse(""));
-        String setCookie = callback.headers().firstValue("Set-Cookie").orElse("");
+        String setCookie = sessionSetCookie(callback);
         assertTrue(setCookie.contains("AGENTX_CONSOLE_SESSION="));
         assertTrue(setCookie.contains("HttpOnly"));
         assertTrue(setCookie.contains("SameSite=Strict"));
@@ -194,7 +205,8 @@ class OidcConsoleAuthTest {
         assertTrue(sessionIds.stream().anyMatch(id -> id.startsWith("sha256:")));
         String allRows = jdbc.queryForList("SELECT * FROM agentx_console_session").toString()
             + jdbc.queryForList("SELECT * FROM agentx_console_admin_audit").toString()
-            + jdbc.queryForList("SELECT * FROM agentx_console_login_rate_limit").toString();
+            + jdbc.queryForList("SELECT * FROM agentx_console_login_rate_limit").toString()
+            + jdbc.queryForList("SELECT * FROM agentx_oidc_auth_state").toString();
         assertFalse(allRows.contains(idp.lastAccessToken()), "access token must never be stored");
         assertFalse(allRows.contains(code), "authorization code must never be stored");
         assertFalse(allRows.contains(idp.lastIdToken()), "id token must never be stored");
@@ -212,9 +224,9 @@ class OidcConsoleAuthTest {
         LoginFlow flow = beginLogin();
         String code = idp.issueCode(flow.codeChallenge, flow.nonce, validClaims(),
             ecKey, "ec-1", "ES256");
-        HttpResponse<String> callback = callback(code, flow.state);
+        HttpResponse<String> callback = callback(code, flow.state, flow.binding);
         assertEquals(302, callback.statusCode(), callback.body());
-        String cookie = callback.headers().firstValue("Set-Cookie").orElse("")
+        String cookie = sessionSetCookie(callback)
             .split(";", 2)[0];
         HttpResponse<String> session = get("/console/api/auth/session", cookie, null);
         assertEquals(200, session.statusCode(), session.body());
@@ -259,21 +271,21 @@ class OidcConsoleAuthTest {
         LoginFlow flow = beginLogin();
         String code = idp.issueCode(flow.codeChallenge, flow.nonce, validClaims(),
             rsaKey, "rsa-1", "RS256");
-        HttpResponse<String> mismatch = callback(code, "wrong-state");
+        HttpResponse<String> mismatch = callback(code, "wrong-state", flow.binding);
         assertEquals(401, mismatch.statusCode(), mismatch.body());
-        assertTrue(mismatch.headers().firstValue("Set-Cookie").isEmpty());
+        assertNoSessionCookie(mismatch);
 
         // The state was not consumed by the mismatched callback and still works once.
         LoginFlow replay = beginLogin();
         String replayCode = idp.issueCode(replay.codeChallenge, replay.nonce,
             validClaims(), rsaKey, "rsa-1", "RS256");
-        HttpResponse<String> first = callback(replayCode, replay.state);
+        HttpResponse<String> first = callback(replayCode, replay.state, replay.binding);
         assertEquals(302, first.statusCode(), first.body());
-        String firstCookie = first.headers().firstValue("Set-Cookie").orElse("")
+        String firstCookie = sessionSetCookie(first)
             .split(";", 2)[0];
-        HttpResponse<String> second = callback(replayCode, replay.state);
+        HttpResponse<String> second = callback(replayCode, replay.state, replay.binding);
         assertEquals(401, second.statusCode(), second.body());
-        assertTrue(second.headers().firstValue("Set-Cookie").isEmpty());
+        assertNoSessionCookie(second);
         assertEquals(200, get("/console/api/auth/session", firstCookie, null).statusCode());
     }
 
@@ -296,11 +308,181 @@ class OidcConsoleAuthTest {
         IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
             () -> new OidcConsoleAuthProvider(
                 properties, new RoleCatalog(List.of("auditor", "approver")),
-                java.time.Clock.systemUTC()));
+                java.time.Clock.systemUTC(), new InMemoryOidcAuthStateStore()));
         assertTrue(rejected.getMessage().contains("role-mappings"));
         assertNotNull(new OidcConsoleAuthProvider(
             properties, new RoleCatalog(List.of("platform_admin", "auditor")),
-            java.time.Clock.systemUTC()));
+            java.time.Clock.systemUTC(), new InMemoryOidcAuthStateStore()));
+    }
+
+    @Test
+    void missingOrWrongBindingCookieIsRejectedAndConsumesState() throws Exception {
+        JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+
+        LoginFlow missing = beginLogin();
+        String missingCode = idp.issueCode(missing.codeChallenge, missing.nonce,
+            validClaims(), rsaKey, "rsa-1", "RS256");
+        assertEquals(1, pendingRows(jdbc, missing.state));
+        HttpResponse<String> noCookie = callback(missingCode, missing.state, null);
+        assertEquals(401, noCookie.statusCode(), noCookie.body());
+        assertNoSessionCookie(noCookie);
+        assertEquals(0, pendingRows(jdbc, missing.state),
+            "a missing binding cookie must still consume the pending state");
+        HttpResponse<String> replay = callback(missingCode, missing.state, missing.binding);
+        assertEquals(401, replay.statusCode(), replay.body());
+        assertNoSessionCookie(replay);
+
+        LoginFlow wrong = beginLogin();
+        String wrongCode = idp.issueCode(wrong.codeChallenge, wrong.nonce,
+            validClaims(), rsaKey, "rsa-1", "RS256");
+        HttpResponse<String> wrongCookie =
+            callback(wrongCode, wrong.state, "not-the-issued-binding");
+        assertEquals(401, wrongCookie.statusCode(), wrongCookie.body());
+        assertNoSessionCookie(wrongCookie);
+        assertEquals(0, pendingRows(jdbc, wrong.state),
+            "a wrong binding cookie must still consume the pending state");
+        HttpResponse<String> correctAfterWrong =
+            callback(wrongCode, wrong.state, wrong.binding);
+        assertEquals(401, correctAfterWrong.statusCode(), correctAfterWrong.body());
+        assertNoSessionCookie(correctAfterWrong);
+    }
+
+    @Test
+    void errorCallbackConsumesStateOnlyWithTheValidBinding() throws Exception {
+        JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+
+        LoginFlow withBinding = beginLogin();
+        HttpResponse<String> consumed = get(errorCallbackPath(withBinding.state),
+            BINDING_COOKIE + "=" + withBinding.binding, null);
+        assertEquals(401, consumed.statusCode(), consumed.body());
+        assertBindingCookieCleared(consumed);
+        assertNoSessionCookie(consumed);
+        assertEquals(0, pendingRows(jdbc, withBinding.state),
+            "a matching binding must allow the error callback to consume the state");
+        String consumedCode = idp.issueCode(withBinding.codeChallenge,
+            withBinding.nonce, validClaims(), rsaKey, "rsa-1", "RS256");
+        assertEquals(401, callback(consumedCode, withBinding.state,
+            withBinding.binding).statusCode());
+
+        LoginFlow withoutBinding = beginLogin();
+        HttpResponse<String> preserved =
+            get(errorCallbackPath(withoutBinding.state), null, null);
+        assertEquals(401, preserved.statusCode(), preserved.body());
+        assertBindingCookieCleared(preserved);
+        assertNoSessionCookie(preserved);
+        assertEquals(1, pendingRows(jdbc, withoutBinding.state),
+            "an error callback without a valid binding must not consume the state");
+        String preservedCode = idp.issueCode(withoutBinding.codeChallenge,
+            withoutBinding.nonce, validClaims(), rsaKey, "rsa-1", "RS256");
+        HttpResponse<String> completed =
+            callback(preservedCode, withoutBinding.state, withoutBinding.binding);
+        assertEquals(302, completed.statusCode(), completed.body());
+    }
+
+    @Test
+    void multiAudienceRequiresMatchingAzp() throws Exception {
+        Map<String, Object> missing = validClaims();
+        missing.remove("azp");
+        assertRejected("RS256", rsaKey, "rsa-1", missing, 401);
+
+        Map<String, Object> wrong = validClaims();
+        wrong.put("azp", "another-client");
+        assertRejected("RS256", rsaKey, "rsa-1", wrong, 401);
+
+        Map<String, Object> nonString = validClaims();
+        nonString.put("azp", List.of(CLIENT_ID));
+        assertRejected("RS256", rsaKey, "rsa-1", nonString, 401);
+
+        assertAccepted(validClaims());
+    }
+
+    @Test
+    void singleAudienceStringOrOneElementArrayDoesNotRequireAzp() throws Exception {
+        Map<String, Object> singleString = validClaims();
+        singleString.put("aud", CLIENT_ID);
+        singleString.remove("azp");
+        assertAccepted(singleString);
+
+        Map<String, Object> singleEntryArray = validClaims();
+        singleEntryArray.put("aud", List.of(CLIENT_ID));
+        singleEntryArray.remove("azp");
+        assertAccepted(singleEntryArray);
+    }
+
+    @Test
+    void sharedJdbcStoreCompletesLoginStartedOnAnotherProvider() throws Exception {
+        JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+        OidcConsoleProperties properties = new OidcConsoleProperties();
+        properties.setEnabled(true);
+        properties.setIssuerUri(idp.issuer());
+        properties.setClientId(CLIENT_ID);
+        properties.setClientSecret(CLIENT_SECRET);
+        properties.setRedirectUri(baseUrl + "/console/api/auth/oidc/callback");
+        properties.setUsernameClaim("email");
+        properties.setTenantClaim("org_id");
+        properties.setWorkspaceClaim("team_id");
+        properties.setRolesClaim("groups");
+        properties.setStateTtlSeconds(300);
+        properties.setMaxPendingStates(16);
+        OidcConsoleAuthProvider instanceA = new OidcConsoleAuthProvider(
+            properties, null, Clock.systemUTC(), new JdbcOidcAuthStateStore(jdbc));
+        OidcConsoleAuthProvider instanceB = new OidcConsoleAuthProvider(
+            properties, null, Clock.systemUTC(), new JdbcOidcAuthStateStore(jdbc));
+
+        OidcConsoleAuthProvider.AuthorizationStart start = instanceA.beginAuthorization();
+        Map<String, String> query = query(start.authorizationUri());
+        String state = query.get("state");
+        assertNotNull(state);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT * FROM agentx_oidc_auth_state WHERE state_sha256 = ?", sha256Hex(state));
+        assertEquals(1, rows.size(), "instance A must persist the pending transaction");
+        String row = rows.get(0).toString();
+        assertFalse(row.contains(state), "raw state must not be persisted");
+        assertFalse(row.contains(start.browserBinding()),
+            "raw browser binding must not be persisted");
+        assertEquals(sha256Hex(start.browserBinding()),
+            rows.get(0).get("browser_binding_sha256"));
+        assertEquals(query.get("nonce"), rows.get(0).get("nonce"));
+
+        String code = idp.issueCode(query.get("code_challenge"), query.get("nonce"),
+            validClaims(), rsaKey, "rsa-1", "RS256");
+        ConsoleIdentity identity =
+            instanceB.completeAuthorization(code, state, start.browserBinding());
+        assertEquals(USERNAME, identity.username());
+        assertEquals(TENANT, identity.tenantId());
+        assertEquals(WORKSPACE, identity.workspaceId());
+        assertEquals(0, pendingRows(jdbc, state), "the shared state is one-time");
+        assertThrows(PlatformException.class,
+            () -> instanceA.completeAuthorization(code, state, start.browserBinding()));
+    }
+
+    @Test
+    void connectTimeoutMsIsWiredSeparatelyFromRequestTimeout() throws Exception {
+        OidcConsoleProperties properties = new OidcConsoleProperties();
+        properties.setEnabled(true);
+        properties.setIssuerUri("http://127.0.0.1:1");
+        properties.setClientId(CLIENT_ID);
+        properties.setRedirectUri("http://127.0.0.1:1/console/api/auth/oidc/callback");
+        properties.setConnectTimeoutMs(1_234);
+        properties.setRequestTimeoutMs(5_678);
+
+        Class<?> clientType =
+            Class.forName("com.agentx.platform.server.console.OidcProviderClient");
+        Constructor<?> constructor = clientType.getDeclaredConstructor(
+            OidcConsoleProperties.class, Clock.class);
+        constructor.setAccessible(true);
+        Object client = constructor.newInstance(properties, Clock.systemUTC());
+
+        Method httpClient = clientType.getDeclaredMethod("httpClient");
+        httpClient.setAccessible(true);
+        HttpClient built = (HttpClient) httpClient.invoke(client);
+        assertEquals(Duration.ofMillis(1_234), built.connectTimeout().orElseThrow(),
+            "connectTimeoutMs must configure the HttpClient connect timeout");
+
+        Method requestTimeout = clientType.getDeclaredMethod("requestTimeout");
+        requestTimeout.setAccessible(true);
+        assertEquals(Duration.ofMillis(5_678), requestTimeout.invoke(client),
+            "requestTimeoutMs must remain the per-request timeout");
     }
 
     private void assertRejected(
@@ -313,10 +495,40 @@ class OidcConsoleAuthTest {
         LoginFlow flow = beginLogin();
         String code = idp.issueCode(flow.codeChallenge, flow.nonce, claims,
             signingKey, kid, alg);
-        HttpResponse<String> response = callback(code, flow.state);
+        HttpResponse<String> response = callback(code, flow.state, flow.binding);
         assertEquals(expectedStatus, response.statusCode(), response.body());
-        assertTrue(response.headers().firstValue("Set-Cookie").isEmpty(),
-            "rejected OIDC login must not set a session cookie");
+        assertNoSessionCookie(response);
+    }
+
+    private void assertAccepted(Map<String, Object> claims) throws Exception {
+        LoginFlow flow = beginLogin();
+        String code = idp.issueCode(flow.codeChallenge, flow.nonce, claims,
+            rsaKey, "rsa-1", "RS256");
+        HttpResponse<String> response = callback(code, flow.state, flow.binding);
+        assertEquals(302, response.statusCode(), response.body());
+        String sessionCookie = sessionSetCookie(response).split(";", 2)[0];
+        assertEquals(200, get("/console/api/auth/session", sessionCookie, null).statusCode());
+    }
+
+    private static String errorCallbackPath(String state) {
+        return "/console/api/auth/oidc/callback?error=access_denied&state="
+            + URLEncoder.encode(state, StandardCharsets.UTF_8);
+    }
+
+    private static int pendingRows(JdbcTemplate jdbc, String rawState) {
+        Integer count = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM agentx_oidc_auth_state WHERE state_sha256 = ?",
+            Integer.class, sha256Hex(rawState));
+        return count == null ? 0 : count;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
+        }
     }
 
     private Map<String, Object> validClaims() {
@@ -329,6 +541,7 @@ class OidcConsoleAuthTest {
         claims.put("groups", List.of(ConsoleRoles.PLATFORM_ADMIN));
         claims.put("iss", idp.issuer());
         claims.put("aud", List.of(CLIENT_ID, "another-audience"));
+        claims.put("azp", CLIENT_ID);
         claims.put("iat", now - 5);
         claims.put("exp", now + 300);
         // The nonce is filled by the IdP from the pending login transaction.
@@ -343,19 +556,64 @@ class OidcConsoleAuthTest {
         assertTrue(location.toString().startsWith(idp.issuer() + "/authorize"));
         Map<String, String> query = query(location);
         assertEquals("code", query.get("response_type"));
+        String binding = bindingCookie(response);
+        assertNotNull(binding, "login must set the one-time browser binding cookie");
+        String bindingHeader = response.headers().allValues("Set-Cookie").stream()
+            .filter(value -> value.startsWith(BINDING_COOKIE + "="))
+            .findFirst().orElseThrow();
+        assertTrue(bindingHeader.contains("HttpOnly"), bindingHeader);
+        assertTrue(bindingHeader.contains("SameSite=Lax"), bindingHeader);
+        assertTrue(bindingHeader.contains("Path=/console/api/auth/oidc"), bindingHeader);
+        assertTrue(bindingHeader.contains("Max-Age=300"), bindingHeader);
+        assertFalse(bindingHeader.contains("Secure"), bindingHeader);
         LoginFlow flow = new LoginFlow(
             query.get("state"), query.get("nonce"), query.get("code_challenge"),
             query.get("code_challenge_method"), query.get("client_id"),
-            query.get("redirect_uri"), query.get("scope"));
+            query.get("redirect_uri"), query.get("scope"), binding);
         assertTrue(flow.codeChallenge.matches("[A-Za-z0-9_-]{43}"),
             "PKCE S256 challenge must be a base64url SHA-256 digest");
         return flow;
     }
 
-    private HttpResponse<String> callback(String code, String state) throws Exception {
+    private HttpResponse<String> callback(String code, String state, String binding)
+        throws Exception {
         String query = "code=" + URLEncoder.encode(code, StandardCharsets.UTF_8)
             + "&state=" + URLEncoder.encode(state, StandardCharsets.UTF_8);
-        return get("/console/api/auth/oidc/callback?" + query, null, null);
+        String cookie = binding == null ? null : BINDING_COOKIE + "=" + binding;
+        HttpResponse<String> response = get("/console/api/auth/oidc/callback?" + query, cookie, null);
+        assertBindingCookieCleared(response);
+        return response;
+    }
+
+    private static String sessionSetCookie(HttpResponse<?> response) {
+        return response.headers().allValues("Set-Cookie").stream()
+            .filter(value -> value.startsWith("AGENTX_CONSOLE_SESSION="))
+            .findFirst().orElseThrow();
+    }
+
+    private static String bindingCookie(HttpResponse<?> response) {
+        return response.headers().allValues("Set-Cookie").stream()
+            .filter(value -> value.startsWith(BINDING_COOKIE + "="))
+            .map(value -> value.split(";", 2)[0])
+            .map(value -> value.substring((BINDING_COOKIE + "=").length()))
+            .findFirst().orElse(null);
+    }
+
+    private static void assertBindingCookieCleared(HttpResponse<?> response) {
+        String clear = response.headers().allValues("Set-Cookie").stream()
+            .filter(value -> value.startsWith(BINDING_COOKIE + "="))
+            .findFirst().orElse(null);
+        assertNotNull(clear, "every callback outcome must clear the OIDC binding cookie");
+        assertTrue(clear.contains("Max-Age=0"), clear);
+        assertTrue(clear.contains("HttpOnly"), clear);
+        assertTrue(clear.contains("SameSite=Lax"), clear);
+        assertTrue(clear.contains("Path=/console/api/auth/oidc"), clear);
+    }
+
+    private static void assertNoSessionCookie(HttpResponse<?> response) {
+        assertTrue(response.headers().allValues("Set-Cookie").stream()
+                .noneMatch(value -> value.startsWith("AGENTX_CONSOLE_SESSION=")),
+            "rejected OIDC login must not set a session cookie");
     }
 
     private HttpResponse<String> get(String path, String cookie, String csrf)
@@ -453,7 +711,8 @@ class OidcConsoleAuthTest {
         String codeChallengeMethod,
         String clientId,
         String redirectUri,
-        String scope
+        String scope,
+        String binding
     ) {
     }
 

@@ -99,6 +99,14 @@ class SchemaMigrationTest {
         assertTrue(tableExists(env.jdbc(), "agentx_console_admin_audit"));
         assertTrue(tableExists(env.jdbc(), "agentx_console_login_rate_limit"));
         assertTrue(tableExists(env.jdbc(), "agentx_delivery_status"));
+        assertTrue(tableExists(env.jdbc(), "agentx_oidc_auth_state"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "state_sha256"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "nonce"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "code_verifier"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "redirect_uri"));
+        assertTrue(columnExists(
+            env.jdbc(), "agentx_oidc_auth_state", "browser_binding_sha256"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "expires_at"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy"));
         assertTrue(tableExists(env.jdbc(), "agentx_connector_access_policy_version"));
         assertTrue(tableExists(env.jdbc(), "agentx_knowledge_base"));
@@ -437,6 +445,28 @@ class SchemaMigrationTest {
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_status"));
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "consecutive_failures"));
         assertTrue(columnExists(env.jdbc(), "agentx_delivery_status", "last_error_code"));
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
+        assertEquals(0, lockCount(env.jdbc()));
+    }
+
+    @Test
+    void upgradesV22DatabaseByAddingOidcAuthStateTable() {
+        Env env = env("v22-oidc-auth-state-upgrade");
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+        env.jdbc().execute("DROP TABLE agentx_oidc_auth_state");
+        env.jdbc().update("DELETE FROM agentx_schema_migration_history WHERE version = 23");
+        env.jdbc().update("UPDATE agentx_schema_version SET version = 22 WHERE id = 1");
+
+        assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, env.migrator().migrate());
+
+        assertTrue(tableExists(env.jdbc(), "agentx_oidc_auth_state"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "state_sha256"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "nonce"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "code_verifier"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "redirect_uri"));
+        assertTrue(columnExists(
+            env.jdbc(), "agentx_oidc_auth_state", "browser_binding_sha256"));
+        assertTrue(columnExists(env.jdbc(), "agentx_oidc_auth_state", "expires_at"));
         assertEquals(JdbcSchemaMigrator.CURRENT_VERSION, version(env.jdbc()));
         assertEquals(0, lockCount(env.jdbc()));
     }

@@ -71,7 +71,7 @@ final class OidcProviderClient {
         this.issuer = normalizeIssuer(properties.getIssuerUri());
         this.http = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(timeout())
+            .connectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
     }
@@ -115,7 +115,7 @@ final class OidcProviderClient {
         }
         String body = formEncode(form);
         HttpRequest request = HttpRequest.newBuilder(discovery.tokenEndpoint())
-            .timeout(timeout())
+            .timeout(requestTimeout())
             .header("Content-Type", "application/x-www-form-urlencoded")
             .header("Accept", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -200,7 +200,7 @@ final class OidcProviderClient {
 
     private String getForProvider(URI uri) {
         HttpRequest request = HttpRequest.newBuilder(uri)
-            .timeout(timeout())
+            .timeout(requestTimeout())
             .header("Accept", "application/json")
             .GET()
             .build();
@@ -507,6 +507,13 @@ final class OidcProviderClient {
         if (!audienceContains(claims.get("aud"))) {
             throw loginFailed();
         }
+        JsonNode audience = claims.get("aud");
+        if (audience != null && audience.isArray() && audience.size() > 1) {
+            String azp = text(claims, "azp");
+            if (azp == null || !properties.getClientId().equals(azp)) {
+                throw loginFailed();
+            }
+        }
         Long exp = numericClaim(claims, "exp");
         if (exp == null
             || !Instant.ofEpochSecond(exp).plusSeconds(skew).isAfter(now)) {
@@ -613,8 +620,12 @@ final class OidcProviderClient {
         return trimmed;
     }
 
-    private Duration timeout() {
+    Duration requestTimeout() {
         return Duration.ofMillis(properties.getRequestTimeoutMs());
+    }
+
+    HttpClient httpClient() {
+        return http;
     }
 
     private static PlatformException loginFailed() {
