@@ -1,6 +1,6 @@
 # 下一轮开发任务清单｜阶段七：大规模混合检索与多实例无状态闭环（v0.303）
 
-2026-12-30 · 状态：**待执行（选项 A 已确认）** · 基线：`v0.302.0-SNAPSHOT`（`abda5f1`，schema V22） · [返回路线图](ROADMAP.md) · [上轮归档（v0.302）](iterations/v0.302-production-delivery.md)
+2026-12-30 · 状态：**已完成并验收（选项 A，v0.303.0-SNAPSHOT，schema V24）** · 基线：`v0.302.0-SNAPSHOT`（`abda5f1`，schema V22） · [返回路线图](ROADMAP.md) · [上轮归档（v0.302）](iterations/v0.302-production-delivery.md) · [本轮归档（v0.303）](iterations/v0.303-stateless-oidc-pgvector-delivery.md)
 
 > 本文档为正式可指派的下一轮任务清单，**不包含已实现代码**。按已确认的**选项 A（核心闭环，9～11 人日）**：执行 **M0 + M1 + M3**（`AX-037`～`AX-042`，schema **V23–V24**）；继续暂挂阶段二（`wl95` 真实业务试点）与远程文档解析器 SPI（原 M2 候选，留待后续按需启动）。全部任务均可在本地离线或 Docker 环境中可重复验收。执行人请按依赖、模块边界与验收标准逐项交付，每完成一项勾选并附测试/报告引用。
 
@@ -46,10 +46,10 @@
   - 过期或已消费 `state` 一律返回 `401`；缺/错浏览器绑定 Cookie 一律拒绝且不泄露上游信息。
   - ID Token / Access Token 仍仅在内存验签读取，绝不落库、绝不写日志、绝不下发浏览器。
 - **必补测试与退出证据**：
-  - [ ] `JdbcOidcAuthStateStoreTest`（H2 + SQLite）：覆盖并发消费仅成功一次、过期拒绝、有界清理与库中无明文 `state`。
-  - [ ] `SchemaMigrationTest`：覆盖全新库与 V22→V23 升级。
-  - [ ] `OidcConsoleAuthTest`：覆盖双实例共享存储跨实例回调、Login-CSRF 缺/错 Cookie 拒绝、多 `aud` 数组 `azp` 校验（缺失/错误拒绝、匹配通过）与 `connectTimeoutMs` 生效验证。
-  - [ ] `scripts/verify-docker-compose.ps1`：扩展无粘滞会话跨双实例 OIDC 登录联调并通过（实例 A 发起 `/oidc/login`，实例 B 处理 `/oidc/callback` 成功建会话）。
+  - [x] `JdbcOidcAuthStateStoreTest`（H2 + SQLite）：2/2 通过，覆盖并发消费仅成功一次、过期拒绝、有界清理与库中无明文 `state`。
+  - [x] `SchemaMigrationTest`：26/26 通过，覆盖全新库与 V22→V23（并含 V23→V24）升级。
+  - [x] `OidcConsoleAuthTest`：17/17 通过，覆盖双实例共享存储跨实例回调、Login-CSRF 缺/错 Cookie 拒绝、多 `aud` 数组 `azp` 校验（缺失/错误拒绝、匹配通过）与 `connectTimeoutMs` 生效验证。
+  - [x] `scripts/verify-docker-compose.ps1`：30/30 检查通过（`target/verification/docker/20261230-013248-9b4184a7/summary.md`），实例 A 发起 `/oidc/login`、实例 B 处理 `/oidc/callback` 成功建会话，绑定 Cookie 属性/清除与 V23 状态已消费均验证。
 
 ### AX-038 · `PgRunEventListener` 连接治理与 `AGENTS.md` 规则瘦身（0.5～1 人日）
 
@@ -58,8 +58,8 @@
   - `agentx-server`：`PgRunEventListener` 停机归还连接前显式执行 `UNLISTEN`，并改为使用独立非池化直连或专用单连接（**不再长期借用业务 HikariCP 池连接**，避免 `leakDetectionThreshold` 误报与连接池挤压），完整保留有界退避重连、重连后重新 `LISTEN` 与非 PG 自动降级。
   - 文档：`AGENTS.md` 当前 **19,309 字节**，将早期已稳定细则无损归档至 `architecture/CONSTRAINTS_ARCHIVE.md`，使 `AGENTS.md` 控制在 **`<= 15 KB`**，同时保留全部核心不变量与当前版本约束。
 - **必补测试与退出证据**：
-  - [ ] `PgRunEventListenerTest` / `PgNotifyEventWakeupTest`：验证业务连接池活跃借出数不被 `LISTEN` 长期占用、正常停机执行 `UNLISTEN` 且关闭连接、断连自动重连并恢复低延迟唤醒。
-  - [ ] 体积校验：`(Get-Item AGENTS.md).Length <= 15360`。
+  - [x] `PgRunEventListenerTest`（6/6）/ `PgNotifyEventWakeupTest`（真实 PG 16 通过）：验证业务 HikariCP 活跃借出数不被 `LISTEN` 长期占用、正常停机执行 `UNLISTEN` 且关闭连接、断连自动重连并恢复低延迟唤醒。
+  - [x] 体积校验：`(Get-Item AGENTS.md).Length` = **15,246** 字节（<= 15,360；完整细则无损归档至 `architecture/CONSTRAINTS_ARCHIVE.md`）。
 
 ---
 
@@ -81,8 +81,8 @@
   - 在 `mode=pgvector` 下若检测到非 PostgreSQL、缺少 `vector` 扩展或向量维度与配置不一致，启动必须 fail-fast，不得静默退回 `jdbc` 导致线上召回截断无感知。
   - `to_tsvector` 仅作用于 `search_tokens`（与原有分词一致），不得把敏感元信息混入索引文本；错误与日志不输出查询正文或分块内容。
 - **必补测试与退出证据**：
-  - [ ] `SchemaMigrationTest`：覆盖全新库与 V23→V24 升级。
-  - [ ] `PgVectorKnowledgeSearchIndexTest`（受 `AGENTX_PG_TEST_URL` + `pgvector` 扩展门控）：覆盖跨租户/跨工作区/角色不匹配/禁用父块/禁用子块/归档 KB 零泄露、中英文全文命中、>5000 子块尾部目标 **100%** 召回、重索引同步更新，以及非 PG/缺扩展/维度不匹配启动 fail-fast。
+  - [x] `SchemaMigrationTest`：26/26 通过，覆盖全新库与 V23→V24 升级（保留 V1–V22 校验和）。
+  - [x] `PgVectorKnowledgeSearchIndexTest`（8/8，真实 `pgvector/pgvector:pg16`）/ `PgVectorSchemaInitializerFailFastTest`（2/2）：覆盖跨租户/跨工作区/角色不匹配/禁用父块/禁用子块/归档 KB 零泄露、中英文全文命中、>5000 子块尾部目标 **100%** 召回、重索引同步更新，以及非 PG/缺扩展/维度不匹配启动 fail-fast。
 
 ### AX-040 · 10k→50k 子块 `jdbc` vs `pgvector` 召回率与性能对比压测（1.5～2 人日）
 
@@ -94,7 +94,7 @@
   - `errorRate = 0`、`duplicateExecutions = 0`、`unauthorizedHits = 0`。
   - `pgvector` 模式尾部目标召回率 = **100%**。
 - **退出证据**：
-  - [ ] `scripts/verify-load-benchmark.ps1 -IndexMode pgvector` 端到端通过并留存脱敏报告 `target/verification/<run>/benchmark.md`。
+  - [x] `scripts/verify-load-benchmark.ps1 -IndexMode pgvector` 端到端通过并留存脱敏报告 `target/verification/20261230T013534Z-fde20322/benchmark.md`（11,212 子块、7 个尾部目标，尾部召回 **100%**、候选覆盖率 **100%**、`errorRate=0 (0/206)`）；`-IndexMode jdbc` 基线同期报告 `target/verification/20261230T013837Z-a74903fa/benchmark.md`（`maxCandidates=5000` 容量覆盖 44.6%、尾部召回 0%）。
 
 ---
 
@@ -107,7 +107,7 @@
   - 扩展 `scripts/verify-browser-embed-acceptance-matrix.ps1` 增加可选 `-UseDockerFirefox`（容器内运行无头 Firefox + Marionette 访问宿主机验收服务），与现有本机自动发现/`-FirefoxPath` 并存。
   - 保持未检测到本机 Firefox 且未启用 `-UseDockerFirefox` 时仍显式报告 `blocked`（绝不静默跳过）。
 - **退出证据**：
-  - [ ] 浏览器矩阵在当前环境输出 `edge=passed chrome=passed firefox=passed`（`baseline,strict-csp`、`securitypolicyviolation=0`、`a11ySemantics=true`），彻底消除 `blocked`。
+  - [x] 浏览器矩阵在当前环境输出 `edge=passed chrome=passed firefox=passed`（`baseline,strict-csp`、`cspViolations=0`、`a11ySemantics=true`），Firefox 通过 `-UseDockerFirefox` 在容器内运行；证据 `target/browser-acceptance-matrix-summary.json` 与 `target/verification/20261230-012502-4504b149/13-browser-matrix.log`。
 
 ### AX-042 · ADR `0306`、升版 `0.303.0-SNAPSHOT` 与全量发布门禁（1 人日）
 
@@ -117,11 +117,11 @@
   - 全部 9 个 Maven POM 升至 `0.303.0-SNAPSHOT`；同步 `README.md`、`CHANGELOG.md`、`architecture/CONFIGURATION.md`、`architecture/0035-acceptance-runbook.md`、`AGENTS.md`（保持 `< 20 KB`）与控制台侧栏横幅 `v0.303`。
   - 更新 `scripts/verify-postgres-backup-restore.ps1` 必需表清单覆盖 **V1–V24**（29 张核心 `agentx_*` 表，含 `agentx_oidc_auth_state`；`pgvector` 启用时一并核对 `agentx_knowledge_chunk_pgvector`）。
 - **退出证据**：
-  - [ ] `./scripts/verify-all.ps1 -Profile Full` 全绿通过（exit 0，`workspaceDirty=false`，含 Firefox `passed`）。
-  - [ ] `./scripts/verify-docker-compose.ps1`（含无粘滞会话跨双实例 OIDC 登录）通过。
-  - [ ] `./scripts/verify-postgres-backup-restore.ps1`（覆盖 V1–V24 全部必需表）通过。
-  - [ ] `./scripts/verify-load-benchmark.ps1 -IndexMode pgvector` 通过并留存脱敏对比报告。
-  - [ ] 全仓无残留 `0.302.0-SNAPSHOT` POM 或过期版本横幅。
+  - [x] `./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox` 全绿通过：**PASSED 14/14，exit 0，`workspaceDirty=false`**，报告 `target/verification/20261230-012502-4504b149/summary.md`（Manifest `0.303.0-SNAPSHOT`，含 Firefox `passed`）。
+  - [x] `./scripts/verify-docker-compose.ps1`（含无粘滞会话跨双实例 OIDC 登录）通过：**30/30** 检查，`target/verification/docker/20261230-013248-9b4184a7/summary.md`。
+  - [x] `./scripts/verify-postgres-backup-restore.ps1`（覆盖 V1–V24 全部必需表）通过：`discovered agentx_* tables: 29`、`schema version after restore=24`（Full 报告 `10-backup-restore.log`）。
+  - [x] `./scripts/verify-load-benchmark.ps1 -IndexMode pgvector` 通过并留存脱敏对比报告：`target/verification/20261230T013534Z-fde20322/benchmark.md`（硬门禁 0 错误/0 重复/0 越权，pgvector 尾部目标与候选覆盖率均 100%）。
+  - [x] 全仓 POM 均为 `0.303.0-SNAPSHOT`（9/9），控制台侧栏横幅为 `v0.303 · 无状态 OIDC`；剩余 `0.302.0-SNAPSHOT` 仅见于历史变更记录/验收记录（`CHANGELOG.md`、`architecture/0035-acceptance-runbook.md`、旧迭代归档）。
 
 ---
 

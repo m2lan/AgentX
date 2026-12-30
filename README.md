@@ -155,16 +155,20 @@ npm --prefix embed-sdk test && npm --prefix embed-sdk run typecheck
 
 - 每次运行在 `target/verification/<run>/` 生成脱敏的 `report.json`、`summary.md` 与分步日志；退出码 `0` 通过、`1` 失败、`2` 缺环境阻塞（`BLOCKED`）。
 - 若 PATH 上的 `node` 低于 22，传 `-NodePath` 或设置 `AGENTX_NODE_PATH`；Maven 仓库受限时可传 `-MavenSettings` / `-MavenRepoLocal`。
-- v0.303 M3 基线证据：无本机 Firefox 的环境下执行
-  `./scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox` 得到
-  `BROWSER MATRIX STATUS: edge=passed chrome=passed firefox=passed`，每浏览器覆盖
-  `baseline`/`strict-csp` 且 `cspViolations=0`、`a11ySemantics=true`；摘要
-  `target/browser-acceptance-matrix-summary.json` 记录 `firefoxMode=docker`、
-  `firefoxImage=agentx-firefox-esr:bookworm` 与 `requiredBrowsers=[edge,chrome,firefox]`。
-  同一基线 `embed-sdk` 单测与 typecheck、控制台 Vitest **47/47**/typecheck/build、
-  `verify-all.tests.ps1` **5** 项（含 Docker Firefox 透传）通过。M0/M1 的 OIDC Compose、
-  V24 备份恢复（29 张核心表 + 可选 `agentx_knowledge_chunk_pgvector`）与 `pgvector` 基准
-  在合并后由 `verify-all.ps1 -Profile Full` 收口；v0.302 最终 Full 记录保留为历史：
+- v0.303 最终验收证据：`f84e9ac` 上 `./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox`
+  得到 **PASSED 14/14（exit 0，`workspaceDirty=false`，`0.303.0-SNAPSHOT`）**，报告
+  `target/verification/20261230-012502-4504b149/summary.md`；Maven 本地 191 项（2 个 PG 门控跳过）、
+  PostgreSQL 16 实库、控制台 Vitest **47/47**、`embed-sdk` 与 Node 宿主、**29** 张 `agentx_*` 表
+  备份恢复（schema V24，可选 `agentx_knowledge_chunk_pgvector` 存在时核对）、MCP SDK、管理观测、
+  控制台 E2E 全绿；浏览器矩阵 `BROWSER MATRIX STATUS: edge=passed chrome=passed firefox=passed`
+  （每浏览器 `baseline`/`strict-csp`，`cspViolations=0`、`a11ySemantics=true`；Firefox 在
+  `agentx-firefox-esr:bookworm` 容器运行，摘要 `target/browser-acceptance-matrix-summary.json`）。
+  `verify-docker-compose.ps1` **30/30** 通过（含无粘滞跨双实例 OIDC，
+  `target/verification/docker/20261230-013248-9b4184a7/summary.md`）；`pgvector` 基准
+  `target/verification/20261230T013534Z-fde20322/benchmark.md` 尾部召回/候选覆盖 **100%**、
+  `errorRate=0 (0/206)`，`jdbc` 基线 `target/verification/20261230T013837Z-a74903fa/benchmark.md`
+  容量覆盖 **44.6%**、尾部召回 **0%**；`verify-all.tests.ps1` **5/5**。
+  v0.302 最终 Full 记录保留为历史：
   `0a80119` 上 14/14 步骤全绿（Maven 500、控制台 47、SDK 41、28 张表/schema V22、
   Edge/Chrome `passed`、Firefox 本机未安装显式 `blocked`），报告
   `target/verification/20261229-110830-301adac1/summary.md`。

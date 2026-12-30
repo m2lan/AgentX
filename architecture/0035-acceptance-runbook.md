@@ -6,25 +6,27 @@
 
 ## v0.303 验收状态（2026-12-30）
 
-本轮 M0（AX-037/038）、M1（AX-039/040）与 M3（AX-041/042）并行交付；M3 的 Firefox Docker 验收、
-版本/文档与备份清单已在本工作树完成，M0/M1 的最终证据在合并后由 `verify-all.ps1 -Profile Full`
-与下列专项命令收口。各节历史记录中的版本号（如 `0.302.0-SNAPSHOT`、`v0.302`）保留为当时的
+本轮 M0（AX-037/038）、M1（AX-039/040）与 M3（AX-041/042）已全部交付并在合并树完成验收：
+`verify-all.ps1 -Profile Full -UseDockerFirefox` **PASSED 14/14（exit 0，`workspaceDirty=false`，
+`0.303.0-SNAPSHOT`，提交 `f84e9ac`）**，报告 `target/verification/20261230-012502-4504b149/summary.md`；
+下列专项命令均复跑通过。各节历史记录中的版本号（如 `0.302.0-SNAPSHOT`、`v0.302`）保留为当时的
 验收事实，不代表当前版本。
 
 | 验收项 | 状态 | 证据/命令 |
 |---|---|---|
-| Docker Firefox 跨引擎矩阵（AX-041） | 通过（本工作树） | 无本机 Firefox 的 Windows 环境执行 `pwsh -NoProfile -File scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox`，exit 0；输出 `BROWSER MATRIX STATUS: edge=passed chrome=passed firefox=passed`、`BROWSER MATRIX ACCEPTANCE PASSED: edge, chrome, firefox`。Edge/Chrome 本机运行，Firefox 在 `agentx-firefox-esr:bookworm` 容器运行（`browserContainer=docker`、`browserImage=agentx-firefox-esr:bookworm`）；每浏览器覆盖 `baseline`、`strict-csp`，`cspHeaderStrict=true`（strict-csp）、`cspViolations=0`、`a11ySemantics=true`，Firefox 注明 `axTreeSemanticsNote=Firefox run uses DOM ARIA assertions; CDP AX tree is Chromium-only`。摘要 `target/browser-acceptance-matrix-summary.json`：`requiredBrowsers=[edge,chrome,firefox]`、`dockerFirefox=true`、`firefoxMode=docker`、`browsers[firefox].status=passed`、`exitCode=0`；日志 `target/browser-acceptance-matrix-{edge,chrome,firefox}.log`。 |
-| 合并 OIDC/Login-CSRF 与无粘滞跨实例（AX-037） | 待 M0 合并后 Full 收口 | `./scripts/verify-docker-compose.ps1`（实例 A 发起 `/console/api/auth/oidc/login`，实例 B 处理回调成功建会话，无粘滞会话）；`OidcConsoleAuthTest`、`JdbcOidcAuthStateStoreTest`、`SchemaMigrationTest`（V22→V23）作为单测证据。 |
-| PG `LISTEN` 连接治理（AX-038） | 待 M0 合并后 Full 收口 | `PgRunEventListenerTest`/`PgNotifyEventWakeupTest`：业务 HikariCP 活跃借出数不因 `LISTEN` 增加、停机 `UNLISTEN` 后关闭、断连重连恢复；`agentx.events.pg-notify.enabled` 默认 false。 |
-| `search_tokens` 与 `pgvector`/`tsvector`（AX-039） | 待 M1 合并后 Full 收口 | `SchemaMigrationTest`（V23→V24）、受 `AGENTX_PG_TEST_URL` 与 `pgvector` 扩展门控的 `PgVectorKnowledgeSearchIndexTest`（隔离零泄露、中英文全文、>5000 子块尾部 100% 召回、重索引同步、fail-fast）。 |
-| `jdbc` vs `pgvector` 基准（AX-040） | 待 M1 合并后运行 | `./scripts/verify-load-benchmark.ps1 -IndexMode pgvector`（`pgvector/pgvector:pg16`，10k+ 语料尾部目标召回探针），硬门禁 `errorRate=0`、`duplicateExecutions=0`、`unauthorizedHits=0`、`pgvector` 尾部召回率 100%；报告 `target/verification/<run>/benchmark.md` 与 `benchmark.json`。 |
-| V1–V24 全表备份恢复（AX-042） | 脚本已更新；待合并后运行 | `./scripts/verify-postgres-backup-restore.ps1`：从 `pg_tables` 动态发现 `agentx_*`，断言 V1–V24 **29** 张核心表（含 V23 `agentx_oidc_auth_state`）、schema 版本一致与每表行数一致；`agentx_knowledge_chunk_pgvector` 为可选表，存在时（`pgvector` 模式）同样核对行数。 |
-| 版本、横幅与文档（AX-042） | 通过（本工作树） | 9 个 Maven POM 均为 `0.303.0-SNAPSHOT`；控制台横幅 `v0.303 · 无状态 OIDC`；新增 [ADR 0306](0306-stateless-oidc-and-pgvector-hybrid-search.md)；`README.md`/`CHANGELOG.md`/`architecture/CONFIGURATION.md` 已同步；`verify-all.tests.ps1` **5** 项通过（含 `-UseDockerFirefox`/`-FirefoxImage` 透传）；控制台 Vitest **47/47**、typecheck、build 通过；`embed-sdk` 单测与 typecheck 通过。 |
+| Docker Firefox 跨引擎矩阵（AX-041） | 通过 | 无本机 Firefox 的 Windows 环境执行 `pwsh -NoProfile -File scripts/verify-browser-embed-acceptance-matrix.ps1 -UseDockerFirefox`，exit 0；输出 `BROWSER MATRIX STATUS: edge=passed chrome=passed firefox=passed`、`BROWSER MATRIX ACCEPTANCE PASSED: edge, chrome, firefox`。Edge/Chrome 本机运行，Firefox 在 `agentx-firefox-esr:bookworm` 容器运行（`browserContainer=docker`、`browserImage=agentx-firefox-esr:bookworm`）；每浏览器覆盖 `baseline`、`strict-csp`，`cspHeaderStrict=true`（strict-csp）、`cspViolations=0`、`a11ySemantics=true`，Firefox 注明 `axTreeSemanticsNote=Firefox run uses DOM ARIA assertions; CDP AX tree is Chromium-only`。摘要 `target/browser-acceptance-matrix-summary.json`：`requiredBrowsers=[edge,chrome,firefox]`、`dockerFirefox=true`、`firefoxMode=docker`、`browsers[firefox].status=passed`、`exitCode=0`；日志 `target/browser-acceptance-matrix-{edge,chrome,firefox}.log`。 |
+| 合并 OIDC/Login-CSRF 与无粘滞跨实例（AX-037） | 通过 | `./scripts/verify-docker-compose.ps1` **30/30** 检查通过（`target/verification/docker/20261230-013248-9b4184a7/summary.md`）：实例 A 发起 `/console/api/auth/oidc/login`，实例 B 处理回调成功建会话，无粘滞会话；绑定 Cookie 属性/清除与 V23 状态仅哈希/已消费均核对。单测 `OidcConsoleAuthTest` **17/17**、`JdbcOidcAuthStateStoreTest` **2/2**（H2+SQLite）、`SchemaMigrationTest` **26/26**（V22→V23、V23→V24）。 |
+| PG `LISTEN` 连接治理（AX-038） | 通过 | `PgRunEventListenerTest` **6/6** 与真实 PG 16 `PgNotifyEventWakeupTest`：业务 HikariCP 活跃借出数不因 `LISTEN` 增加、停机执行 `UNLISTEN` 后关闭、断连重连恢复低延迟唤醒；`agentx.events.pg-notify.enabled` 默认 false；`AGENTS.md` 体积 **15,246** 字节。 |
+| `search_tokens` 与 `pgvector`/`tsvector`（AX-039） | 通过 | `SchemaMigrationTest` **26/26**；真实 `pgvector/pgvector:pg16` 上 `PgVectorKnowledgeSearchIndexTest` **8/8**、`PgVectorSchemaInitializerFailFastTest` **2/2**（均 0 skipped，另有普通 `postgres:16-alpine` 缺扩展分支），覆盖隔离零泄露、中英文全文、>5000 子块尾部 100% 召回、重索引同步与非 PG/缺扩展/维度不匹配 fail-fast。 |
+| `jdbc` vs `pgvector` 基准（AX-040） | 通过 | `./scripts/verify-load-benchmark.ps1 -IndexMode pgvector`：11,212 子块中选中 7 个 `chunk_id` 排名 >5000 的尾部目标，尾部召回 **100%**、候选覆盖 **100%**、`errorRate=0 (0/206)`、`duplicateExecutions=0`、`unauthorizedHits=0`；检索 p50/p95/p99 **842.82/3051.76/3063.15 ms**、JVM 堆峰值 **435.8 MB**；`jdbc` 模式容量覆盖 **44.6%**。脱敏报告 `target/verification/20261230T013534Z-fde20322/benchmark.md` 与 `benchmark.json`。 |
+| V1–V24 全表备份恢复（AX-042） | 通过 | Full 内 `./scripts/verify-postgres-backup-restore.ps1`：`discovered agentx_* tables: 29 (required V1-V24 set: 29)`、`schema version after restore=24`、每表行数一致（`target/verification/20261230-012502-4504b149/10-backup-restore.log`）；`agentx_knowledge_chunk_pgvector` 仅在 `pgvector` 模式存在时由 `agentx_*` 动态发现并核对行数。 |
+| 版本、横幅与文档（AX-042） | 通过 | 9 个 Maven POM 均为 `0.303.0-SNAPSHOT`；控制台横幅 `v0.303 · 无状态 OIDC`；新增 [ADR 0306](0306-stateless-oidc-and-pgvector-hybrid-search.md)；`README.md`/`CHANGELOG.md`/`architecture/CONFIGURATION.md` 已同步；`verify-all.tests.ps1` **5** 项通过（含 `-UseDockerFirefox`/`-FirefoxImage` 透传）；控制台 Vitest **47/47**、typecheck、build 通过；`embed-sdk` 单测与 typecheck 通过。 |
+| Full 全量门禁（AX-042） | 通过 | `./scripts/verify-all.ps1 -Profile Full -UseDockerFirefox` **PASSED 14/14，exit 0，`workspaceDirty=false`**（`0.303.0-SNAPSHOT`，提交 `f84e9ac`），报告 `target/verification/20261230-012502-4504b149/summary.md`；含 Maven/控制台/embed-sdk/Node、PostgreSQL 16 实库、29 张表备份恢复（schema V24）、MCP SDK、管理观测、三引擎严格 CSP 矩阵与控制台 E2E。 |
 
 ### v0.303 新增/更新验收命令
 
 ```powershell
-# 1) 无粘滞跨双实例 OIDC（M0 合入后；使用随机合成密钥，末尾 down -v 清理）
+# 1) 无粘滞跨双实例 OIDC（使用随机合成密钥，末尾 down -v 清理）
 ./scripts/verify-docker-compose.ps1
 
 # 2) V1–V24 备份/恢复（含 V23 共享 OIDC 表；pgvector 模式下可选表一并核对）
